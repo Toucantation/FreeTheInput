@@ -1,0 +1,232 @@
+// @ts-check
+// Manage DPI: sensitivity stages, sniper mode and tracking options.
+
+import { DEFAULT_MOUSE_BUTTONS, DPI_STAGE_COLORS, MAX_DPI, MAX_DPI_STAGES, POLLING_RATES, clampDpi, defaultMouse } from '../model.js';
+import { esc, icon, pageHeader, segmented, toggle } from '../ui.js';
+
+/** @param {import('../main.js').Ctx} ctx */
+function mouseInfo(ctx) {
+  const device = ctx.devices.find((d) => d.kind === 'mouse');
+  return {
+    name: device ? device.name : 'Mouse',
+    maxDpi: (device && device.maxDpi) || MAX_DPI,
+    buttons: device && device.buttons.length ? device.buttons : DEFAULT_MOUSE_BUTTONS,
+  };
+}
+
+/** @param {number} n */
+const fmt = (n) => n.toLocaleString('en-US');
+
+/** @type {import('../main.js').View} */
+export const dpiView = {
+  nav: 'devices',
+
+  render(ctx) {
+    const p = /** @type {import('../model.js').Profile} */ (ctx.profile());
+    const m = p.mouse;
+    const info = mouseInfo(ctx);
+    const base = `#/profile/${encodeURIComponent(p.id)}`;
+
+    const stages = m.dpiStages
+      .map((dpi, i) => {
+        const on = m.activeDpiStage === i;
+        const color = DPI_STAGE_COLORS[i % DPI_STAGE_COLORS.length];
+        return `
+        <div class="stage ${on ? 'active' : ''}">
+          <button type="button" class="stage-radio" role="radio" aria-checked="${on}" aria-label="Make stage ${i + 1} active" data-action="pick" data-index="${i}" style="border-color:${color}">
+            <span style="background:${on ? color : 'transparent'}"></span>
+          </button>
+          <div class="stage-value">
+            <span class="muted small">Stage ${i + 1}</span>
+            <b><output id="dpi-out-${i}">${fmt(dpi)}</output> <span class="muted small">DPI</span></b>
+          </div>
+          <input type="range" min="100" max="${info.maxDpi}" step="50" value="${dpi}" aria-label="Stage ${i + 1} DPI"
+            style="accent-color:${color}" data-input="preview" data-change="set" data-index="${i}" data-out="dpi-out-${i}">
+          <button type="button" class="icon-btn small" aria-label="Remove stage ${i + 1}" data-action="remove" data-index="${i}" ${m.dpiStages.length === 1 ? 'disabled' : ''}>${icon('close', 16)}</button>
+        </div>`;
+      })
+      .join('');
+
+    const buttonOptions = info.buttons
+      .map((b) => `<option value="${esc(b.id)}" ${b.id === m.sniper.button ? 'selected' : ''}>${esc(b.label)}</option>`)
+      .join('');
+
+    return `
+      ${pageHeader({
+        back: base,
+        backLabel: 'Back to Edit Profile',
+        eyebrow: `Edit Profile (${p.name})`,
+        title: 'Manage DPI',
+        right: `<span class="chip">Mouse · ${esc(info.name)}</span>`,
+      })}
+
+      <div class="grid-2">
+        <section class="card" aria-labelledby="stages-h">
+          <div class="card-head">
+            <h2 id="stages-h">DPI stages</h2>
+            <span class="muted">Active: <b style="color:#fff">Stage ${m.activeDpiStage + 1} · ${fmt(m.dpiStages[m.activeDpiStage])} DPI</b></span>
+          </div>
+          <p class="muted">The DPI button on your mouse cycles through these stages. Click a circle to make that stage active.</p>
+          <div class="stack gap-8" role="radiogroup" aria-labelledby="stages-h">${stages}</div>
+          <div class="row between muted small"><span>100</span><span>${fmt(info.maxDpi)}</span></div>
+          <button type="button" class="btn dashed" data-action="add" ${m.dpiStages.length >= MAX_DPI_STAGES ? 'disabled' : ''}>${icon('plus', 16)} Add stage</button>
+        </section>
+
+        <div class="stack gap-24">
+          <section class="card" aria-labelledby="sniper-h">
+            <div class="setting-row">
+              <div class="stack gap-4">
+                <h2 id="sniper-h">Sniper mode</h2>
+                <span class="muted">Drops to a low DPI while you hold a button</span>
+              </div>
+              ${toggle({ action: 'sniper', checked: m.sniper.enabled, labelledBy: 'sniper-h' })}
+            </div>
+            <div class="setting-row">
+              <label class="label" for="sniper-btn">Hold to activate</label>
+              <select id="sniper-btn" class="input" style="width:auto" data-change="sniper-button">${buttonOptions}</select>
+            </div>
+            <div class="slider-row">
+              <label class="label" for="sniper-dpi">Sniper DPI</label>
+              <input id="sniper-dpi" type="range" min="100" max="3200" step="50" value="${m.sniper.dpi}" data-input="preview" data-change="sniper-dpi" data-out="sniper-out">
+              <output id="sniper-out">${fmt(m.sniper.dpi)}</output>
+            </div>
+          </section>
+
+          <section class="card" aria-labelledby="track-h">
+            <h2 id="track-h">Tracking</h2>
+            <div class="setting-row">
+              <span class="label" id="poll-l">Polling rate</span>
+              ${segmented({ action: 'poll', value: m.pollingRateHz, labelledBy: 'poll-l', options: POLLING_RATES.map((r) => ({ value: r, label: `${r} Hz` })) })}
+            </div>
+            <div class="setting-row">
+              <span class="label" id="lod-l">Lift-off distance</span>
+              ${segmented({ action: 'lod', value: m.liftOff, labelledBy: 'lod-l', options: [{ value: 'low', label: 'Low' }, { value: 'high', label: 'High' }] })}
+            </div>
+            <div class="setting-row">
+              <span class="label" id="snap-l">Angle snapping</span>
+              ${toggle({ action: 'snap', checked: m.angleSnapping, labelledBy: 'snap-l' })}
+            </div>
+          </section>
+
+          <section class="card" aria-labelledby="test-h">
+            <h2 id="test-h">Test area</h2>
+            <div class="test-pad" id="test-pad">
+              ${icon('crosshair', 28, 'var(--accent)')}
+              <span id="test-text">Move your pointer here to feel the current sensitivity</span>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <div class="footer-bar">
+        <span class="status"><span class="dot"></span>Changes save as you make them</span>
+        <div class="row gap-12">
+          <button type="button" class="btn" data-action="reset">Reset to default</button>
+          <a class="btn primary" href="${base}">Done</a>
+        </div>
+      </div>`;
+  },
+
+  actions: {
+    preview(el) {
+      const input = /** @type {HTMLInputElement} */ (el);
+      const out = el.dataset.out ? document.getElementById(el.dataset.out) : null;
+      if (out) out.textContent = fmt(Number(input.value));
+    },
+    async set(el, ctx) {
+      const p = ctx.profile();
+      if (!p) return;
+      p.mouse.dpiStages[Number(el.dataset.index)] = clampDpi(Number(/** @type {HTMLInputElement} */ (el).value));
+      await ctx.commit();
+    },
+    async pick(el, ctx) {
+      const p = ctx.profile();
+      if (!p) return;
+      p.mouse.activeDpiStage = Number(el.dataset.index);
+      await ctx.commit();
+    },
+    async add(_el, ctx) {
+      const p = ctx.profile();
+      if (!p || p.mouse.dpiStages.length >= MAX_DPI_STAGES) return;
+      const last = p.mouse.dpiStages[p.mouse.dpiStages.length - 1] || 800;
+      p.mouse.dpiStages.push(clampDpi(Math.min(last * 2, mouseInfo(ctx).maxDpi)));
+      await ctx.commit();
+    },
+    async remove(el, ctx) {
+      const p = ctx.profile();
+      if (!p || p.mouse.dpiStages.length <= 1) return;
+      const i = Number(el.dataset.index);
+      p.mouse.dpiStages.splice(i, 1);
+      if (p.mouse.activeDpiStage >= p.mouse.dpiStages.length || p.mouse.activeDpiStage > i) {
+        p.mouse.activeDpiStage = Math.max(0, p.mouse.activeDpiStage - 1);
+      }
+      await ctx.commit();
+    },
+    async sniper(_el, ctx) {
+      const p = ctx.profile();
+      if (!p) return;
+      p.mouse.sniper.enabled = !p.mouse.sniper.enabled;
+      await ctx.commit();
+    },
+    async 'sniper-button'(el, ctx) {
+      const p = ctx.profile();
+      if (!p) return;
+      p.mouse.sniper.button = /** @type {HTMLSelectElement} */ (el).value;
+      await ctx.commit();
+    },
+    async 'sniper-dpi'(el, ctx) {
+      const p = ctx.profile();
+      if (!p) return;
+      p.mouse.sniper.dpi = clampDpi(Number(/** @type {HTMLInputElement} */ (el).value));
+      await ctx.commit();
+    },
+    async poll(el, ctx) {
+      const p = ctx.profile();
+      if (!p) return;
+      p.mouse.pollingRateHz = Number(el.dataset.value);
+      await ctx.commit();
+    },
+    async lod(el, ctx) {
+      const p = ctx.profile();
+      if (!p) return;
+      p.mouse.liftOff = el.dataset.value === 'high' ? 'high' : 'low';
+      await ctx.commit();
+    },
+    async snap(_el, ctx) {
+      const p = ctx.profile();
+      if (!p) return;
+      p.mouse.angleSnapping = !p.mouse.angleSnapping;
+      await ctx.commit();
+    },
+    async reset(_el, ctx) {
+      const p = ctx.profile();
+      if (!p) return;
+      const keep = { bindings: p.mouse.bindings, lighting: p.mouse.lighting };
+      const fresh = defaultMouse();
+      p.mouse = { ...fresh, ...keep };
+      await ctx.commit();
+    },
+  },
+
+  // The test pad counts how far the pointer travels across it.
+  mount(root) {
+    const pad = root.querySelector('#test-pad');
+    const text = root.querySelector('#test-text');
+    if (!(pad instanceof HTMLElement) || !text) return;
+    let distance = 0;
+    /** @param {PointerEvent} e */
+    const onMove = (e) => {
+      distance += Math.hypot(e.movementX, e.movementY);
+      text.textContent = `Pointer moved ${Math.round(distance).toLocaleString('en-US')} px`;
+    };
+    const onLeave = () => {
+      distance = 0;
+    };
+    pad.addEventListener('pointermove', onMove);
+    pad.addEventListener('pointerleave', onLeave);
+    return () => {
+      pad.removeEventListener('pointermove', onMove);
+      pad.removeEventListener('pointerleave', onLeave);
+    };
+  },
+};

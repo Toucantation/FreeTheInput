@@ -1,0 +1,531 @@
+//! The data FreeTheInput saves: profiles, their per-device settings and macros.
+//!
+//! Everything here is serialized as camelCase JSON so the UI (ui/js/model.js)
+//! can read and write it directly. Keep the two files in step.
+
+use serde::{Deserialize, Serialize};
+
+pub const STORE_VERSION: u32 = 1;
+pub const MIN_DPI: u32 = 100;
+pub const MAX_DPI: u32 = 26_000;
+pub const MAX_DPI_STAGES: usize = 5;
+pub const POLLING_RATES: [u32; 4] = [125, 250, 500, 1000];
+pub const DEFAULT_PROFILE_ID: &str = "default";
+
+/// Everything that gets written to `profiles.json`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Store {
+    #[serde(default = "store_version")]
+    pub version: u32,
+    #[serde(default)]
+    pub active_profile_id: String,
+    #[serde(default)]
+    pub profiles: Vec<Profile>,
+    /// Macros that are available in every profile ("Share Across Profiles").
+    #[serde(default)]
+    pub shared_macros: Vec<Macro>,
+}
+
+fn store_version() -> u32 {
+    STORE_VERSION
+}
+
+impl Store {
+    /// The store a brand-new install starts with: a single "Default" profile.
+    pub fn new_default() -> Self {
+        Store {
+            version: STORE_VERSION,
+            active_profile_id: DEFAULT_PROFILE_ID.to_string(),
+            profiles: vec![Profile::new(DEFAULT_PROFILE_ID, "Default")],
+            shared_macros: Vec::new(),
+        }
+    }
+
+    /// Repairs anything out of range so the rest of the app can trust the data.
+    pub fn normalize(&mut self) {
+        self.version = STORE_VERSION;
+        if self.profiles.is_empty() {
+            self.profiles
+                .push(Profile::new(DEFAULT_PROFILE_ID, "Default"));
+        }
+        for profile in &mut self.profiles {
+            profile.normalize();
+        }
+        let active_exists = self.profiles.iter().any(|p| p.id == self.active_profile_id);
+        if !active_exists {
+            self.active_profile_id = self.profiles[0].id.clone();
+        }
+        for m in &mut self.shared_macros {
+            m.normalize();
+        }
+    }
+
+    /// Checks for problems that can't be repaired automatically.
+    pub fn validate(&self) -> Result<(), String> {
+        let mut ids: Vec<&str> = Vec::new();
+        for profile in &self.profiles {
+            if profile.id.trim().is_empty() {
+                return Err("Every profile needs an id.".into());
+            }
+            if profile.name.trim().is_empty() {
+                return Err("Profile names can't be empty.".into());
+            }
+            if ids.contains(&profile.id.as_str()) {
+                return Err(format!("Two profiles share the id \"{}\".", profile.id));
+            }
+            ids.push(profile.id.as_str());
+        }
+        Ok(())
+    }
+
+    pub fn profile(&self, id: &str) -> Option<&Profile> {
+        self.profiles.iter().find(|p| p.id == id)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Profile {
+    pub id: String,
+    pub name: String,
+    /// Executable name of the game this profile belongs to, e.g. "game.exe".
+    #[serde(default)]
+    pub linked_game: Option<String>,
+    /// Switch to this profile automatically when the linked game starts.
+    #[serde(default)]
+    pub auto_switch: bool,
+    /// Tile color shown on the Profiles screen.
+    #[serde(default = "default_tile_color")]
+    pub color: String,
+    #[serde(default)]
+    pub mouse: MouseSettings,
+    #[serde(default)]
+    pub keyboard: KeyboardSettings,
+    /// Macros that only exist in this profile.
+    #[serde(default)]
+    pub macros: Vec<Macro>,
+}
+
+fn default_tile_color() -> String {
+    "#2A3550".to_string()
+}
+
+impl Profile {
+    pub fn new(id: &str, name: &str) -> Self {
+        Profile {
+            id: id.to_string(),
+            name: name.to_string(),
+            linked_game: None,
+            auto_switch: false,
+            color: default_tile_color(),
+            mouse: MouseSettings::default(),
+            keyboard: KeyboardSettings::default(),
+            macros: Vec::new(),
+        }
+    }
+
+    fn normalize(&mut self) {
+        self.name = self.name.trim().to_string();
+        if self.name.is_empty() {
+            self.name = "Untitled profile".to_string();
+        }
+        let blank_game = self
+            .linked_game
+            .as_deref()
+            .map(|game| game.trim().is_empty())
+            .unwrap_or(false);
+        if blank_game {
+            self.linked_game = None;
+        }
+        if !is_hex_color(&self.color) {
+            self.color = default_tile_color();
+        }
+        self.mouse.normalize();
+        self.keyboard.lighting.normalize();
+        for m in &mut self.macros {
+            m.normalize();
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct MouseSettings {
+    pub dpi_stages: Vec<u32>,
+    pub active_dpi_stage: usize,
+    pub sniper: Sniper,
+    pub polling_rate_hz: u32,
+    pub lift_off: LiftOff,
+    pub angle_snapping: bool,
+    pub bindings: Vec<Binding>,
+    pub lighting: Lighting,
+}
+
+impl Default for MouseSettings {
+    fn default() -> Self {
+        MouseSettings {
+            dpi_stages: vec![400, 800, 1600, 3200, 6400],
+            active_dpi_stage: 1,
+            sniper: Sniper::default(),
+            polling_rate_hz: 1000,
+            lift_off: LiftOff::Low,
+            angle_snapping: false,
+            bindings: Vec::new(),
+            lighting: Lighting::default(),
+        }
+    }
+}
+
+impl MouseSettings {
+    fn normalize(&mut self) {
+        for dpi in &mut self.dpi_stages {
+            *dpi = clamp_dpi(*dpi);
+        }
+        self.dpi_stages.truncate(MAX_DPI_STAGES);
+        if self.dpi_stages.is_empty() {
+            self.dpi_stages.push(800);
+        }
+        if self.active_dpi_stage >= self.dpi_stages.len() {
+            self.active_dpi_stage = 0;
+        }
+        self.sniper.dpi = clamp_dpi(self.sniper.dpi);
+        if !POLLING_RATES.contains(&self.polling_rate_hz) {
+            self.polling_rate_hz = 1000;
+        }
+        self.lighting.normalize();
+    }
+}
+
+fn clamp_dpi(dpi: u32) -> u32 {
+    let clamped = dpi.clamp(MIN_DPI, MAX_DPI);
+    // Most sensors step in 50s.
+    (clamped / 50) * 50
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Sniper {
+    pub enabled: bool,
+    /// Id of the mouse button that is held to activate sniper mode.
+    pub button: String,
+    pub dpi: u32,
+}
+
+impl Default for Sniper {
+    fn default() -> Self {
+        Sniper {
+            enabled: false,
+            button: "dpi".to_string(),
+            dpi: 400,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum LiftOff {
+    #[default]
+    Low,
+    High,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct KeyboardSettings {
+    /// Keys that do something other than normal. Keys not listed act as usual.
+    pub remaps: Vec<Binding>,
+    pub lighting: Lighting,
+}
+
+/// What one physical input (a mouse button id, or a key name) does.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Binding {
+    pub input: String,
+    pub action: Action,
+    /// Optional label shown in the UI, e.g. "Melee".
+    #[serde(default)]
+    pub label: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum Action {
+    /// Whatever the button normally does.
+    Default,
+    Keystroke {
+        key: String,
+        #[serde(default)]
+        ctrl: bool,
+        #[serde(default)]
+        shift: bool,
+        #[serde(default)]
+        alt: bool,
+    },
+    MouseFunction {
+        function: String,
+    },
+    Macro {
+        id: String,
+    },
+    Media {
+        function: String,
+    },
+    Launch {
+        path: String,
+    },
+    Disabled,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Macro {
+    pub id: String,
+    pub name: String,
+    pub delay_mode: DelayMode,
+    pub fixed_delay_ms: u32,
+    pub play_mode: PlayMode,
+    pub steps: Vec<MacroStep>,
+}
+
+impl Default for Macro {
+    fn default() -> Self {
+        Macro {
+            id: String::new(),
+            name: "New macro".to_string(),
+            delay_mode: DelayMode::Recorded,
+            fixed_delay_ms: 30,
+            play_mode: PlayMode::Once,
+            steps: Vec::new(),
+        }
+    }
+}
+
+impl Macro {
+    fn normalize(&mut self) {
+        self.name = self.name.trim().to_string();
+        if self.name.is_empty() {
+            self.name = "Untitled macro".to_string();
+        }
+        self.fixed_delay_ms = self.fixed_delay_ms.min(10_000);
+        for step in &mut self.steps {
+            if let MacroStep::Wait { ms } = step {
+                *ms = (*ms).min(60_000);
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum DelayMode {
+    /// Use the waits recorded between steps.
+    #[default]
+    Recorded,
+    /// Ignore recorded waits and use `fixed_delay_ms` between every step.
+    Fixed,
+    /// Play every step back to back.
+    #[serde(rename = "none")]
+    NoDelay,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum PlayMode {
+    #[default]
+    Once,
+    WhileHeld,
+    Toggle,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum MacroStep {
+    KeyDown { key: String },
+    KeyUp { key: String },
+    Wait { ms: u32 },
+    Mouse { button: String },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Lighting {
+    pub effect: Effect,
+    pub color: String,
+    /// 0–100
+    pub brightness: u8,
+    /// 0–100, ignored by effects that don't move.
+    pub speed: u8,
+    pub off_when_sleeping: bool,
+}
+
+impl Default for Lighting {
+    fn default() -> Self {
+        Lighting {
+            effect: Effect::Static,
+            color: "#C6F432".to_string(),
+            brightness: 80,
+            speed: 50,
+            off_when_sleeping: true,
+        }
+    }
+}
+
+impl Lighting {
+    fn normalize(&mut self) {
+        self.brightness = self.brightness.min(100);
+        self.speed = self.speed.min(100);
+        if !is_hex_color(&self.color) {
+            self.color = Lighting::default().color;
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum Effect {
+    #[default]
+    Static,
+    Breathing,
+    Spectrum,
+    Reactive,
+    Cycle,
+    Off,
+}
+
+fn is_hex_color(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    bytes.len() == 7 && bytes[0] == b'#' && bytes[1..].iter().all(|b| b.is_ascii_hexdigit())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_store_round_trips() {
+        let store = Store::new_default();
+        let json = serde_json::to_string(&store).unwrap();
+        let back: Store = serde_json::from_str(&json).unwrap();
+        assert_eq!(store, back);
+        assert!(json.contains("\"activeProfileId\":\"default\""));
+    }
+
+    #[test]
+    fn reads_json_written_by_the_ui() {
+        // Shape produced by ui/js/model.js. If this test breaks, the UI and
+        // the Rust model have drifted apart.
+        let json = r##"{
+          "version": 1,
+          "activeProfileId": "p-fps",
+          "profiles": [{
+            "id": "p-fps",
+            "name": "FPS",
+            "linkedGame": "game.exe",
+            "autoSwitch": true,
+            "color": "#3A2A50",
+            "mouse": {
+              "dpiStages": [400, 800, 1600],
+              "activeDpiStage": 1,
+              "sniper": { "enabled": true, "button": "dpi", "dpi": 400 },
+              "pollingRateHz": 1000,
+              "liftOff": "high",
+              "angleSnapping": false,
+              "bindings": [
+                { "input": "side_front", "label": "Melee",
+                  "action": { "type": "keystroke", "key": "V", "ctrl": false, "shift": false, "alt": false } },
+                { "input": "side_back", "label": null, "action": { "type": "macro", "id": "m-1" } },
+                { "input": "middle", "label": null, "action": { "type": "mouseFunction", "function": "Back" } },
+                { "input": "right", "label": null, "action": { "type": "default" } },
+                { "input": "left", "label": null, "action": { "type": "media", "function": "Mute" } },
+                { "input": "dpi", "label": null, "action": { "type": "launch", "path": "C:/Games/thing.exe" } }
+              ],
+              "lighting": { "effect": "breathing", "color": "#2EE6D6", "brightness": 60, "speed": 40, "offWhenSleeping": true }
+            },
+            "keyboard": {
+              "remaps": [ { "input": "CapsLock", "label": null, "action": { "type": "disabled" } } ],
+              "lighting": { "effect": "spectrum", "color": "#C6F432", "brightness": 80, "speed": 50, "offWhenSleeping": false }
+            },
+            "macros": [{
+              "id": "m-1", "name": "Quick buy", "delayMode": "none", "fixedDelayMs": 30, "playMode": "whileHeld",
+              "steps": [
+                { "type": "keyDown", "key": "B" }, { "type": "wait", "ms": 30 },
+                { "type": "keyUp", "key": "B" }, { "type": "mouse", "button": "left" }
+              ]
+            }]
+          }],
+          "sharedMacros": []
+        }"##;
+        let mut store: Store = serde_json::from_str(json).unwrap();
+        store.normalize();
+        store.validate().unwrap();
+        let p = store.profile("p-fps").unwrap();
+        assert_eq!(p.mouse.lift_off, LiftOff::High);
+        assert_eq!(p.macros[0].delay_mode, DelayMode::NoDelay);
+        assert_eq!(p.macros[0].play_mode, PlayMode::WhileHeld);
+        assert_eq!(p.keyboard.lighting.effect, Effect::Spectrum);
+        assert!(matches!(p.mouse.bindings[1].action, Action::Macro { .. }));
+        // Writing it back out keeps the UI's spelling.
+        let out = serde_json::to_string(&store).unwrap();
+        assert!(out.contains("\"delayMode\":\"none\""));
+        assert!(out.contains("\"type\":\"mouseFunction\""));
+    }
+
+    #[test]
+    fn reads_a_store_saved_by_the_real_ui() {
+        // Saved by clicking through every screen of the UI in a browser.
+        let json = include_str!("../tests/fixtures/ui-store.json");
+        let mut store: Store = serde_json::from_str(json).unwrap();
+        let before = store.clone();
+        store.normalize();
+        store.validate().unwrap();
+        assert_eq!(
+            store, before,
+            "the UI saved something the backend had to repair"
+        );
+        assert_eq!(store.shared_macros.len(), 1);
+    }
+
+    #[test]
+    fn normalize_repairs_bad_values() {
+        let mut store = Store {
+            version: 0,
+            active_profile_id: "missing".into(),
+            profiles: vec![Profile::new("a", "  A  ")],
+            shared_macros: vec![],
+        };
+        store.profiles[0].mouse.dpi_stages = vec![5, 90_000, 801, 1, 2, 3, 4];
+        store.profiles[0].mouse.active_dpi_stage = 9;
+        store.profiles[0].mouse.polling_rate_hz = 333;
+        store.profiles[0].mouse.lighting.brightness = 250;
+        store.profiles[0].keyboard.lighting.color = "red".into();
+        store.normalize();
+
+        let p = &store.profiles[0];
+        assert_eq!(store.active_profile_id, "a");
+        assert_eq!(p.name, "A");
+        assert_eq!(p.mouse.dpi_stages, vec![100, 26_000, 800, 100, 100]);
+        assert_eq!(p.mouse.active_dpi_stage, 0);
+        assert_eq!(p.mouse.polling_rate_hz, 1000);
+        assert_eq!(p.mouse.lighting.brightness, 100);
+        assert_eq!(p.keyboard.lighting.color, "#C6F432");
+    }
+
+    #[test]
+    fn empty_store_gets_a_default_profile() {
+        let mut store: Store = serde_json::from_str("{}").unwrap();
+        store.normalize();
+        assert_eq!(store.profiles.len(), 1);
+        assert_eq!(store.active_profile_id, DEFAULT_PROFILE_ID);
+    }
+
+    #[test]
+    fn validate_rejects_duplicate_ids() {
+        let mut store = Store::new_default();
+        store
+            .profiles
+            .push(Profile::new(DEFAULT_PROFILE_ID, "Copy"));
+        assert!(store.validate().is_err());
+    }
+}

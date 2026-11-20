@@ -1,0 +1,18 @@
+{
+  "name": "freetheinput",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Open-source control for your mice and keyboards",
+  "license": "GPL-3.0-or-later",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "check:ui": "tsc -p ui/jsconfig.json",
+    "preview:ui": "npx --yes serve ui"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2",
+    "typescript": "^5.6"
+  }
+}

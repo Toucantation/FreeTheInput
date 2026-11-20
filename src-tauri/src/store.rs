@@ -1,0 +1,104 @@
+//! Loading and saving `profiles.json`, plus the state shared by all commands.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use crate::devices::{Backend, MockBackend};
+use crate::model::Store;
+
+pub const STORE_FILE: &str = "profiles.json";
+
+pub struct AppState {
+    pub store: Mutex<Store>,
+    pub path: PathBuf,
+    pub backend: Box<dyn Backend>,
+}
+
+impl AppState {
+    /// Loads the saved store from `config_dir`, or starts fresh.
+    ///
+    /// A file that can't be read is renamed to `profiles.json.bak` rather than
+    /// overwritten, so nobody loses their profiles to a bad update.
+    pub fn load(config_dir: PathBuf) -> Self {
+        let path = config_dir.join(STORE_FILE);
+        let store = if path.exists() {
+            match read_store(&path) {
+                Ok(store) => store,
+                Err(err) => {
+                    eprintln!("Couldn't read {}: {err}", path.display());
+                    let backup = path.with_extension("json.bak");
+                    if let Err(err) = fs::rename(&path, &backup) {
+                        eprintln!("Couldn't back up {}: {err}", path.display());
+                    }
+                    Store::new_default()
+                }
+            }
+        } else {
+            Store::new_default()
+        };
+        AppState {
+            store: Mutex::new(store),
+            path,
+            backend: Box::new(MockBackend),
+        }
+    }
+
+    /// Writes the store to disk atomically (write a temp file, then rename).
+    pub fn persist(&self, store: &Store) -> Result<(), String> {
+        write_store(&self.path, store)
+    }
+}
+
+pub fn read_store(path: &Path) -> Result<Store, String> {
+    let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let mut store: Store = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    store.normalize();
+    Ok(store)
+}
+
+pub fn write_store(path: &Path, store: &Store) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let json = serde_json::to_string_pretty(store).map_err(|e| e.to_string())?;
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, json).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, path).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("fti-test-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn saves_and_loads() {
+        let dir = temp_dir("roundtrip");
+        let state = AppState::load(dir.clone());
+        let mut store = state.store.lock().unwrap().clone();
+        store.profiles[0].name = "Renamed".into();
+        state.persist(&store).unwrap();
+
+        let again = AppState::load(dir.clone());
+        assert_eq!(again.store.lock().unwrap().profiles[0].name, "Renamed");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bad_file_is_backed_up_not_lost() {
+        let dir = temp_dir("corrupt");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(STORE_FILE), "{ not json").unwrap();
+
+        let state = AppState::load(dir.clone());
+        assert_eq!(state.store.lock().unwrap().profiles.len(), 1);
+        assert!(dir.join("profiles.json.bak").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
