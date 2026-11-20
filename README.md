@@ -17,7 +17,7 @@
 
 FreeTheInput talks to Logitech mice and keyboards itself, over USB or through their wireless receiver (Lightspeed, Unifying, Bolt), using Logitech's HID++ protocol. That's how a wireless mouse like the G903 gets lighting effects without a cable, which OpenRGB can't do.
 
-- Works with devices that have HID++ **Color LED Effects** (0x8070). Devices that only have the newer RGB effects (0x8071) or per-key lighting aren't supported directly yet. They can still use OpenRGB.
+- Works with devices that have HID++ **Color LED Effects** (0x8070), and **mice** with the newer **RGB Effects** (0x8071), such as the G903 HERO. Keyboards with RGB Effects or per-key lighting (like the G915 X) stay with OpenRGB for now.
 - Lighting is written to the device's **RAM only**, never its built-in memory, so nothing wears out. The profile is sent again whenever needed.
 - **Close Logitech G Hub** while using FreeTheInput, or the two will fight over the lights.
 - A wireless device that's asleep can't answer. Move it, then click **Refresh**.

@@ -9,8 +9,9 @@
 //!
 //! This module only uses the standard library: the actual USB access is
 //! behind [`Transport`], so the protocol can be tested with a pretend device.
-//! Lighting uses feature 0x8070 (Color LED Effects), written to RAM only so
-//! the device's own memory is never worn out.
+//! Lighting uses feature 0x8070 (Color LED Effects) on older devices and
+//! 0x8071 (RGB Effects) on newer ones such as the G903 HERO. Effects are
+//! always written to RAM only so the device's own memory is never worn out.
 
 use std::fmt;
 use std::time::{Duration, Instant};
@@ -34,6 +35,8 @@ pub mod feature {
     pub const REPORT_RATE: u16 = 0x8060;
     pub const EXTENDED_REPORT_RATE: u16 = 0x8061;
     pub const COLOR_LED_EFFECTS: u16 = 0x8070;
+    /// Present on keyboards; used to pick the RGB-control "events" value.
+    pub const KEYBOARD_LAYOUT: u16 = 0x8040;
     pub const RGB_EFFECTS: u16 = 0x8071;
     pub const PER_KEY_LIGHTING_V2: u16 = 0x8081;
     pub const ONBOARD_PROFILES: u16 = 0x8100;
@@ -230,6 +233,9 @@ pub fn effect_name(id: u16) -> &'static str {
         0x09 => "Demo",
         0x0A => "Breathing",
         0x0B => "Ripple",
+        0x15 => "Color cycle",
+        0x16 => "Color wave",
+        0x17 => "Ripple",
         _ => "Other",
     }
 }
@@ -341,6 +347,54 @@ impl Device<'_> {
         self.call(led_index, 8, &[1, 0, 0]).map(|_| ())
     }
 
+    /// Lighting areas ("clusters") and their effects (feature 0x8071).
+    pub fn rgb_clusters(&mut self, rgb_index: u8) -> Result<Vec<LedZone>, Error> {
+        let count = self.call(rgb_index, 0, &[0xFF, 0xFF, 0])?[2].min(16);
+        let mut clusters = Vec::new();
+        for c in 0..count {
+            let p = self.call(rgb_index, 0, &[c, 0xFF, 0])?;
+            let location = be16(p[2], p[3]);
+            let n = p[4].min(32);
+            let mut effects = Vec::new();
+            for e in 0..n {
+                let q = self.call(rgb_index, 0, &[c, e, 0])?;
+                effects.push(ZoneEffect {
+                    index: e,
+                    id: be16(q[2], q[3]),
+                });
+            }
+            clusters.push(LedZone {
+                index: c,
+                location,
+                effects,
+            });
+        }
+        Ok(clusters)
+    }
+
+    /// Claims the lights for software (feature 0x8071). Required before any
+    /// effect is accepted. `events` is 5 for mice and 7 for keyboards.
+    pub fn take_rgb_control(&mut self, rgb_index: u8, events: u8) -> Result<(), Error> {
+        // [write, all clusters + power modes, events]
+        self.call(rgb_index, 5, &[0x01, 0x03, events]).map(|_| ())
+    }
+
+    /// Plays an effect on one cluster (feature 0x8071), in RAM only.
+    pub fn set_cluster_effect(
+        &mut self,
+        rgb_index: u8,
+        cluster: u8,
+        effect_index: u8,
+        params: &[u8; 10],
+    ) -> Result<(), Error> {
+        let mut p = [0u8; 13];
+        p[0] = cluster;
+        p[1] = effect_index;
+        p[2..12].copy_from_slice(params);
+        p[12] = 0x01; // volatile (RAM only); with 0 the device ignores the write
+        self.call(rgb_index, 1, &p).map(|_| ())
+    }
+
     /// Plays an effect on one zone, in RAM only (persistence 0).
     pub fn set_zone_effect(
         &mut self,
@@ -356,6 +410,15 @@ impl Device<'_> {
         p[12] = 0; // volatile: RAM only, never the device's flash
         self.call(led_index, 3, &p).map(|_| ())
     }
+}
+
+/// Which lighting feature a device has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LedFeature {
+    /// 0x8070 Color LED Effects.
+    ColorLedEffects,
+    /// 0x8071 RGB Effects, with the "events" value for taking control.
+    RgbEffects { events: u8 },
 }
 
 /// One way to show a lighting request: an effect id and its parameters.
@@ -392,8 +455,13 @@ fn fixed(rgb: [u8; 3]) -> EffectChoice {
 
 /// The effects that can show a request, best first. Layouts follow
 /// Solaar's and libratbag's tables (offsets into the 10 parameter bytes).
-pub fn effect_choices(req: &LightingRequest) -> Vec<EffectChoice> {
-    let solid = fixed(scaled(req.rgb, req.brightness));
+pub fn effect_choices(req: &LightingRequest, feature: LedFeature) -> Vec<EffectChoice> {
+    let mut solid = fixed(scaled(req.rgb, req.brightness));
+    let rgb_effects = matches!(feature, LedFeature::RgbEffects { .. });
+    if rgb_effects {
+        // RGB Effects devices only show a fixed color with "ramp" set to 2.
+        solid.params[3] = 0x02;
+    }
     let [p_hi, p_lo] = period_ms(req.speed).to_be_bytes();
     match req.look {
         Look::Off => vec![EffectChoice {
@@ -425,18 +493,23 @@ pub fn effect_choices(req: &LightingRequest) -> Vec<EffectChoice> {
             ]
         }
         Look::Spectrum | Look::Cycle => {
-            // 0x03 cycle: period 5-6, intensity 7.
+            // 0x03 cycle: period 5-6, intensity 7. Newer devices list the
+            // cycle as 0x15 and a wave as 0x16; the same layout is used.
             let mut cycle = [0u8; 10];
             cycle[5] = p_hi;
             cycle[6] = p_lo;
             cycle[7] = intensity(req.brightness);
-            vec![
-                EffectChoice {
-                    id: 0x03,
-                    params: cycle,
-                },
-                solid,
-            ]
+            let ids: &[u16] = match (req.look, rgb_effects) {
+                (Look::Spectrum, true) => &[0x16, 0x15, 0x03],
+                (_, true) => &[0x15, 0x03, 0x16],
+                _ => &[0x03],
+            };
+            let mut out: Vec<EffectChoice> = ids
+                .iter()
+                .map(|&id| EffectChoice { id, params: cycle })
+                .collect();
+            out.push(solid);
+            out
         }
     }
 }
@@ -445,12 +518,20 @@ pub fn effect_choices(req: &LightingRequest) -> Vec<EffectChoice> {
 /// supports. Returns a short description for the log.
 pub fn apply_lighting(
     dev: &mut Device,
+    feature: LedFeature,
     led_index: u8,
     zones: &[LedZone],
     req: &LightingRequest,
 ) -> Result<String, Error> {
-    let _ = dev.take_led_control(led_index);
-    let choices = effect_choices(req);
+    match feature {
+        // Optional on older devices: ignore "not supported".
+        LedFeature::ColorLedEffects => {
+            let _ = dev.take_led_control(led_index);
+        }
+        // Required: without it every write is ignored.
+        LedFeature::RgbEffects { events } => dev.take_rgb_control(led_index, events)?,
+    }
+    let choices = effect_choices(req, feature);
     let mut done = Vec::new();
     for zone in zones {
         let pick = choices.iter().find_map(|c| {
@@ -461,7 +542,14 @@ pub fn apply_lighting(
         });
         match pick {
             Some((effect_index, choice)) => {
-                dev.set_zone_effect(led_index, zone.index, effect_index, &choice.params)?;
+                match feature {
+                    LedFeature::ColorLedEffects => {
+                        dev.set_zone_effect(led_index, zone.index, effect_index, &choice.params)?
+                    }
+                    LedFeature::RgbEffects { .. } => {
+                        dev.set_cluster_effect(led_index, zone.index, effect_index, &choice.params)?
+                    }
+                }
                 done.push(format!(
                     "{}: {}",
                     zone_name(zone.location),
@@ -491,6 +579,8 @@ pub(crate) mod testing {
         /// (location, effect ids) per zone.
         pub zones: Vec<(u16, Vec<u16>)>,
         pub asleep: bool,
+        /// RGB Effects devices refuse writes until software takes control.
+        pub rgb_controlled: bool,
         pub sent: Vec<Vec<u8>>,
         queue: VecDeque<Vec<u8>>,
     }
@@ -514,9 +604,30 @@ pub(crate) mod testing {
                     (0x02, vec![0x00, 0x01, 0x0A]),
                 ],
                 asleep: false,
+                rgb_controlled: false,
                 sent: Vec::new(),
                 queue: VecDeque::new(),
             }
+        }
+
+        /// Like the real G903 HERO: RGB Effects (0x8071) instead of 0x8070.
+        pub fn g903_hero() -> FakeDevice {
+            let mut d = FakeDevice::g903();
+            d.name = "G903 LIGHTSPEED Wireless Gaming Mouse w/ HERO".into();
+            d.features = vec![
+                feature::ROOT,
+                feature::FEATURE_SET,
+                feature::DEVICE_NAME,
+                feature::RGB_EFFECTS,
+                feature::ONBOARD_PROFILES,
+                feature::REPORT_RATE,
+                feature::ADJUSTABLE_DPI,
+            ];
+            d.zones = vec![
+                (0x01, vec![0x00, 0x01, 0x0A, 0x15, 0x16]),
+                (0x02, vec![0x00, 0x01, 0x0A]),
+            ];
+            d
         }
 
         fn reply(&mut self, req: &[u8], params: &[u8]) {
@@ -620,6 +731,32 @@ pub(crate) mod testing {
                 (feature::COLOR_LED_EFFECTS, 3) => self.reply(m, &[]),
                 // This pretend device is version 0: no software-control function.
                 (feature::COLOR_LED_EFFECTS, 8) => self.error(m, 7),
+                (feature::RGB_EFFECTS, 0) => {
+                    if p[0] == 0xFF {
+                        let n = self.zones.len() as u8;
+                        self.reply(m, &[0, 0, n, 0, 0, 0, 0, 0]);
+                    } else if p[1] == 0xFF {
+                        let (loc, effects) = self.zones[p[0] as usize].clone();
+                        let [hi, lo] = loc.to_be_bytes();
+                        self.reply(m, &[p[0], 0, hi, lo, effects.len() as u8, 0, 0, 0]);
+                    } else {
+                        let id = self.zones[p[0] as usize].1[p[1] as usize];
+                        let [hi, lo] = id.to_be_bytes();
+                        self.reply(m, &[p[0], p[1], hi, lo, 0, 0, 0, 0]);
+                    }
+                }
+                (feature::RGB_EFFECTS, 1) => {
+                    if self.rgb_controlled {
+                        self.reply(m, &[])
+                    } else {
+                        self.error(m, 5)
+                    }
+                }
+                (feature::RGB_EFFECTS, 5) => {
+                    self.rgb_controlled = p[0] == 1 && p[1] & 1 == 1;
+                    let echo = [p[0], p[1], p[2]];
+                    self.reply(m, &echo);
+                }
                 _ => self.error(m, 7),
             }
             Ok(())
@@ -725,7 +862,8 @@ mod tests {
             let zones = dev.led_zones(led).unwrap();
             let mut req = red(Look::Static);
             req.brightness = 50;
-            let done = apply_lighting(&mut dev, led, &zones, &req).unwrap();
+            let done =
+                apply_lighting(&mut dev, LedFeature::ColorLedEffects, led, &zones, &req).unwrap();
             assert_eq!(done, "Primary: Fixed color, Logo: Fixed color");
         }
         let sets = fake.sent_with_function(feature::COLOR_LED_EFFECTS, 3);
@@ -753,7 +891,7 @@ mod tests {
             let mut req = red(Look::Breathing);
             req.brightness = 40;
             req.speed = 0;
-            apply_lighting(&mut dev, led, &zones, &req).unwrap();
+            apply_lighting(&mut dev, LedFeature::ColorLedEffects, led, &zones, &req).unwrap();
         }
         let sets = fake.sent_with_function(feature::COLOR_LED_EFFECTS, 3);
         let p = &sets[0][4..17];
@@ -782,7 +920,14 @@ mod tests {
                 .unwrap()
                 .unwrap();
             let zones = dev.led_zones(led).unwrap();
-            let done = apply_lighting(&mut dev, led, &zones, &red(Look::Cycle)).unwrap();
+            let done = apply_lighting(
+                &mut dev,
+                LedFeature::ColorLedEffects,
+                led,
+                &zones,
+                &red(Look::Cycle),
+            )
+            .unwrap();
             assert_eq!(done, "Primary: Color cycle, Logo: Fixed color");
         }
         let sets = fake.sent_with_function(feature::COLOR_LED_EFFECTS, 3);
@@ -807,7 +952,79 @@ mod tests {
             .unwrap()
             .unwrap();
         let zones = dev.led_zones(led).unwrap();
-        let done = apply_lighting(&mut dev, led, &zones, &red(Look::Off)).unwrap();
+        let done = apply_lighting(
+            &mut dev,
+            LedFeature::ColorLedEffects,
+            led,
+            &zones,
+            &red(Look::Off),
+        )
+        .unwrap();
+        assert_eq!(done, "Primary: Off, Logo: Off");
+    }
+
+    fn hero_lights(req: &LightingRequest) -> (String, FakeDevice) {
+        let mut fake = FakeDevice::g903_hero();
+        let done = {
+            let mut dev = Device {
+                transport: &mut fake,
+                index: 1,
+                timeout: T,
+            };
+            assert_eq!(dev.feature_index(feature::COLOR_LED_EFFECTS).unwrap(), None);
+            let rgb = dev.feature_index(feature::RGB_EFFECTS).unwrap().unwrap();
+            let clusters = dev.rgb_clusters(rgb).unwrap();
+            assert_eq!(clusters.len(), 2);
+            assert_eq!(clusters[0].effects[4], ZoneEffect { index: 4, id: 0x16 });
+            apply_lighting(
+                &mut dev,
+                LedFeature::RgbEffects { events: 5 },
+                rgb,
+                &clusters,
+                req,
+            )
+            .unwrap()
+        };
+        (done, fake)
+    }
+
+    #[test]
+    fn rgb_effects_takes_control_then_writes_volatile_with_ramp() {
+        let mut req = red(Look::Static);
+        req.rgb = [10, 20, 30];
+        let (done, fake) = hero_lights(&req);
+        assert_eq!(done, "Primary: Fixed color, Logo: Fixed color");
+        let control = fake.sent_with_function(feature::RGB_EFFECTS, 5);
+        assert_eq!(
+            &control[0][4..7],
+            &[0x01, 0x03, 5],
+            "claim all clusters, events 5"
+        );
+        let sets = fake.sent_with_function(feature::RGB_EFFECTS, 1);
+        assert_eq!(sets.len(), 2);
+        // [cluster, effect index, R, G, B, ramp, ..., flags]
+        assert_eq!(&sets[0][4..9], &[0, 1, 10, 20, 30]);
+        assert_eq!(sets[0][9], 0x02, "fixed color needs ramp 2");
+        assert_eq!(sets[0][16], 0x01, "flags: volatile (RAM only)");
+        // Control was claimed before the first write.
+        let first_control = fake.sent.iter().position(|m| m[3] >> 4 == 5).unwrap();
+        let first_write = fake
+            .sent
+            .iter()
+            .position(|m| m[3] >> 4 == 1 && m[2] == 3)
+            .unwrap();
+        assert!(first_control < first_write);
+    }
+
+    #[test]
+    fn rgb_effects_picks_wave_cycle_and_breathing_where_listed() {
+        let (done, _) = hero_lights(&red(Look::Spectrum));
+        assert_eq!(done, "Primary: Color wave, Logo: Fixed color");
+        let (done, _) = hero_lights(&red(Look::Cycle));
+        assert_eq!(done, "Primary: Color cycle, Logo: Fixed color");
+        let (done, _) = hero_lights(&red(Look::Breathing));
+        assert_eq!(done, "Primary: Breathing, Logo: Breathing");
+        let (done, _) = hero_lights(&red(Look::Off));
         assert_eq!(done, "Primary: Off, Logo: Off");
     }
 

@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use hidapi::{HidApi, HidDevice};
 
-use crate::hidpp::{self, feature, Device as HidppDevice, LedZone, Transport};
+use crate::hidpp::{self, feature, Device as HidppDevice, LedFeature, LedZone, Transport};
 use crate::openrgb::LightingRequest;
 
 pub const VENDOR_ID: u16 = 0x046D;
@@ -112,6 +112,8 @@ pub struct Found {
     /// HID++ kind: 0 keyboard, 3 mouse, ...
     pub kind: u8,
     pub via_receiver: bool,
+    /// Which lighting feature it has, and where it lives.
+    pub led: LedFeature,
     pub led_index: u8,
     pub zones: Vec<LedZone>,
 }
@@ -245,17 +247,28 @@ fn probe_slot(
     if major < 2 {
         return Ok(None);
     }
-    let Some(led_index) = dev.feature_index(feature::COLOR_LED_EFFECTS)? else {
-        return Ok(None);
-    };
-    let zones = dev.led_zones(led_index)?;
-    if zones.is_empty() {
-        return Ok(None);
-    }
     let (name, kind) = match dev.feature_index(feature::DEVICE_NAME)? {
         Some(i) => (dev.name(i)?, dev.kind(i).unwrap_or(0xFF)),
         None => (iface.product.clone(), 0xFF),
     };
+    let is_mouse = matches!(kind, 3..=5);
+    let (led, led_index, zones) = if let Some(i) = dev.feature_index(feature::COLOR_LED_EFFECTS)? {
+        (LedFeature::ColorLedEffects, i, dev.led_zones(i)?)
+    } else if let (true, Some(i)) = (is_mouse, dev.feature_index(feature::RGB_EFFECTS)?) {
+        // RGB Effects is only used for mice for now: keyboards such as the
+        // G915 X are known to refuse it, and work through OpenRGB instead.
+        let events = if dev.feature_index(feature::KEYBOARD_LAYOUT)?.is_some() {
+            7
+        } else {
+            5
+        };
+        (LedFeature::RgbEffects { events }, i, dev.rgb_clusters(i)?)
+    } else {
+        return Ok(None);
+    };
+    if zones.is_empty() {
+        return Ok(None);
+    }
     Ok(Some(Found {
         path: iface.path.clone(),
         product_id: iface.product_id,
@@ -267,6 +280,7 @@ fn probe_slot(
         },
         kind,
         via_receiver: iface.receiver,
+        led,
         led_index,
         zones,
     }))
@@ -317,7 +331,7 @@ pub fn apply(
                 index: f.slot,
                 timeout: APPLY_TIMEOUT,
             };
-            match hidpp::apply_lighting(&mut dev, f.led_index, &f.zones, &req) {
+            match hidpp::apply_lighting(&mut dev, f.led, f.led_index, &f.zones, &req) {
                 Ok(what) => {
                     done(key, req);
                     lines.push(format!("{} ({kind}, direct): {what}", f.name));
@@ -475,10 +489,33 @@ fn describe_slot(out: &mut String, t: &mut HidTransport, slot: u8) {
             }
         }
     }
+    if let Ok(Some(rgb)) = dev.feature_index(feature::RGB_EFFECTS) {
+        match dev.rgb_clusters(rgb) {
+            Ok(clusters) => {
+                for c in clusters {
+                    let effects: Vec<String> = c
+                        .effects
+                        .iter()
+                        .map(|e| format!("{}={:#04x} {}", e.index, e.id, hidpp::effect_name(e.id)))
+                        .collect();
+                    let _ = writeln!(
+                        out,
+                        "    RGB cluster {} ({}): {}",
+                        c.index,
+                        hidpp::zone_name(c.location),
+                        effects.join(", ")
+                    );
+                }
+            }
+            Err(e) => {
+                let _ = writeln!(out, "    RGB clusters: {e}");
+            }
+        }
+    }
     for (id, what) in [
         (
             feature::RGB_EFFECTS,
-            "RGB effects (0x8071): not supported by FreeTheInput yet",
+            "RGB effects (0x8071): used for mice; keyboards stay with OpenRGB for now",
         ),
         (
             feature::PER_KEY_LIGHTING_V2,
@@ -552,6 +589,7 @@ mod tests {
             name: "G903".into(),
             kind: 3,
             via_receiver: true,
+            led: LedFeature::RgbEffects { events: 5 },
             led_index: 4,
             zones: Vec::new(),
         };
