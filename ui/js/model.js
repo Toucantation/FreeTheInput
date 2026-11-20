@@ -23,7 +23,7 @@
 
 /**
  * @typedef {Object} MacroStep
- * @property {'keyDown'|'keyUp'|'wait'|'mouse'} type
+ * @property {'keyDown'|'keyUp'|'wait'|'mouse'|'mouseDown'|'mouseUp'} type
  * @property {string} [key]
  * @property {number} [ms]
  * @property {string} [button]

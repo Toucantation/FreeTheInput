@@ -15,6 +15,8 @@ const state = {
   lastEventAt: 0,
   /** Where the current recording started in the step list. */
   recordFrom: 0,
+  /** Mouse buttons pressed during this recording and not let go yet. */
+  mouseHeld: /** @type {string[]} */ ([]),
   /** Waiting for a key to add as a step ("+ Key"). */
   capturingKey: false,
   /** Shows the mouse-button choices for "+ Mouse click". */
@@ -22,7 +24,7 @@ const state = {
   confirmDelete: '',
 };
 
-const MOUSE_NAMES = /** @type {Record<string, string>} */ ({ left: 'Left click', right: 'Right click', middle: 'Middle click', back: 'Back button', forward: 'Forward button' });
+const MOUSE_NAMES = /** @type {Record<string, string>} */ ({ left: 'Left button', right: 'Right button', middle: 'Middle button', back: 'Back button', forward: 'Forward button' });
 const MODIFIERS = ['Ctrl', 'Shift', 'Alt', 'Win'];
 
 const TIMING = /** @type {Record<string, string>} */ ({
@@ -39,7 +41,7 @@ const PLAY = /** @type {Record<string, string>} */ ({
 /**
  * One row in the step list: a group of saved steps shown as one action.
  * @typedef {Object} Item
- * @property {'press'|'down'|'up'|'wait'|'click'} kind
+ * @property {'press'|'down'|'up'|'wait'|'click'|'mdown'|'mup'} kind
  * @property {MacroStep[]} steps  The saved steps this row stands for.
  * @property {string[]} [keys]  For a press: the keys, e.g. ["Shift", "1"].
  */
@@ -73,6 +75,21 @@ function toItems(steps) {
       items.push({ kind: 'up', steps: [s] });
     } else if (s.type === 'wait') {
       items.push({ kind: 'wait', steps: [s] });
+    } else if (s.type === 'mouseDown') {
+      // "button down, (wait), button up" of the same button is one click.
+      const next = steps[i + 1];
+      const after = steps[i + 2];
+      if (next && next.type === 'mouseUp' && next.button === s.button) {
+        items.push({ kind: 'click', steps: [s, next] });
+        i += 1;
+      } else if (next && next.type === 'wait' && after && after.type === 'mouseUp' && after.button === s.button) {
+        items.push({ kind: 'click', steps: [s, next, after] });
+        i += 2;
+      } else {
+        items.push({ kind: 'mdown', steps: [s] });
+      }
+    } else if (s.type === 'mouseUp') {
+      items.push({ kind: 'mup', steps: [s] });
     } else {
       items.push({ kind: 'click', steps: [s] });
     }
@@ -167,7 +184,11 @@ function itemRow(it, i, count, waitsUsed) {
   } else if (it.kind === 'up') {
     body = `<span class="what">Let go of</span><span class="keycap small">${esc(s.key || '')}</span>`;
   } else {
-    body = `<span class="what">Click</span><span class="value">${esc(MOUSE_NAMES[s.button || ''] || s.button || '')}</span>`;
+    const name = esc(MOUSE_NAMES[s.button || ''] || s.button || '');
+    const hold = it.steps.length === 3 ? it.steps[1].ms || 0 : 0;
+    if (it.kind === 'mdown') body = `<span class="what">Hold down</span><span class="value">${name}</span><span class="muted small">until it's let go below</span>`;
+    else if (it.kind === 'mup') body = `<span class="what">Let go of</span><span class="value">${name}</span>`;
+    else body = `<span class="what">Click</span><span class="value" style="flex:0 1 auto">${name}</span>${hold && waitsUsed ? `<span class="muted small">held ${hold} ms</span>` : ''}`;
   }
   return `<div class="step"><span class="row gap-12 grow">${body}</span>${moves}</div>`;
 }
@@ -230,7 +251,7 @@ export const macrosView = {
               <button type="button" class="btn recording" data-action="record"><span class="rec-dot"></span>Stop recording</button>
             </div>
             <div class="rec-keys">${recorded ? esc(recorded) : '<span class="muted">Nothing yet…</span>'}</div>
-            <div class="rec-pad" id="rec-pad">Click in this box to record a left, right or middle click. Side buttons are recorded anywhere.</div>
+            <div class="rec-pad" id="rec-pad">Press a mouse button in this box to record it (how long you hold it is recorded too). Side buttons are recorded anywhere.</div>
           </div>`;
       } else if (!macro.steps.length) {
         recorder = `
@@ -511,7 +532,8 @@ export const macrosView = {
       e.preventDefault();
       e.stopPropagation();
       const button = names[/** @type {MouseEvent} */ (e).button] || 'left';
-      add({ type: 'mouse', button });
+      if (!state.mouseHeld.includes(button)) state.mouseHeld.push(button);
+      add({ type: 'mouseDown', button });
     };
     // Side buttons don't click anything on screen, so they're recorded
     // wherever the pointer is.
@@ -521,11 +543,22 @@ export const macrosView = {
       if (pad && pad.contains(/** @type {Node} */ (e.target))) return;
       onMouse(e);
     };
+    // A button pressed while recording is let go wherever the pointer is.
+    /** @param {MouseEvent} e */
+    const onUp = (e) => {
+      const button = names[e.button] || 'left';
+      const at = state.mouseHeld.indexOf(button);
+      if (at < 0) return;
+      e.preventDefault();
+      state.mouseHeld.splice(at, 1);
+      add({ type: 'mouseUp', button });
+    };
     /** @param {Event} e */
     const noMenu = (e) => e.preventDefault();
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('keyup', onKey, true);
     window.addEventListener('mousedown', onSide, true);
+    window.addEventListener('mouseup', onUp, true);
     if (pad) {
       pad.addEventListener('mousedown', onMouse);
       pad.addEventListener('contextmenu', noMenu);
@@ -536,6 +569,7 @@ export const macrosView = {
       window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('keyup', onKey, true);
       window.removeEventListener('mousedown', onSide, true);
+      window.removeEventListener('mouseup', onUp, true);
       if (pad) {
         pad.removeEventListener('mousedown', onMouse);
         pad.removeEventListener('contextmenu', noMenu);
@@ -558,6 +592,7 @@ function startRecording(ctx, replace) {
   state.capturingKey = false;
   state.pickingClick = false;
   state.lastEventAt = 0;
+  state.mouseHeld = [];
   state.recordFrom = found.macro.steps.length;
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   ctx.rerender();
@@ -578,7 +613,9 @@ async function stopRecording(ctx) {
       }
     }
     for (const key of held.reverse()) found.macro.steps.push({ type: 'keyUp', key });
+    for (const button of state.mouseHeld.reverse()) found.macro.steps.push({ type: 'mouseUp', button });
   }
+  state.mouseHeld = [];
   await ctx.commit();
 }
 

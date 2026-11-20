@@ -320,8 +320,9 @@ fn send(out: &SharedOutput, f: impl FnOnce(&mut dyn Output) -> Result<(), String
 }
 
 pub fn play(out: &SharedOutput, m: &Macro, stop: &AtomicBool, repeat: bool) {
-    // Keys held by the macro, and when each went down.
+    // Keys and mouse buttons held by the macro, and when each went down.
     let mut down: Vec<(Key, Instant)> = Vec::new();
+    let mut buttons: Vec<(MouseButton, Instant)> = Vec::new();
     'passes: loop {
         for step in &m.steps {
             if stop.load(Ordering::SeqCst) {
@@ -356,6 +357,21 @@ pub fn play(out: &SharedOutput, m: &Macro, stop: &AtomicBool, repeat: bool) {
                         send(out, |o| o.button(b, false));
                     }
                 }
+                MacroStep::MouseDown { button } => {
+                    if let Some(b) = MouseButton::from_name(button) {
+                        send(out, |o| o.button(b, true));
+                        buttons.push((b, Instant::now()));
+                    }
+                }
+                MacroStep::MouseUp { button } => {
+                    if let Some(b) = MouseButton::from_name(button) {
+                        if let Some(&(_, since)) = buttons.iter().find(|(x, _)| *x == b) {
+                            thread::sleep(MIN_HOLD.saturating_sub(since.elapsed()));
+                        }
+                        send(out, |o| o.button(b, false));
+                        buttons.retain(|(x, _)| *x != b);
+                    }
+                }
             }
             if m.delay_mode == DelayMode::Fixed && !pause(m.fixed_delay_ms, stop) {
                 break 'passes;
@@ -369,6 +385,9 @@ pub fn play(out: &SharedOutput, m: &Macro, stop: &AtomicBool, repeat: bool) {
     }
     for (k, _) in down.into_iter().rev() {
         send(out, |o| o.key(k, false));
+    }
+    for (b, _) in buttons.into_iter().rev() {
+        send(out, |o| o.button(b, false));
     }
 }
 
@@ -638,6 +657,39 @@ mod tests {
             vec![Ev::Key(18, true), Ev::Key(18, false)]
         );
         assert!(started.elapsed() >= MIN_HOLD, "{:?}", started.elapsed());
+    }
+
+    #[test]
+    fn recorded_mouse_holds_keep_their_timing() {
+        let (mut e, rec, _) = engine();
+        let steps = vec![
+            MacroStep::MouseDown {
+                button: "back".into(),
+            },
+            MacroStep::Wait { ms: 80 },
+            MacroStep::MouseUp {
+                button: "back".into(),
+            },
+            // Held at the end: let go when the macro finishes.
+            MacroStep::MouseDown {
+                button: "right".into(),
+            },
+        ];
+        let mut p = profile_with(vec![("g6", Action::Macro { id: "m1".into() })]);
+        p.macros = vec![macro_of(PlayMode::Once, DelayMode::Recorded, steps)];
+        e.configure(Setup::from_profile(&p, &[]));
+        let started = Instant::now();
+        e.button("m", "g6", true);
+        assert_eq!(
+            wait_for(&rec, 4),
+            vec![
+                Ev::Button(MouseButton::Back, true),
+                Ev::Button(MouseButton::Back, false),
+                Ev::Button(MouseButton::Right, true),
+                Ev::Button(MouseButton::Right, false),
+            ]
+        );
+        assert!(started.elapsed() >= Duration::from_millis(80));
     }
 
     #[test]
