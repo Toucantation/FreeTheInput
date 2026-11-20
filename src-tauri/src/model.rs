@@ -25,6 +25,44 @@ pub struct Store {
     /// Macros that are available in every profile ("Share Across Profiles").
     #[serde(default)]
     pub shared_macros: Vec<Macro>,
+    /// App-wide settings (device sources).
+    #[serde(default)]
+    pub settings: AppSettings,
+}
+
+/// App-wide settings, edited on the Settings screen.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AppSettings {
+    /// Use OpenRGB's SDK server to control lighting on real devices.
+    pub openrgb_enabled: bool,
+    pub openrgb_host: String,
+    pub openrgb_port: u16,
+    /// Show the pretend demo mouse and keyboard.
+    pub demo_devices: bool,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        AppSettings {
+            openrgb_enabled: true,
+            openrgb_host: crate::openrgb::DEFAULT_HOST.to_string(),
+            openrgb_port: crate::openrgb::DEFAULT_PORT,
+            demo_devices: true,
+        }
+    }
+}
+
+impl AppSettings {
+    fn normalize(&mut self) {
+        self.openrgb_host = self.openrgb_host.trim().to_string();
+        if self.openrgb_host.is_empty() {
+            self.openrgb_host = crate::openrgb::DEFAULT_HOST.to_string();
+        }
+        if self.openrgb_port == 0 {
+            self.openrgb_port = crate::openrgb::DEFAULT_PORT;
+        }
+    }
 }
 
 fn store_version() -> u32 {
@@ -39,6 +77,7 @@ impl Store {
             active_profile_id: DEFAULT_PROFILE_ID.to_string(),
             profiles: vec![Profile::new(DEFAULT_PROFILE_ID, "Default")],
             shared_macros: Vec::new(),
+            settings: AppSettings::default(),
         }
     }
 
@@ -59,6 +98,7 @@ impl Store {
         for m in &mut self.shared_macros {
             m.normalize();
         }
+        self.settings.normalize();
     }
 
     /// Checks for problems that can't be repaired automatically.
@@ -494,6 +534,11 @@ mod tests {
             active_profile_id: "missing".into(),
             profiles: vec![Profile::new("a", "  A  ")],
             shared_macros: vec![],
+            settings: AppSettings {
+                openrgb_host: "  ".into(),
+                openrgb_port: 0,
+                ..AppSettings::default()
+            },
         };
         store.profiles[0].mouse.dpi_stages = vec![5, 90_000, 801, 1, 2, 3, 4];
         store.profiles[0].mouse.active_dpi_stage = 9;
@@ -510,6 +555,8 @@ mod tests {
         assert_eq!(p.mouse.polling_rate_hz, 1000);
         assert_eq!(p.mouse.lighting.brightness, 100);
         assert_eq!(p.keyboard.lighting.color, "#C6F432");
+        assert_eq!(store.settings.openrgb_host, "127.0.0.1");
+        assert_eq!(store.settings.openrgb_port, 6742);
     }
 
     #[test]

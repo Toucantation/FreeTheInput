@@ -98,6 +98,8 @@ export const lightingView = {
         }),
       })}
 
+      ${ctx.store.activeProfileId === p.id ? '' : `<div class="notice row wrap gap-12 between"><span>“${esc(p.name)}” isn't the active profile, so these changes won't show on your devices until you make it active.</span><button type="button" class="btn small" data-action="activate">Make active</button></div>`}
+
       <section class="preview" aria-label="Preview">
         <span style="filter:drop-shadow(0 0 22px ${m.glow});opacity:${dimMouse ? 0.45 : 1}">${mouseSvg({ led: m.led, width: 110, stroke: dimMouse ? '#3A4152' : m.led })}</span>
         <span style="filter:drop-shadow(0 0 22px ${k.glow});opacity:${dimKb ? 0.45 : 1}">${keyboardSvg({ width: 420, keyFill: k.led, frame: dimKb ? '#3A4152' : k.led, keyOpacity: Math.max(0.3, (kbOn ? l : p.keyboard.lighting).brightness / 100) })}</span>
@@ -145,6 +147,12 @@ export const lightingView = {
   },
 
   actions: {
+    async activate(_el, ctx) {
+      const p = ctx.profile();
+      if (!p) return;
+      ctx.store.activeProfileId = p.id;
+      await ctx.commit();
+    },
     target(el, ctx) {
       const p = ctx.profile();
       if (!p) return;

@@ -4,6 +4,7 @@
 mod commands;
 mod devices;
 mod model;
+mod openrgb;
 mod portable;
 mod store;
 
@@ -39,7 +40,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::load_store,
             commands::save_store,
-            commands::list_devices,
+            commands::scan_devices,
             commands::apply_profile,
             commands::app_info,
         ])

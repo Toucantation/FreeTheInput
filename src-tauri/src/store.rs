@@ -4,7 +4,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use crate::devices::{Backend, MockBackend};
 use crate::model::Store;
 
 pub const STORE_FILE: &str = "profiles.json";
@@ -12,7 +11,6 @@ pub const STORE_FILE: &str = "profiles.json";
 pub struct AppState {
     pub store: Mutex<Store>,
     pub path: PathBuf,
-    pub backend: Box<dyn Backend>,
     /// True when running in portable mode (see portable.rs).
     pub portable: bool,
 }
@@ -42,7 +40,6 @@ impl AppState {
         AppState {
             store: Mutex::new(store),
             path,
-            backend: Box::new(MockBackend),
             portable,
         }
     }

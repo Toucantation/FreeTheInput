@@ -19,7 +19,9 @@ import { aboutView } from './views/about.js';
 /**
  * @typedef {Object} Ctx
  * @property {Store} store             The data; edit it, then call commit().
- * @property {Device[]} devices
+ * @property {Device[]} devices            Real devices first, then demo ones.
+ * @property {import('./model.js').SourceStatus[]} sources
+ * @property {() => Promise<void>} rescan      Look for devices again, then redraw.
  * @property {import('./api.js').AppInfo} info
  * @property {Record<string, string>} params   Values from the route, e.g. {id}.
  * @property {URLSearchParams} query
@@ -61,7 +63,9 @@ let applyTimer = 0;
 const ctx = {
   store: /** @type {Store} */ (/** @type {unknown} */ (null)),
   devices: [],
-  info: { version: '', backend: '', configPath: '', portable: false },
+  sources: [],
+  rescan,
+  info: { version: '', configPath: '', portable: false },
   params: {},
   query: new URLSearchParams(),
   commit,
@@ -82,6 +86,19 @@ async function commit() {
     toast(`Couldn't save: ${err}`, 'error');
     // Reload what is actually saved so the screen doesn't show unsaved data.
     ctx.store = await api.loadStore();
+  }
+  render();
+  scheduleApply();
+}
+
+async function rescan() {
+  try {
+    const scan = await api.scanDevices(ctx.store.settings);
+    // Real devices first, so screens that show "the mouse" pick a real one.
+    ctx.devices = [...scan.devices].sort((a, b) => Number(a.simulated) - Number(b.simulated));
+    ctx.sources = scan.sources;
+  } catch (err) {
+    toast(`Couldn't look for devices: ${err}`, 'error');
   }
   render();
   scheduleApply();
@@ -175,9 +192,8 @@ window.addEventListener('hashchange', render);
 
 async function start() {
   try {
-    const [store, devices, info] = await Promise.all([api.loadStore(), api.listDevices(), api.appInfo()]);
+    const [store, info] = await Promise.all([api.loadStore(), api.appInfo()]);
     ctx.store = store;
-    ctx.devices = devices;
     ctx.info = info;
   } catch (err) {
     viewRoot.innerHTML = `<div class="card error-card"><h1>FreeTheInput couldn't start</h1><p>${esc(err)}</p></div>`;
@@ -187,7 +203,7 @@ async function start() {
   if (version) version.textContent = `FTI Ver. ${ctx.info.version}`;
   if (!api.isDesktop) document.body.classList.add('browser-preview');
   render();
-  scheduleApply();
+  await rescan();
 }
 
 start();

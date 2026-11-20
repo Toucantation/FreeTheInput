@@ -79,11 +79,20 @@
  */
 
 /**
+ * @typedef {Object} AppSettings
+ * @property {boolean} openrgbEnabled
+ * @property {string} openrgbHost
+ * @property {number} openrgbPort
+ * @property {boolean} demoDevices
+ */
+
+/**
  * @typedef {Object} Store
  * @property {number} version
  * @property {string} activeProfileId
  * @property {Profile[]} profiles
  * @property {Macro[]} sharedMacros
+ * @property {AppSettings} settings
  */
 
 /**
@@ -96,8 +105,19 @@
  * @property {number|null} maxDpi
  * @property {{id: string, label: string}[]} buttons
  * @property {boolean} supportsLighting
+ * @property {boolean} supportsDpi
+ * @property {boolean} supportsButtons
  * @property {boolean} supportsMacros
  * @property {boolean} simulated
+ * @property {'openrgb'|'demo'} source
+ */
+
+/**
+ * @typedef {Object} SourceStatus
+ * @property {string} id   'openrgb' or 'demo'
+ * @property {string} name
+ * @property {boolean} connected
+ * @property {string} detail
  */
 
 export const MIN_DPI = 100;
@@ -203,11 +223,16 @@ export function newMacro(name) {
   return { id: uid('m'), name, delayMode: 'recorded', fixedDelayMs: 30, playMode: 'once', steps: [] };
 }
 
+/** @returns {AppSettings} */
+export function defaultSettings() {
+  return { openrgbEnabled: true, openrgbHost: '127.0.0.1', openrgbPort: 6742, demoDevices: true };
+}
+
 /** @returns {Store} */
 export function defaultStore() {
   const profile = newProfile('Default');
   profile.id = 'default';
-  return { version: 1, activeProfileId: 'default', profiles: [profile], sharedMacros: [] };
+  return { version: 1, activeProfileId: 'default', profiles: [profile], sharedMacros: [], settings: defaultSettings() };
 }
 
 /** @template T @param {T} value @returns {T} */

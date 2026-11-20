@@ -10,7 +10,7 @@ let confirmTimer = 0;
 
 /**
  * @param {string} base
- * @param {{title: string, desc: string, icon: string, href: string}[]} items
+ * @param {{title: string, desc: string, icon: string, href: string, works?: boolean}[]} items
  */
 function actionList(base, items) {
   return items
@@ -18,7 +18,7 @@ function actionList(base, items) {
       (a) => `
       <a class="option" href="${base}/${a.href}">
         <span class="icon-tile">${icon(a.icon, 22)}</span>
-        <span class="grow"><span class="title">${a.title}</span><span class="sub">${a.desc}</span></span>
+        <span class="grow"><span class="title">${a.title}</span><span class="sub">${a.works === false ? 'Saved in the profile · not sent to this device yet' : a.desc}</span></span>
         ${icon('chevron', 18, 'var(--muted)')}
       </a>`,
     )
@@ -53,10 +53,10 @@ export const profileView = {
           <div class="card">
             <h3 style="margin:0 0 8px 4px">Actions</h3>
             ${actionList(base, [
-              { title: 'Manage DPI', desc: 'Sensitivity stages and sniper mode', icon: 'dpi', href: 'dpi' },
-              { title: 'Map Keybinds', desc: 'Change what each mouse button does', icon: 'keys', href: 'keybinds?device=mouse' },
-              { title: 'Manage Macros', desc: 'Record and assign key sequences', icon: 'macros', href: 'macros' },
-              { title: 'Manage Lighting', desc: 'Colors, effects and brightness', icon: 'light', href: 'lighting?device=mouse' },
+              { title: 'Manage DPI', desc: 'Sensitivity stages and sniper mode', icon: 'dpi', href: 'dpi', works: mouse.supportsDpi },
+              { title: 'Map Keybinds', desc: 'Change what each mouse button does', icon: 'keys', href: 'keybinds?device=mouse', works: mouse.supportsButtons },
+              { title: 'Manage Macros', desc: 'Record and assign key sequences', icon: 'macros', href: 'macros', works: mouse.supportsMacros },
+              { title: 'Manage Lighting', desc: 'Colors, effects and brightness', icon: 'light', href: 'lighting?device=mouse', works: mouse.supportsLighting },
             ])}
           </div>
         </section>`
@@ -72,9 +72,9 @@ export const profileView = {
           <div class="card">
             <h3 style="margin:0 0 8px 4px">Actions</h3>
             ${actionList(base, [
-              { title: 'Map Keybinds', desc: 'Remap or disable any key', icon: 'keys', href: 'keybinds?device=keyboard' },
-              { title: 'Manage Macros', desc: 'Record and assign key sequences', icon: 'macros', href: 'macros' },
-              { title: 'Manage Lighting', desc: 'Colors, effects and brightness', icon: 'light', href: 'lighting?device=keyboard' },
+              { title: 'Map Keybinds', desc: 'Remap or disable any key', icon: 'keys', href: 'keybinds?device=keyboard', works: keyboard.supportsButtons },
+              { title: 'Manage Macros', desc: 'Record and assign key sequences', icon: 'macros', href: 'macros', works: keyboard.supportsMacros },
+              { title: 'Manage Lighting', desc: 'Colors, effects and brightness', icon: 'light', href: 'lighting?device=keyboard', works: keyboard.supportsLighting },
             ])}
           </div>
         </section>`

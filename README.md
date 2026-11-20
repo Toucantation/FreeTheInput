@@ -2,7 +2,7 @@
 
 **Open-source control for your mice and keyboards.** One app for profiles, DPI, button mapping, macros and lighting, as a free alternative to vendor apps like Logitech G Hub, Razer Synapse and Corsair iCUE. Runs on **Windows and Linux**.
 
-> **Status: early development (v0.1).** Every screen works and saves your settings, but the app currently talks to **pretend "demo" devices**, not real hardware. Real device support is the next big piece of work. See the [roadmap](#roadmap).
+> **Status: early development.** Every screen works and saves your settings. **Lighting on real mice and keyboards works through [OpenRGB](#real-devices-openrgb).** DPI, button mapping and macros are saved and used by the demo devices, and are next on the [roadmap](#roadmap) for real hardware.
 
 ## What works today
 
@@ -12,6 +12,16 @@
 - **Manage Macros**: record keys and clicks live, edit steps, set delay and repeat behavior, and **Share Across Profiles**
 - **Manage Lighting**: effects, colors, brightness and speed for mouse, keyboard or both, with a live preview
 - **Settings**: export and import all profiles as one JSON file, reset everything
+
+## Real devices (OpenRGB)
+
+FreeTheInput controls lighting on real mice and keyboards through [OpenRGB](https://openrgb.org), which supports hundreds of devices from many brands.
+
+1. Install OpenRGB and open it. Check that your devices show up there.
+2. Start its SDK server: open the **SDK Server** tab (inside **Settings** in newer versions) and click **Start Server** (port 6742), or run `openrgb --server`.
+3. In FreeTheInput, open **Settings → Devices** and click **Reconnect**. Your devices appear on the home screen.
+
+The **active** profile's lighting is sent to your devices whenever you change it: mouse lighting to every mouse, keyboard lighting to every keyboard. Effects are matched to each device's own modes (Breathing, Rainbow Wave, Spectrum Cycle, ...). A device that lacks an effect shows the color steadily instead. The demo mouse and keyboard can be turned off in Settings.
 
 Profiles are saved to `profiles.json` in your user config folder, or next to the app in [portable mode](#portable-version). Settings shows the exact location:
 - Windows: `%APPDATA%\io.github.jwolf1199.freetheinput\`
@@ -67,7 +77,9 @@ ui/                    The interface (no framework, no bundler)
 src-tauri/             The desktop app (Rust + Tauri 2)
   src/model.rs         Profiles, bindings, macros, lighting (serde, camelCase JSON)
   src/store.rs         Loading/saving profiles.json safely
-  src/devices.rs       The Backend trait and the MockBackend demo devices
+  src/devices.rs       Device sources (OpenRGB, demo devices): scan and apply
+  src/openrgb.rs       OpenRGB SDK client (std only, with a fake-server test suite)
+  src/portable.rs      Portable mode
   src/commands.rs      Functions the UI can call
 ```
 
@@ -75,9 +87,9 @@ The UI and Rust share one JSON format. `ui/js/model.js` and `src-tauri/src/model
 
 ## Roadmap
 
-1. **Real hardware**: implement `Backend` for real devices, likely starting with:
-   - lighting through the [OpenRGB](https://openrgb.org) SDK server (covers hundreds of devices)
-   - mice through [libratbag](https://github.com/libratbag/libratbag) on Linux
+1. **Real hardware**
+   - ✅ lighting through the [OpenRGB](https://openrgb.org) SDK server
+   - DPI and buttons for mice through [libratbag](https://github.com/libratbag/libratbag) on Linux
    - direct USB HID for popular models
 2. **Input remapping and macros on the computer side** for devices that can't store them on-board
 3. **Automatic profile switching** when a linked game starts

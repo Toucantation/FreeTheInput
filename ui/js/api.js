@@ -3,11 +3,13 @@
 // browser (for quick UI work, see README), it falls back to localStorage and
 // the same pretend devices the Rust MockBackend reports.
 
-import { clone, defaultStore } from './model.js';
+import { clone, defaultSettings, defaultStore } from './model.js';
 
 /** @typedef {import('./model.js').Store} Store */
 /** @typedef {import('./model.js').Device} Device */
-/** @typedef {{version: string, backend: string, configPath: string, portable: boolean}} AppInfo */
+/** @typedef {import('./model.js').AppSettings} AppSettings */
+/** @typedef {{devices: Device[], sources: import('./model.js').SourceStatus[]}} DeviceScan */
+/** @typedef {{version: string, configPath: string, portable: boolean}} AppInfo */
 
 const tauri = /** @type {any} */ (window).__TAURI__;
 
@@ -30,7 +32,11 @@ export async function loadStore() {
   if (isDesktop) return invoke('load_store');
   try {
     const saved = localStorage.getItem(BROWSER_KEY);
-    if (saved) return JSON.parse(saved);
+    if (saved) {
+      const store = JSON.parse(saved);
+      store.settings = { ...defaultSettings(), ...(store.settings || {}) };
+      return store;
+    }
   } catch (err) {
     console.warn('Ignoring unreadable saved data', err);
   }
@@ -49,10 +55,29 @@ export async function saveStore(store) {
   return clone(store);
 }
 
-/** @returns {Promise<Device[]>} */
-export async function listDevices() {
-  if (isDesktop) return invoke('list_devices');
-  return clone(BROWSER_DEVICES);
+/**
+ * Looks for devices in every enabled source (OpenRGB, demo devices).
+ * @param {AppSettings} settings  Only used by the browser preview; the desktop
+ *   app reads the saved settings itself.
+ * @returns {Promise<DeviceScan>}
+ */
+export async function scanDevices(settings) {
+  if (isDesktop) return invoke('scan_devices');
+  const s = settings || defaultSettings();
+  return {
+    devices: s.demoDevices ? clone(BROWSER_DEVICES) : [],
+    sources: [
+      {
+        id: 'openrgb',
+        name: 'OpenRGB',
+        connected: false,
+        detail: s.openrgbEnabled ? 'Only available in the desktop app.' : 'Turned off in Settings.',
+      },
+      ...(s.demoDevices
+        ? [{ id: 'demo', name: 'Demo devices', connected: true, detail: 'A pretend mouse and keyboard for trying the app.' }]
+        : []),
+    ],
+  };
 }
 
 /**
@@ -68,7 +93,7 @@ export async function applyProfile(profileId) {
 /** @returns {Promise<AppInfo>} */
 export async function appInfo() {
   if (isDesktop) return invoke('app_info');
-  return { version: '0.1.0', backend: 'Demo devices (browser preview)', configPath: '', portable: false };
+  return { version: '0.1.0', configPath: '', portable: false };
 }
 
 /**
@@ -83,11 +108,11 @@ export async function openExternal(url) {
   }
 }
 
-/** Same pretend devices as MockBackend in src-tauri/src/devices.rs. */
+/** Same pretend devices as demo_mouse/demo_keyboard in src-tauri/src/devices.rs. */
 /** @type {Device[]} */
 const BROWSER_DEVICES = [
   {
-    id: 'mock-mouse',
+    id: 'demo-mouse',
     kind: 'mouse',
     name: 'Demo Mouse',
     vendor: 'Simulated',
@@ -102,11 +127,14 @@ const BROWSER_DEVICES = [
       { id: 'dpi', label: 'DPI button' },
     ],
     supportsLighting: true,
+    supportsDpi: true,
+    supportsButtons: true,
     supportsMacros: true,
     simulated: true,
+    source: 'demo',
   },
   {
-    id: 'mock-keyboard',
+    id: 'demo-keyboard',
     kind: 'keyboard',
     name: 'Demo Keyboard',
     vendor: 'Simulated',
@@ -114,7 +142,10 @@ const BROWSER_DEVICES = [
     maxDpi: null,
     buttons: [],
     supportsLighting: true,
+    supportsDpi: false,
+    supportsButtons: true,
     supportsMacros: true,
     simulated: true,
+    source: 'demo',
   },
 ];
