@@ -7,6 +7,9 @@
 //!
 //! More sources (libratbag for DPI and buttons, direct USB) will plug in here.
 
+use std::collections::HashMap;
+use std::sync::Mutex;
+
 use serde::Serialize;
 
 use crate::model::{Action, AppSettings, Effect, Lighting, Profile};
@@ -112,12 +115,16 @@ pub fn scan(settings: &AppSettings) -> DeviceScan {
     DeviceScan { devices, sources }
 }
 
+/// What was last sent to each real device, so a change to the mouse doesn't
+/// re-send (and restart) the keyboard's lighting. Cleared by a device scan.
+pub type SentCache = Mutex<HashMap<String, LightingRequest>>;
+
 /// Sends a profile to every enabled source. Problems with one device are
 /// reported in the log rather than stopping the others.
-pub fn apply(settings: &AppSettings, profile: &Profile) -> Vec<String> {
+pub fn apply(settings: &AppSettings, profile: &Profile, sent: &SentCache) -> Vec<String> {
     let mut log = vec![format!("Applying profile \"{}\"", profile.name)];
     if settings.openrgb_enabled {
-        match apply_openrgb(settings, profile) {
+        match apply_openrgb(settings, profile, sent) {
             Ok(lines) => log.extend(lines),
             Err(err) => log.push(format!("OpenRGB: {err}")),
         }
@@ -129,6 +136,14 @@ pub fn apply(settings: &AppSettings, profile: &Profile) -> Vec<String> {
         println!("[apply] {line}");
     }
     log
+}
+
+/// Forgets what was sent, so the next apply sends everything again (after a
+/// rescan, devices may have been replugged or OpenRGB restarted).
+pub fn clear_sent(sent: &SentCache) {
+    if let Ok(mut cache) = sent.lock() {
+        cache.clear();
+    }
 }
 
 fn status(id: &str, name: &str, connected: bool, detail: String) -> SourceStatus {
@@ -200,20 +215,41 @@ pub fn lighting_request(l: &Lighting) -> LightingRequest {
     }
 }
 
-fn apply_openrgb(settings: &AppSettings, profile: &Profile) -> Result<Vec<String>, String> {
+fn apply_openrgb(
+    settings: &AppSettings,
+    profile: &Profile,
+    sent: &SentCache,
+) -> Result<Vec<String>, String> {
     let mut client = openrgb::Client::connect(&settings.openrgb_host, settings.openrgb_port)?;
     let mouse = lighting_request(&profile.mouse.lighting);
     let keyboard = lighting_request(&profile.keyboard.lighting);
     let mut lines = Vec::new();
     for c in client.controllers()? {
-        let request = match kind_of(c.device_type) {
-            Some(DeviceKind::Mouse) => mouse,
-            Some(DeviceKind::Keyboard) => keyboard,
+        let (request, kind) = match kind_of(c.device_type) {
+            Some(DeviceKind::Mouse) => (mouse, "mouse"),
+            Some(DeviceKind::Keyboard) => (keyboard, "keyboard"),
             None => continue,
         };
+        let key = format!("{}:{}", c.index, c.name);
+        let unchanged = sent
+            .lock()
+            .map(|cache| cache.get(&key) == Some(&request))
+            .unwrap_or(false);
+        if unchanged {
+            lines.push(format!("{} ({kind}): unchanged", c.name));
+            continue;
+        }
         match openrgb::apply(&mut client, &c, &request) {
-            Ok(done) => lines.push(format!("{}: {done}", c.name)),
-            Err(err) => lines.push(format!("{}: couldn't set lighting ({err})", c.name)),
+            Ok(done) => {
+                if let Ok(mut cache) = sent.lock() {
+                    cache.insert(key, request);
+                }
+                lines.push(format!("{} ({kind}): {done}", c.name));
+            }
+            Err(err) => lines.push(format!(
+                "{} ({kind}): couldn't set lighting ({err})",
+                c.name
+            )),
         }
     }
     Ok(lines)
@@ -415,13 +451,18 @@ mod tests {
         profile.keyboard.lighting.color = "#0000FF".into();
         profile.keyboard.lighting.brightness = 100;
 
-        let lines = apply(&settings(port, false), &profile);
+        let sent = SentCache::default();
+        let lines = apply(&settings(port, false), &profile, &sent);
         assert!(
-            lines.iter().any(|l| l == "Real Mouse: mode \"Breathing\""),
+            lines
+                .iter()
+                .any(|l| l == "Real Mouse (mouse): mode \"Breathing\""),
             "{lines:?}"
         );
         assert!(
-            lines.iter().any(|l| l == "Real Keyboard: solid color"),
+            lines
+                .iter()
+                .any(|l| l == "Real Keyboard (keyboard): solid color"),
             "{lines:?}"
         );
 
@@ -440,12 +481,68 @@ mod tests {
     }
 
     #[test]
+    fn changing_the_mouse_leaves_the_keyboard_alone() {
+        let (port, log) = fake_server(
+            Some(3),
+            vec![
+                encode_controller(3, DEVICE_TYPE_MOUSE, "Real Mouse", &keyboard_modes(), 2),
+                encode_controller(
+                    3,
+                    DEVICE_TYPE_KEYBOARD,
+                    "Real Keyboard",
+                    &keyboard_modes(),
+                    3,
+                ),
+            ],
+        );
+        let s = settings(port, false);
+        let sent = SentCache::default();
+        let mut profile = Store::new_default().profiles.remove(0);
+        profile.keyboard.lighting.effect = Effect::Spectrum;
+        apply(&s, &profile, &sent);
+        std::thread::sleep(Duration::from_millis(100));
+        let before = log.lock().unwrap().len();
+
+        profile.mouse.lighting.color = "#FF0000".into();
+        let lines = apply(&s, &profile, &sent);
+        assert!(
+            lines
+                .iter()
+                .any(|l| l == "Real Keyboard (keyboard): unchanged"),
+            "{lines:?}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+        let log = log.lock().unwrap();
+        let changes: Vec<u32> = log[before..]
+            .iter()
+            .filter(|p| p.1 == packet::UPDATE_MODE || p.1 == packet::UPDATE_LEDS)
+            .map(|p| p.0)
+            .collect();
+        assert!(!changes.is_empty(), "the mouse was updated");
+        assert!(
+            changes.iter().all(|&dev| dev == 0),
+            "only device 0 (the mouse): {changes:?}"
+        );
+    }
+
+    #[test]
+    fn a_new_scan_sends_everything_again() {
+        let sent = SentCache::default();
+        sent.lock().unwrap().insert(
+            "0:Real Mouse".into(),
+            lighting_request(&Lighting::default()),
+        );
+        clear_sent(&sent);
+        assert!(sent.lock().unwrap().is_empty());
+    }
+
+    #[test]
     fn demo_apply_describes_the_profile() {
         let s = AppSettings {
             openrgb_enabled: false,
             ..AppSettings::default()
         };
-        let lines = apply(&s, &Store::new_default().profiles[0]);
+        let lines = apply(&s, &Store::new_default().profiles[0], &SentCache::default());
         assert!(lines[0].contains("Default"));
         assert!(lines
             .iter()

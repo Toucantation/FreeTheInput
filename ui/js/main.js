@@ -22,6 +22,7 @@ import { aboutView } from './views/about.js';
  * @property {Device[]} devices            Real devices first, then demo ones.
  * @property {import('./model.js').SourceStatus[]} sources
  * @property {() => Promise<void>} rescan      Look for devices again, then redraw.
+ * @property {string[]} lastApply             What the last apply sent to each device.
  * @property {import('./api.js').AppInfo} info
  * @property {Record<string, string>} params   Values from the route, e.g. {id}.
  * @property {URLSearchParams} query
@@ -64,6 +65,7 @@ const ctx = {
   store: /** @type {Store} */ (/** @type {unknown} */ (null)),
   devices: [],
   sources: [],
+  lastApply: [],
   rescan,
   info: { version: '', configPath: '', portable: false },
   params: {},
@@ -111,6 +113,8 @@ function scheduleApply() {
     try {
       const log = await api.applyProfile(ctx.store.activeProfileId);
       log.forEach((line) => console.debug('[apply]', line));
+      ctx.lastApply = log;
+      if (currentView.nav === 'settings') render();
     } catch (err) {
       toast(`Couldn't apply profile: ${err}`, 'error');
     }

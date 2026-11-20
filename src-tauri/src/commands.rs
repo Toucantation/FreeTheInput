@@ -34,6 +34,8 @@ pub fn save_store(state: State<'_, AppState>, store: Store) -> Result<Store, Str
 #[tauri::command]
 pub async fn scan_devices(state: State<'_, AppState>) -> Result<DeviceScan, String> {
     let settings = state.store.lock().map_err(lock_error)?.settings.clone();
+    // Devices may have been replugged or OpenRGB restarted: send everything again next time.
+    devices::clear_sent(&state.sent);
     tauri::async_runtime::spawn_blocking(move || devices::scan(&settings))
         .await
         .map_err(|e| e.to_string())
@@ -53,7 +55,8 @@ pub async fn apply_profile(
             .ok_or_else(|| format!("There's no profile with id \"{profile_id}\"."))?;
         (store.settings.clone(), profile)
     };
-    tauri::async_runtime::spawn_blocking(move || devices::apply(&settings, &profile))
+    let sent = state.sent.clone();
+    tauri::async_runtime::spawn_blocking(move || devices::apply(&settings, &profile, &sent))
         .await
         .map_err(|e| e.to_string())
 }

@@ -64,6 +64,11 @@ export const settingsView = {
             ${toggle({ action: 'demo', checked: s.demoDevices, labelledBy: 'demo-l' })}
           </div>
           <p class="muted small">DPI, button mapping and macros for real devices are coming next. Until then they're saved in your profiles and used by the demo devices.</p>
+          ${ctx.lastApply.length ? `
+          <details class="notice">
+            <summary style="cursor:pointer;font-weight:600;color:#fff">Last sent to your devices</summary>
+            <ul class="muted small" style="margin:10px 0 0;padding-left:18px;line-height:1.7">${ctx.lastApply.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>
+          </details>` : ''}
         </section>
 
         <section class="card" aria-labelledby="data-h">

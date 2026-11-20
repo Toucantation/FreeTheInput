@@ -2,8 +2,9 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
+use crate::devices::SentCache;
 use crate::model::Store;
 
 pub const STORE_FILE: &str = "profiles.json";
@@ -13,6 +14,8 @@ pub struct AppState {
     pub path: PathBuf,
     /// True when running in portable mode (see portable.rs).
     pub portable: bool,
+    /// What each real device was last sent (see devices::SentCache).
+    pub sent: Arc<SentCache>,
 }
 
 impl AppState {
@@ -41,6 +44,7 @@ impl AppState {
             store: Mutex::new(store),
             path,
             portable,
+            sent: Arc::new(SentCache::default()),
         }
     }
 
