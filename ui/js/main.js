@@ -21,7 +21,7 @@ import { aboutView } from './views/about.js';
  * @property {Store} store             The data; edit it, then call commit().
  * @property {Device[]} devices            Real devices first, then demo ones.
  * @property {import('./model.js').SourceStatus[]} sources
- * @property {() => Promise<void>} rescan      Look for devices again, then redraw.
+ * @property {(force?: boolean) => Promise<void>} rescan  Look for devices again, then redraw. `force` re-asks every device.
  * @property {string[]} lastApply             What the last apply sent to each device.
  * @property {import('./api.js').AppInfo} info
  * @property {Record<string, string>} params   Values from the route, e.g. {id}.
@@ -93,9 +93,14 @@ async function commit() {
   scheduleApply();
 }
 
-async function rescan() {
+let lastScanAt = 0;
+let scanTimer = 0;
+
+/** @param {boolean} [force] */
+async function rescan(force = false) {
+  lastScanAt = Date.now();
   try {
-    const scan = await api.scanDevices(ctx.store.settings);
+    const scan = await api.scanDevices(ctx.store.settings, force);
     // Real devices first, so screens that show "the mouse" pick a real one.
     ctx.devices = [...scan.devices].sort((a, b) => Number(a.simulated) - Number(b.simulated));
     ctx.sources = scan.sources;
@@ -193,6 +198,16 @@ document.addEventListener('click', (ev) => {
 });
 
 window.addEventListener('hashchange', render);
+
+// Auto-refresh without polling: the app tells us when devices come and go,
+// and we take a quick look when the window comes back into focus.
+api.onDevicesChanged(() => {
+  window.clearTimeout(scanTimer);
+  scanTimer = window.setTimeout(() => rescan(false), 700);
+});
+window.addEventListener('focus', () => {
+  if (ctx.store && Date.now() - lastScanAt > 10000) rescan(false);
+});
 
 async function start() {
   try {

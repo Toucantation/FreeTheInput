@@ -84,6 +84,7 @@
  * @property {string} openrgbHost
  * @property {number} openrgbPort
  * @property {boolean} demoDevices
+ * @property {boolean} logitechEnabled
  */
 
 /**
@@ -109,12 +110,12 @@
  * @property {boolean} supportsButtons
  * @property {boolean} supportsMacros
  * @property {boolean} simulated
- * @property {'openrgb'|'demo'} source
+ * @property {'logitech'|'openrgb'|'demo'} source
  */
 
 /**
  * @typedef {Object} SourceStatus
- * @property {string} id   'openrgb' or 'demo'
+ * @property {string} id   'logitech', 'openrgb' or 'demo'
  * @property {string} name
  * @property {boolean} connected
  * @property {string} detail
@@ -225,7 +226,7 @@ export function newMacro(name) {
 
 /** @returns {AppSettings} */
 export function defaultSettings() {
-  return { openrgbEnabled: true, openrgbHost: '127.0.0.1', openrgbPort: 6742, demoDevices: true };
+  return { openrgbEnabled: true, openrgbHost: '127.0.0.1', openrgbPort: 6742, demoDevices: true, logitechEnabled: true };
 }
 
 /** @returns {Store} */

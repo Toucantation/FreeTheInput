@@ -1,0 +1,5 @@
+# Lets FreeTheInput talk to Logitech mice, keyboards and receivers (HID++)
+# as the logged-in user, without root. Installed by the .deb/.rpm packages.
+# For the AppImage/portable version, copy this file to /etc/udev/rules.d/
+# and run: sudo udevadm control --reload && sudo udevadm trigger
+KERNEL=="hidraw*", ATTRS{idVendor}=="046d", TAG+="uaccess"

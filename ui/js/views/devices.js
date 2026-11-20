@@ -22,7 +22,7 @@ export const devicesView = {
             <h3>${esc(d.name)}</h3>
           </div>
           <div class="device-art">${d.kind === 'mouse' ? mouseSvg({ led: active.mouse.lighting.color }) : keyboardSvg({ led: active.keyboard.lighting.color })}</div>
-          <span class="status"><span class="dot"></span>${d.simulated ? 'Simulated device' : `Connected via OpenRGB${d.supportsDpi ? '' : ' · lighting'}`}</span>
+          <span class="status"><span class="dot"></span>${d.simulated ? 'Simulated device' : d.source === 'logitech' ? `Connected directly${d.connection === 'wireless receiver' ? ' (wireless)' : ''} · lighting` : 'Connected via OpenRGB · lighting'}</span>
         </article>`,
           )
           .join('')
@@ -30,8 +30,9 @@ export const devicesView = {
 
     // Tell people why real devices are missing.
     const openrgb = ctx.sources.find((s) => s.id === 'openrgb');
+    const anyReal = devices.some((d) => !d.simulated);
     const banner =
-      openrgb && store.settings.openrgbEnabled && !openrgb.connected
+      openrgb && store.settings.openrgbEnabled && !openrgb.connected && !anyReal && ctx.sources.length
         ? `<div class="notice row wrap gap-12 between">
             <span><b style="color:#fff">Real devices:</b> ${esc(openrgb.detail)}</span>
             <a class="btn small" href="#/settings">How to connect</a>
@@ -81,7 +82,7 @@ export const devicesView = {
     async rescan(el, ctx) {
       el.setAttribute('disabled', '');
       el.textContent = 'Looking…';
-      await ctx.rescan();
+      await ctx.rescan(true);
     },
     async 'add-profile'(_el, ctx) {
       const names = ctx.store.profiles.map((p) => p.name);

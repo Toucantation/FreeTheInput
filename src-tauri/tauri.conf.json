@@ -37,6 +37,18 @@
       "icons/128x128@2x.png",
       "icons/icon.png",
       "icons/icon.ico"
-    ]
+    ],
+    "linux": {
+      "deb": {
+        "files": {
+          "/usr/lib/udev/rules.d/70-freetheinput.rules": "../packaging/linux/70-freetheinput.rules"
+        }
+      },
+      "rpm": {
+        "files": {
+          "/usr/lib/udev/rules.d/70-freetheinput.rules": "../packaging/linux/70-freetheinput.rules"
+        }
+      }
+    }
   }
 }

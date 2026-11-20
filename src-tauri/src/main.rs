@@ -3,10 +3,13 @@
 
 mod commands;
 mod devices;
+mod hidpp;
+mod logitech;
 mod model;
 mod openrgb;
 mod portable;
 mod store;
+mod watcher;
 
 use tauri::{Manager, WebviewWindowBuilder};
 
@@ -35,6 +38,9 @@ fn main() {
                 window = window.data_directory(dir.join("webview"));
             }
             window.build()?;
+
+            // Notice devices coming and going (see watcher.rs).
+            watcher::start(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -43,6 +49,7 @@ fn main() {
             commands::scan_devices,
             commands::apply_profile,
             commands::app_info,
+            commands::logitech_diagnostics,
         ])
         .run(tauri::generate_context!())
         .expect("FreeTheInput failed to start");

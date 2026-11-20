@@ -230,3 +230,4 @@ input[type="color"] { width: 44px; height: 44px; padding: 2px; border-radius: 50
 /* Typed DPI values next to the sliders */
 .dpi-num { width: 104px; min-height: 40px; padding: 0 10px; font-size: 17px; font-weight: 700; text-align: right; }
 .stage-value .dpi-num { width: 96px; }
+.setting-row > .stack { flex: 1 1 240px; min-width: 0; }

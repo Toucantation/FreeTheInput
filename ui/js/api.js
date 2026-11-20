@@ -56,17 +56,25 @@ export async function saveStore(store) {
 }
 
 /**
- * Looks for devices in every enabled source (OpenRGB, demo devices).
+ * Looks for devices in every enabled source (Logitech, OpenRGB, demo devices).
  * @param {AppSettings} settings  Only used by the browser preview; the desktop
  *   app reads the saved settings itself.
+ * @param {boolean} [force]  The Refresh button: ask every device again, and
+ *   ask OpenRGB to look for hardware again.
  * @returns {Promise<DeviceScan>}
  */
-export async function scanDevices(settings) {
-  if (isDesktop) return invoke('scan_devices');
+export async function scanDevices(settings, force = false) {
+  if (isDesktop) return invoke('scan_devices', { force });
   const s = settings || defaultSettings();
   return {
     devices: s.demoDevices ? clone(BROWSER_DEVICES) : [],
     sources: [
+      {
+        id: 'logitech',
+        name: 'Logitech (direct)',
+        connected: false,
+        detail: s.logitechEnabled ? 'Only available in the desktop app.' : 'Turned off in Settings.',
+      },
       {
         id: 'openrgb',
         name: 'OpenRGB',
@@ -88,6 +96,26 @@ export async function scanDevices(settings) {
 export async function applyProfile(profileId) {
   if (isDesktop) return invoke('apply_profile', { profileId });
   return [`(browser preview) would apply profile ${profileId}`];
+}
+
+/**
+ * A read-only report of every Logitech receiver and device, for support.
+ * @returns {Promise<string>}
+ */
+export async function logitechDiagnostics() {
+  if (isDesktop) return invoke('logitech_diagnostics');
+  return 'Logitech diagnostics are only available in the desktop app.';
+}
+
+/**
+ * Calls `callback` whenever the app notices devices being plugged in,
+ * unplugged, or OpenRGB's device list changing.
+ * @param {() => void} callback
+ */
+export function onDevicesChanged(callback) {
+  if (isDesktop && tauri.event && tauri.event.listen) {
+    tauri.event.listen('devices-changed', () => callback());
+  }
 }
 
 /** @returns {Promise<AppInfo>} */

@@ -1,6 +1,8 @@
 //! Finding devices and sending profiles to them.
 //!
 //! Devices come from "sources":
+//! - **Logitech (direct)**: Logitech mice and keyboards over USB or their
+//!   wireless receiver, for lighting (see logitech.rs and hidpp.rs).
 //! - **OpenRGB**: real mice and keyboards, for lighting (see openrgb.rs).
 //! - **Demo devices**: a pretend mouse and keyboard, so every screen can be
 //!   tried without hardware. They can be turned off in Settings.
@@ -12,6 +14,7 @@ use std::sync::Mutex;
 
 use serde::Serialize;
 
+use crate::logitech;
 use crate::model::{Action, AppSettings, Effect, Lighting, Profile};
 use crate::openrgb::{self, LightingRequest, Look};
 
@@ -69,15 +72,77 @@ pub struct DeviceScan {
     pub sources: Vec<SourceStatus>,
 }
 
-/// Looks for devices in every enabled source.
-pub fn scan(settings: &AppSettings) -> DeviceScan {
+/// What the device sources remember between calls.
+#[derive(Default)]
+pub struct SourceState {
+    /// What each real device was last sent (see [`SentCache`]).
+    pub sent: SentCache,
+    /// Logitech devices found by the last USB check.
+    pub logitech: Mutex<logitech::Cache>,
+}
+
+/// What was last sent to each real device, so a change to the mouse doesn't
+/// re-send (and restart) the keyboard's lighting.
+pub type SentCache = Mutex<HashMap<String, LightingRequest>>;
+
+fn already_sent(sent: &SentCache, key: &str, request: &LightingRequest) -> bool {
+    sent.lock()
+        .map(|cache| cache.get(key) == Some(request))
+        .unwrap_or(false)
+}
+
+fn remember_sent(sent: &SentCache, key: String, request: LightingRequest) {
+    if let Ok(mut cache) = sent.lock() {
+        cache.insert(key, request);
+    }
+}
+
+/// Forgets what was sent, so the next apply sends everything again (after a
+/// manual refresh, devices may have been replugged or OpenRGB restarted).
+pub fn clear_sent(sent: &SentCache) {
+    if let Ok(mut cache) = sent.lock() {
+        cache.clear();
+    }
+}
+
+/// Looks for devices in every enabled source. `force` (the Refresh button)
+/// re-asks every device and asks OpenRGB to look for hardware again; without
+/// it, cheap cached answers are used where nothing has changed.
+pub fn scan(settings: &AppSettings, state: &SourceState, force: bool) -> DeviceScan {
     let mut devices = Vec::new();
     let mut sources = Vec::new();
 
+    // Logitech first: a device controlled directly isn't also shown (and
+    // controlled) through OpenRGB.
+    let mut direct_models = Vec::new();
+    if settings.logitech_enabled {
+        let (found, detail) = logitech::scan(&state.logitech, force);
+        for f in found.iter().filter(|f| f.is_mouse() || f.is_keyboard()) {
+            direct_models.extend(logitech::model_token(&f.name));
+            devices.push(logitech_device(f));
+        }
+        sources.push(status(
+            "logitech",
+            "Logitech (direct)",
+            !found.is_empty(),
+            detail,
+        ));
+    } else {
+        sources.push(status(
+            "logitech",
+            "Logitech (direct)",
+            false,
+            "Turned off in Settings.".into(),
+        ));
+    }
+
     if settings.openrgb_enabled {
-        match openrgb_devices(settings) {
-            Ok((found, other)) => {
-                let detail = match (found.len(), other) {
+        if force {
+            ask_openrgb_to_rescan(settings);
+        }
+        match openrgb_devices(settings, &direct_models) {
+            Ok((found, other, skipped)) => {
+                let mut detail = match (found.len(), other) {
                     (0, 0) => "Connected, but OpenRGB doesn't list any devices.".to_string(),
                     (0, o) => {
                         format!("Connected · no mice or keyboards ({o} other device(s) not shown)")
@@ -87,6 +152,11 @@ pub fn scan(settings: &AppSettings) -> DeviceScan {
                         "Connected · {n} mouse/keyboard device(s), {o} other device(s) not shown"
                     ),
                 };
+                if skipped > 0 {
+                    detail.push_str(&format!(
+                        " · {skipped} controlled directly instead (Logitech)"
+                    ));
+                }
                 sources.push(status("openrgb", "OpenRGB", true, detail));
                 devices.extend(found);
             }
@@ -115,16 +185,29 @@ pub fn scan(settings: &AppSettings) -> DeviceScan {
     DeviceScan { devices, sources }
 }
 
-/// What was last sent to each real device, so a change to the mouse doesn't
-/// re-send (and restart) the keyboard's lighting. Cleared by a device scan.
-pub type SentCache = Mutex<HashMap<String, LightingRequest>>;
-
 /// Sends a profile to every enabled source. Problems with one device are
 /// reported in the log rather than stopping the others.
-pub fn apply(settings: &AppSettings, profile: &Profile, sent: &SentCache) -> Vec<String> {
+pub fn apply(settings: &AppSettings, profile: &Profile, state: &SourceState) -> Vec<String> {
     let mut log = vec![format!("Applying profile \"{}\"", profile.name)];
+    let mouse = lighting_request(&profile.mouse.lighting);
+    let keyboard = lighting_request(&profile.keyboard.lighting);
+
+    let mut direct_models = Vec::new();
+    if settings.logitech_enabled {
+        let found = state.logitech.lock().map(|c| c.found()).unwrap_or_default();
+        for f in &found {
+            direct_models.extend(logitech::model_token(&f.name));
+        }
+        log.extend(logitech::apply(
+            &found,
+            mouse,
+            keyboard,
+            &|key, req| already_sent(&state.sent, key, req),
+            &|key, req| remember_sent(&state.sent, key, req),
+        ));
+    }
     if settings.openrgb_enabled {
-        match apply_openrgb(settings, profile, sent) {
+        match apply_openrgb(settings, mouse, keyboard, &state.sent, &direct_models) {
             Ok(lines) => log.extend(lines),
             Err(err) => log.push(format!("OpenRGB: {err}")),
         }
@@ -138,20 +221,41 @@ pub fn apply(settings: &AppSettings, profile: &Profile, sent: &SentCache) -> Vec
     log
 }
 
-/// Forgets what was sent, so the next apply sends everything again (after a
-/// rescan, devices may have been replugged or OpenRGB restarted).
-pub fn clear_sent(sent: &SentCache) {
-    if let Ok(mut cache) = sent.lock() {
-        cache.clear();
-    }
-}
-
 fn status(id: &str, name: &str, connected: bool, detail: String) -> SourceStatus {
     SourceStatus {
         id: id.into(),
         name: name.into(),
         connected,
         detail,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Logitech (direct)
+
+fn logitech_device(f: &logitech::Found) -> Device {
+    Device {
+        id: format!("logitech-{:04x}-{}", f.product_id, f.slot),
+        kind: if f.is_keyboard() {
+            DeviceKind::Keyboard
+        } else {
+            DeviceKind::Mouse
+        },
+        name: f.name.clone(),
+        vendor: "Logitech".into(),
+        connection: if f.via_receiver {
+            "wireless receiver".into()
+        } else {
+            "usb".into()
+        },
+        max_dpi: None,
+        buttons: Vec::new(),
+        supports_lighting: true,
+        supports_dpi: false,
+        supports_buttons: false,
+        supports_macros: false,
+        simulated: false,
+        source: "logitech".into(),
     }
 }
 
@@ -166,16 +270,40 @@ fn kind_of(device_type: i32) -> Option<DeviceKind> {
     }
 }
 
-/// Mice and keyboards OpenRGB knows about, plus how many other devices it has.
-fn openrgb_devices(settings: &AppSettings) -> Result<(Vec<Device>, usize), String> {
+fn controlled_directly(name: &str, direct_models: &[String]) -> bool {
+    logitech::model_token(name)
+        .map(|t| direct_models.contains(&t))
+        .unwrap_or(false)
+}
+
+/// Asks OpenRGB to look for hardware again (e.g. a wireless keyboard that
+/// woke up). It announces the new list when done, which the watcher hears.
+fn ask_openrgb_to_rescan(settings: &AppSettings) {
+    if let Ok(mut client) = openrgb::Client::connect(&settings.openrgb_host, settings.openrgb_port)
+    {
+        let _ = client.request_rescan();
+    }
+}
+
+/// Mice and keyboards OpenRGB knows about, how many other devices it has,
+/// and how many were skipped because FreeTheInput controls them directly.
+fn openrgb_devices(
+    settings: &AppSettings,
+    direct_models: &[String],
+) -> Result<(Vec<Device>, usize, usize), String> {
     let mut client = openrgb::Client::connect(&settings.openrgb_host, settings.openrgb_port)?;
     let mut devices = Vec::new();
     let mut other = 0;
+    let mut skipped = 0;
     for c in client.controllers()? {
         let Some(kind) = kind_of(c.device_type) else {
             other += 1;
             continue;
         };
+        if controlled_directly(&c.name, direct_models) {
+            skipped += 1;
+            continue;
+        }
         devices.push(Device {
             id: format!("openrgb-{}", c.index),
             kind,
@@ -196,7 +324,7 @@ fn openrgb_devices(settings: &AppSettings) -> Result<(Vec<Device>, usize), Strin
             source: "openrgb".into(),
         });
     }
-    Ok((devices, other))
+    Ok((devices, other, skipped))
 }
 
 pub fn lighting_request(l: &Lighting) -> LightingRequest {
@@ -217,12 +345,12 @@ pub fn lighting_request(l: &Lighting) -> LightingRequest {
 
 fn apply_openrgb(
     settings: &AppSettings,
-    profile: &Profile,
+    mouse: LightingRequest,
+    keyboard: LightingRequest,
     sent: &SentCache,
+    direct_models: &[String],
 ) -> Result<Vec<String>, String> {
     let mut client = openrgb::Client::connect(&settings.openrgb_host, settings.openrgb_port)?;
-    let mouse = lighting_request(&profile.mouse.lighting);
-    let keyboard = lighting_request(&profile.keyboard.lighting);
     let mut lines = Vec::new();
     for c in client.controllers()? {
         let (request, kind) = match kind_of(c.device_type) {
@@ -230,20 +358,17 @@ fn apply_openrgb(
             Some(DeviceKind::Keyboard) => (keyboard, "keyboard"),
             None => continue,
         };
-        let key = format!("{}:{}", c.index, c.name);
-        let unchanged = sent
-            .lock()
-            .map(|cache| cache.get(&key) == Some(&request))
-            .unwrap_or(false);
-        if unchanged {
+        if controlled_directly(&c.name, direct_models) {
+            continue;
+        }
+        let key = format!("openrgb:{}:{}", c.name, c.location);
+        if already_sent(sent, &key, &request) {
             lines.push(format!("{} ({kind}): unchanged", c.name));
             continue;
         }
         match openrgb::apply(&mut client, &c, &request) {
             Ok(done) => {
-                if let Ok(mut cache) = sent.lock() {
-                    cache.insert(key, request);
-                }
+                remember_sent(sent, key, request);
                 lines.push(format!("{} ({kind}): {done}", c.name));
             }
             Err(err) => lines.push(format!(
@@ -368,6 +493,7 @@ mod tests {
             openrgb_host: "127.0.0.1".into(),
             openrgb_port: port,
             demo_devices: demo,
+            logitech_enabled: false,
         }
     }
 
@@ -383,19 +509,25 @@ mod tests {
     fn demo_devices_only_when_openrgb_is_off() {
         let s = AppSettings {
             openrgb_enabled: false,
+            logitech_enabled: false,
             ..AppSettings::default()
         };
-        let scan = scan(&s);
+        let scan = scan(&s, &SourceState::default(), false);
         assert_eq!(scan.devices.len(), 2);
         assert!(scan.devices.iter().all(|d| d.simulated));
-        assert!(!scan.sources[0].connected);
-        assert_eq!(scan.sources[1].id, "demo");
+        let ids: Vec<&str> = scan.sources.iter().map(|x| x.id.as_str()).collect();
+        assert_eq!(ids, vec!["logitech", "openrgb", "demo"]);
+        assert!(!scan.sources[1].connected);
     }
 
     #[test]
     fn openrgb_not_running_is_reported_not_fatal() {
-        let scan = scan(&settings(closed_port(), true));
-        let openrgb = &scan.sources[0];
+        let scan = scan(
+            &settings(closed_port(), true),
+            &SourceState::default(),
+            false,
+        );
+        let openrgb = scan.sources.iter().find(|x| x.id == "openrgb").unwrap();
         assert!(!openrgb.connected);
         assert!(openrgb.detail.contains("SDK server"), "{}", openrgb.detail);
         assert_eq!(scan.devices.len(), 2, "demo devices still listed");
@@ -417,17 +549,14 @@ mod tests {
                 ),
             ],
         );
-        let scan = scan(&settings(port, false));
+        let scan = scan(&settings(port, false), &SourceState::default(), false);
         let names: Vec<&str> = scan.devices.iter().map(|d| d.name.as_str()).collect();
         assert_eq!(names, vec!["Real Mouse", "Real Keyboard"]);
         assert_eq!(scan.devices[1].id, "openrgb-2");
         assert!(scan.devices[0].supports_lighting && !scan.devices[0].supports_dpi);
-        assert!(scan.sources[0].connected);
-        assert!(
-            scan.sources[0].detail.contains("1 other"),
-            "{}",
-            scan.sources[0].detail
-        );
+        let openrgb = scan.sources.iter().find(|x| x.id == "openrgb").unwrap();
+        assert!(openrgb.connected);
+        assert!(openrgb.detail.contains("1 other"), "{}", openrgb.detail);
     }
 
     #[test]
@@ -451,8 +580,8 @@ mod tests {
         profile.keyboard.lighting.color = "#0000FF".into();
         profile.keyboard.lighting.brightness = 100;
 
-        let sent = SentCache::default();
-        let lines = apply(&settings(port, false), &profile, &sent);
+        let state = SourceState::default();
+        let lines = apply(&settings(port, false), &profile, &state);
         assert!(
             lines
                 .iter()
@@ -496,15 +625,15 @@ mod tests {
             ],
         );
         let s = settings(port, false);
-        let sent = SentCache::default();
+        let state = SourceState::default();
         let mut profile = Store::new_default().profiles.remove(0);
         profile.keyboard.lighting.effect = Effect::Spectrum;
-        apply(&s, &profile, &sent);
+        apply(&s, &profile, &state);
         std::thread::sleep(Duration::from_millis(100));
         let before = log.lock().unwrap().len();
 
         profile.mouse.lighting.color = "#FF0000".into();
-        let lines = apply(&s, &profile, &sent);
+        let lines = apply(&s, &profile, &state);
         assert!(
             lines
                 .iter()
@@ -526,6 +655,34 @@ mod tests {
     }
 
     #[test]
+    fn devices_controlled_directly_are_not_also_driven_through_openrgb() {
+        let (port, _log) = fake_server(
+            Some(3),
+            vec![
+                encode_controller(
+                    3,
+                    DEVICE_TYPE_MOUSE,
+                    "Logitech G903 Wireless Gaming Mouse",
+                    &keyboard_modes(),
+                    2,
+                ),
+                encode_controller(
+                    3,
+                    DEVICE_TYPE_KEYBOARD,
+                    "Logitech G915 X",
+                    &keyboard_modes(),
+                    3,
+                ),
+            ],
+        );
+        let (list, other, skipped) =
+            openrgb_devices(&settings(port, false), &["g903".to_string()]).unwrap();
+        assert_eq!((other, skipped), (0, 1));
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].name, "Logitech G915 X");
+    }
+
+    #[test]
     fn a_new_scan_sends_everything_again() {
         let sent = SentCache::default();
         sent.lock().unwrap().insert(
@@ -540,9 +697,14 @@ mod tests {
     fn demo_apply_describes_the_profile() {
         let s = AppSettings {
             openrgb_enabled: false,
+            logitech_enabled: false,
             ..AppSettings::default()
         };
-        let lines = apply(&s, &Store::new_default().profiles[0], &SentCache::default());
+        let lines = apply(
+            &s,
+            &Store::new_default().profiles[0],
+            &SourceState::default(),
+        );
         assert!(lines[0].contains("Default"));
         assert!(lines
             .iter()

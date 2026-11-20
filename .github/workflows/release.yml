@@ -23,7 +23,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libudev-dev
 
       - uses: actions/setup-node@v4
         with:
@@ -64,7 +64,7 @@ jobs:
           mkdir -p portable/FreeTheInput
           cp src-tauri/target/release/bundle/appimage/*.AppImage portable/FreeTheInput/FreeTheInput.AppImage
           chmod +x portable/FreeTheInput/FreeTheInput.AppImage
-          cp packaging/portable.txt LICENSE portable/FreeTheInput/
+          cp packaging/portable.txt LICENSE packaging/linux/70-freetheinput.rules portable/FreeTheInput/
           tar -C portable -czf portable/FreeTheInput-portable-linux-x86_64.tar.gz FreeTheInput
 
       - name: Attach portable version to the release
