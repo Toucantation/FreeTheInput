@@ -48,11 +48,18 @@ Profiles are saved to `profiles.json` in your user config folder, or next to the
 
 ### Download
 
-Installers for Windows (`.msi`, `.exe`) and Linux (`.deb`, `.rpm`, `.AppImage`) are built by GitHub Actions on every change. Open the latest run under the **Actions** tab and download the **FreeTheInput-Windows** or **FreeTheInput-Linux** artifact. Tagged versions are published under **Releases**.
+**[Get the latest build →](https://github.com/jwolf1199/FreeTheInput/releases/tag/latest-build)** It updates automatically every time new code lands on `main`. Each file downloads on its own, with no extra zip and no GitHub account needed:
+
+| | Install it | Run without installing |
+|---|---|---|
+| **Windows** | `FreeTheInput_…_x64-setup.exe` (or the `.msi`) | `FreeTheInput-portable-windows-x64.zip` |
+| **Linux** | `.deb` (Debian/Ubuntu), `.rpm` (Fedora/openSUSE) | `.AppImage`, or `FreeTheInput-portable-linux-x86_64.tar.gz` |
+
+Tagged versions (like `v0.1.0`) are published under **Releases**. Builds of pull requests appear on each run's page under **Actions**, also as single files.
 
 ### Portable version
 
-No installer, and nothing written to your user profile. Download **FreeTheInput-portable-Windows** (a `.zip`) or **FreeTheInput-portable-Linux** (a `.tar.gz` with the AppImage), unpack it anywhere, such as a USB stick, and run `FreeTheInput.exe` or `FreeTheInput.AppImage`.
+No installer, and nothing written to your user profile. Download `FreeTheInput-portable-windows-x64.zip` or `FreeTheInput-portable-linux-x86_64.tar.gz`, unpack it anywhere, such as a USB stick, and run `FreeTheInput.exe` or `FreeTheInput.AppImage`.
 
 The app runs in portable mode whenever a `portable.txt` file or a `FreeTheInput-data` folder sits next to it. All profiles, and the window's web cache, are then kept in `FreeTheInput-data/`. Settings shows which mode you're in. On Windows the portable version needs the WebView2 runtime, which Windows 10 and 11 already include.
 

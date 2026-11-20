@@ -109,23 +109,120 @@ jobs:
           cp packaging/portable.txt LICENSE packaging/linux/70-freetheinput.rules portable/FreeTheInput/
           tar -C portable -czf portable/FreeTheInput-portable-linux-x86_64.tar.gz FreeTheInput
 
-      - name: Upload installers
-        uses: actions/upload-artifact@v4
-        with:
-          name: FreeTheInput-${{ runner.os }}
-          if-no-files-found: error
-          path: |
-            src-tauri/target/release/bundle/deb/*.deb
-            src-tauri/target/release/bundle/rpm/*.rpm
-            src-tauri/target/release/bundle/appimage/*.AppImage
-            src-tauri/target/release/bundle/msi/*.msi
-            src-tauri/target/release/bundle/nsis/*.exe
+      # Each download is its own file (not wrapped in a .zip) so it can be
+      # used straight from the Actions page.
+      - name: Collect downloads
+        shell: bash
+        run: |
+          mkdir -p dist
+          b=src-tauri/target/release/bundle
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            cp $b/nsis/*.exe $b/msi/*.msi portable/FreeTheInput-portable-windows-x64.zip dist/
+          else
+            cp $b/deb/*.deb $b/rpm/*.rpm $b/appimage/*.AppImage portable/FreeTheInput-portable-linux-x86_64.tar.gz dist/
+          fi
+          ls -l dist
 
-      - name: Upload portable version
+      - name: Upload Windows installer (.exe)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/*-setup.exe
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload Windows installer (.msi)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/*.msi
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload Windows portable (.zip)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/FreeTheInput-portable-windows-x64.zip
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload Linux package (.deb)
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/*.deb
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload Linux package (.rpm)
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/*.rpm
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload Linux AppImage
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/*.AppImage
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload Linux portable (.tar.gz)
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v7
+        with:
+          path: dist/FreeTheInput-portable-linux-x86_64.tar.gz
+          archive: false
+          if-no-files-found: error
+
+      # Bundle for the "Latest build" release job below (kept for one day).
+      - name: Hand files to the release job
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
-          name: FreeTheInput-portable-${{ runner.os }}
+          name: release-files-${{ runner.os }}
+          path: dist/
+          retention-days: 1
           if-no-files-found: error
-          path: |
-            portable/*.zip
-            portable/*.tar.gz
+
+  latest-build:
+    name: Publish the "Latest build" release
+    needs: bundle
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-files-*
+          merge-multiple: true
+          path: dist
+
+      - name: Update the release with this build
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ls -l dist
+          git tag -f latest-build "$GITHUB_SHA"
+          git push -f origin refs/tags/latest-build
+          notes="Built automatically from the newest code on main (commit $(git rev-parse --short HEAD)). This is a test build and may have bugs.
+
+          **Windows:** \`FreeTheInput_…_x64-setup.exe\` installs the app. \`FreeTheInput-portable-windows-x64.zip\` runs without installing: unzip it anywhere and open FreeTheInput.exe.
+
+          **Linux:** \`.deb\` (Debian/Ubuntu), \`.rpm\` (Fedora/openSUSE), \`.AppImage\` (any distro), or \`FreeTheInput-portable-linux-x86_64.tar.gz\` (no install)."
+          if gh release view latest-build >/dev/null 2>&1; then
+            gh release view latest-build --json assets --jq '.assets[].name' | while read -r name; do
+              gh release delete-asset latest-build "$name" -y
+            done
+            gh release edit latest-build --title "Latest build" --notes "$notes" --prerelease
+          else
+            gh release create latest-build --title "Latest build" --notes "$notes" --prerelease --target "$GITHUB_SHA"
+          fi
+          gh release upload latest-build dist/* --clobber
