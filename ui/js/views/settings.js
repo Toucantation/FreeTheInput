@@ -6,6 +6,8 @@ import { defaultStore } from '../model.js';
 import { esc, icon, toast, toggle } from '../ui.js';
 
 let confirmReset = false;
+/** Last Logitech diagnostics report, shown until the app is closed. */
+let diagnostics = '';
 
 /** @type {import('../main.js').View} */
 export const settingsView = {
@@ -15,6 +17,7 @@ export const settingsView = {
     const { info } = ctx;
     const s = ctx.store.settings;
     const openrgb = ctx.sources.find((x) => x.id === 'openrgb');
+    const logi = ctx.sources.find((x) => x.id === 'logitech');
     return `
       <header class="page-header"><h1>Settings</h1></header>
 
@@ -23,6 +26,24 @@ export const settingsView = {
           <h2 id="dev-h">Devices</h2>
 
           <div class="setting-row">
+            <div class="stack gap-4">
+              <span class="label" id="logi-l">Logitech devices (direct)</span>
+              <span class="muted small">Lighting for Logitech mice and keyboards over USB or their wireless receiver, no OpenRGB needed. Close Logitech G Hub while using this.</span>
+            </div>
+            ${toggle({ action: 'logitech', checked: s.logitechEnabled, labelledBy: 'logi-l' })}
+          </div>
+          ${s.logitechEnabled ? `
+          <div class="notice row gap-12" style="align-items:flex-start">
+            <span class="dot" style="margin-top:6px;background:${logi && logi.connected ? 'var(--accent)' : 'var(--muted)'}"></span>
+            <span>${logi ? esc(logi.detail) : 'Checking…'}</span>
+          </div>
+          <div class="row wrap gap-12">
+            <button type="button" class="btn" data-action="diagnose">Run Logitech diagnostics</button>
+            ${diagnostics ? '<button type="button" class="btn" data-action="copy-diag">Copy report</button>' : ''}
+          </div>
+          ${diagnostics ? `<textarea id="diag" class="input" readonly spellcheck="false" style="min-height:220px;padding:12px;font-family:ui-monospace,Consolas,monospace;font-size:12px;line-height:1.5;white-space:pre">${esc(diagnostics)}</textarea>` : ''}` : ''}
+
+          <div class="setting-row" style="padding-top:14px;border-top:1px solid var(--line)">
             <div class="stack gap-4">
               <span class="label" id="orgb-l">OpenRGB lighting</span>
               <span class="muted small">Controls the lighting of real mice and keyboards through OpenRGB.</span>
@@ -101,6 +122,31 @@ export const settingsView = {
   },
 
   actions: {
+    async logitech(_el, ctx) {
+      ctx.store.settings.logitechEnabled = !ctx.store.settings.logitechEnabled;
+      await ctx.commit();
+      await ctx.rescan(true);
+    },
+    async diagnose(el, ctx) {
+      el.setAttribute('disabled', '');
+      el.textContent = 'Checking devices…';
+      try {
+        diagnostics = await api.logitechDiagnostics();
+      } catch (err) {
+        diagnostics = `Diagnostics failed: ${err}`;
+      }
+      ctx.rerender();
+    },
+    async 'copy-diag'() {
+      try {
+        await navigator.clipboard.writeText(diagnostics);
+        toast('Report copied. Paste it into the chat.');
+      } catch {
+        const area = document.getElementById('diag');
+        if (area instanceof HTMLTextAreaElement) area.select();
+        toast('Select the report and copy it with Ctrl+C.');
+      }
+    },
     async openrgb(_el, ctx) {
       ctx.store.settings.openrgbEnabled = !ctx.store.settings.openrgbEnabled;
       await ctx.commit();
@@ -125,7 +171,7 @@ export const settingsView = {
     async reconnect(el, ctx) {
       el.setAttribute('disabled', '');
       el.textContent = 'Connecting…';
-      await ctx.rescan();
+      await ctx.rescan(true);
       const openrgb = ctx.sources.find((x) => x.id === 'openrgb');
       toast(openrgb && openrgb.connected ? 'Connected to OpenRGB.' : "Couldn't reach OpenRGB.", openrgb && openrgb.connected ? 'info' : 'error');
     },

@@ -4,6 +4,7 @@ use serde::Serialize;
 use tauri::State;
 
 use crate::devices::{self, DeviceScan};
+use crate::logitech;
 use crate::model::Store;
 use crate::store::AppState;
 
@@ -30,13 +31,16 @@ pub fn save_store(state: State<'_, AppState>, store: Store) -> Result<Store, Str
 }
 
 /// Looks for devices. Talking to devices can take a moment, so this runs on
-/// a background thread to keep the window responsive.
+/// a background thread to keep the window responsive. `force` is the
+/// Refresh button: ask every device again and resend everything.
 #[tauri::command]
-pub async fn scan_devices(state: State<'_, AppState>) -> Result<DeviceScan, String> {
+pub async fn scan_devices(state: State<'_, AppState>, force: bool) -> Result<DeviceScan, String> {
     let settings = state.store.lock().map_err(lock_error)?.settings.clone();
-    // Devices may have been replugged or OpenRGB restarted: send everything again next time.
-    devices::clear_sent(&state.sent);
-    tauri::async_runtime::spawn_blocking(move || devices::scan(&settings))
+    if force {
+        devices::clear_sent(&state.sources.sent);
+    }
+    let sources = state.sources.clone();
+    tauri::async_runtime::spawn_blocking(move || devices::scan(&settings, &sources, force))
         .await
         .map_err(|e| e.to_string())
 }
@@ -55,8 +59,16 @@ pub async fn apply_profile(
             .ok_or_else(|| format!("There's no profile with id \"{profile_id}\"."))?;
         (store.settings.clone(), profile)
     };
-    let sent = state.sent.clone();
-    tauri::async_runtime::spawn_blocking(move || devices::apply(&settings, &profile, &sent))
+    let sources = state.sources.clone();
+    tauri::async_runtime::spawn_blocking(move || devices::apply(&settings, &profile, &sources))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// A read-only report of every Logitech receiver and device, for support.
+#[tauri::command]
+pub async fn logitech_diagnostics() -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(logitech::diagnostics)
         .await
         .map_err(|e| e.to_string())
 }

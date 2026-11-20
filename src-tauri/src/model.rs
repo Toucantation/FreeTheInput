@@ -40,6 +40,8 @@ pub struct AppSettings {
     pub openrgb_port: u16,
     /// Show the pretend demo mouse and keyboard.
     pub demo_devices: bool,
+    /// Talk to Logitech mice and keyboards directly (USB or receiver).
+    pub logitech_enabled: bool,
 }
 
 impl Default for AppSettings {
@@ -49,6 +51,7 @@ impl Default for AppSettings {
             openrgb_host: crate::openrgb::DEFAULT_HOST.to_string(),
             openrgb_port: crate::openrgb::DEFAULT_PORT,
             demo_devices: true,
+            logitech_enabled: true,
         }
     }
 }

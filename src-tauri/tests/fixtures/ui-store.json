@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "activeProfileId": "p-mwohtv3r20m3po",
+  "activeProfileId": "p-mwpdja826kvnjw",
   "profiles": [
     {
       "id": "default",
@@ -47,7 +47,7 @@
       "macros": []
     },
     {
-      "id": "p-mwohtv3r20m3po",
+      "id": "p-mwpdja826kvnjw",
       "name": "FPS",
       "linkedGame": "game.exe",
       "autoSwitch": false,
@@ -93,7 +93,7 @@
             "input": "dpi",
             "action": {
               "type": "macro",
-              "id": "m-mwohtw1g8we1t1"
+              "id": "m-mwpdjb9sgwlldg"
             },
             "label": null
           }
@@ -129,7 +129,7 @@
   ],
   "sharedMacros": [
     {
-      "id": "m-mwohtw1g8we1t1",
+      "id": "m-mwpdjb9sgwlldg",
       "name": "Quick buy",
       "delayMode": "recorded",
       "fixedDelayMs": 30,
@@ -157,7 +157,7 @@
         },
         {
           "type": "wait",
-          "ms": 40
+          "ms": 34
         },
         {
           "type": "mouse",
@@ -170,6 +170,7 @@
     "openrgbEnabled": true,
     "openrgbHost": "127.0.0.1",
     "openrgbPort": 6742,
-    "demoDevices": true
+    "demoDevices": true,
+    "logitechEnabled": true
   }
 }

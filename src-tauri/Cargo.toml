@@ -16,6 +16,8 @@ tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# USB HID access for Logitech devices (HID++). On Linux it uses hidraw.
+hidapi = "2"
 
 [profile.release]
 codegen-units = 1

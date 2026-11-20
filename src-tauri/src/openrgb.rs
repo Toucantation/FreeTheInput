@@ -26,6 +26,10 @@ pub mod packet {
     pub const REQUEST_CONTROLLER_DATA: u32 = 1;
     pub const REQUEST_PROTOCOL_VERSION: u32 = 40;
     pub const SET_CLIENT_NAME: u32 = 50;
+    /// Sent by the server, unasked, whenever its device list changes.
+    pub const DEVICE_LIST_UPDATED: u32 = 100;
+    /// Asks the server to look for hardware again (OpenRGB 0.9.x and newer).
+    pub const REQUEST_RESCAN_DEVICES: u32 = 140;
     pub const UPDATE_LEDS: u32 = 1050;
     pub const UPDATE_MODE: u32 = 1101;
 }
@@ -289,6 +293,11 @@ pub struct Client {
 impl Client {
     /// Connects and introduces FreeTheInput to the server.
     pub fn connect(host: &str, port: u16) -> Result<Client, String> {
+        Client::connect_as(host, port, "FreeTheInput")
+    }
+
+    /// Connects with a specific client name (shown in OpenRGB's SDK tab).
+    pub fn connect_as(host: &str, port: u16, name: &str) -> Result<Client, String> {
         let addr = (host, port)
             .to_socket_addrs()
             .map_err(|e| format!("Couldn't find {host}: {e}"))?
@@ -321,8 +330,55 @@ impl Client {
         };
         client.protocol = server.min(CLIENT_PROTOCOL);
         client.set_timeout(Duration::from_secs(3))?;
-        client.send(0, packet::SET_CLIENT_NAME, b"FreeTheInput\0")?;
+        let mut client_name = name.as_bytes().to_vec();
+        client_name.push(0);
+        client.send(0, packet::SET_CLIENT_NAME, &client_name)?;
         Ok(client)
+    }
+
+    /// Waits up to `timeout` for a message the server sends on its own, such
+    /// as DEVICE_LIST_UPDATED. Returns its packet id, or None if nothing came.
+    /// Blocking here costs nothing while waiting.
+    pub fn wait_for_notice(&mut self, timeout: Duration) -> Result<Option<u32>, String> {
+        self.set_timeout(timeout)?;
+        let mut first = [0u8; 1];
+        match self.stream.read(&mut first) {
+            Ok(0) => return Err("OpenRGB closed the connection.".into()),
+            Ok(_) => {}
+            Err(e)
+                if e.kind() == std::io::ErrorKind::WouldBlock
+                    || e.kind() == std::io::ErrorKind::TimedOut =>
+            {
+                return Ok(None)
+            }
+            Err(e) => return Err(format!("Lost the connection to OpenRGB: {e}")),
+        }
+        // A message has started: read the rest of it normally.
+        self.set_timeout(Duration::from_secs(3))?;
+        let mut header = [0u8; 16];
+        header[0] = first[0];
+        self.stream
+            .read_exact(&mut header[1..])
+            .map_err(|e| format!("Lost the connection to OpenRGB: {e}"))?;
+        if &header[0..4] != MAGIC {
+            return Err("That port isn't an OpenRGB SDK server.".into());
+        }
+        let id = u32::from_le_bytes([header[8], header[9], header[10], header[11]]);
+        let size = u32::from_le_bytes([header[12], header[13], header[14], header[15]]) as usize;
+        if size > MAX_PACKET {
+            return Err("OpenRGB sent an unexpectedly large message.".into());
+        }
+        let mut data = vec![0u8; size];
+        self.stream
+            .read_exact(&mut data)
+            .map_err(|e| format!("Lost the connection to OpenRGB: {e}"))?;
+        Ok(Some(id))
+    }
+
+    /// Asks OpenRGB to look for hardware again, e.g. a wireless device that
+    /// woke up. OpenRGB announces the result with DEVICE_LIST_UPDATED.
+    pub fn request_rescan(&mut self) -> Result<(), String> {
+        self.send(0, packet::REQUEST_RESCAN_DEVICES, &[])
     }
 
     fn set_timeout(&mut self, timeout: Duration) -> Result<(), String> {
@@ -702,6 +758,9 @@ pub(crate) mod testing {
                         packet::REQUEST_CONTROLLER_COUNT => {
                             reply(&mut s, id, &(controllers.len() as u32).to_le_bytes())
                         }
+                        packet::REQUEST_RESCAN_DEVICES => {
+                            reply(&mut s, packet::DEVICE_LIST_UPDATED, &[])
+                        }
                         packet::REQUEST_CONTROLLER_DATA => {
                             reply(&mut s, id, &controllers[dev as usize])
                         }
@@ -910,6 +969,39 @@ mod tests {
             apply(&mut client, &c, &off).unwrap(),
             "off (all LEDs black)"
         );
+    }
+
+    #[test]
+    fn notices_arrive_and_quiet_times_out() {
+        let (port, log) = fake_server(
+            Some(3),
+            vec![encode_controller(
+                3,
+                DEVICE_TYPE_MOUSE,
+                "M",
+                &keyboard_modes(),
+                1,
+            )],
+        );
+        let mut client = Client::connect_as("127.0.0.1", port, "FreeTheInput (watcher)").unwrap();
+        // Nothing to say yet: returns None after the timeout instead of blocking forever.
+        assert_eq!(
+            client.wait_for_notice(Duration::from_millis(200)).unwrap(),
+            None
+        );
+        // A rescan request makes the server announce a new device list.
+        client.request_rescan().unwrap();
+        assert_eq!(
+            client.wait_for_notice(Duration::from_secs(2)).unwrap(),
+            Some(packet::DEVICE_LIST_UPDATED)
+        );
+        // The connection still works for normal requests afterwards.
+        assert_eq!(client.controller_count().unwrap(), 1);
+        drop(client);
+        thread::sleep(Duration::from_millis(100));
+        let log = log.lock().unwrap();
+        let name = log.iter().find(|p| p.1 == packet::SET_CLIENT_NAME).unwrap();
+        assert_eq!(name.2, b"FreeTheInput (watcher)\0".to_vec());
     }
 
     #[test]

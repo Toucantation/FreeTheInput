@@ -2,7 +2,7 @@
 
 **Open-source control for your mice and keyboards.** One app for profiles, DPI, button mapping, macros and lighting, as a free alternative to vendor apps like Logitech G Hub, Razer Synapse and Corsair iCUE. Runs on **Windows and Linux**.
 
-> **Status: early development.** Every screen works and saves your settings. **Lighting on real mice and keyboards works through [OpenRGB](#real-devices-openrgb).** DPI, button mapping and macros are saved and used by the demo devices, and are next on the [roadmap](#roadmap) for real hardware.
+> **Status: early development.** Every screen works and saves your settings. **Lighting on real devices works [directly for Logitech](#logitech-devices-direct) (including wireless) and [through OpenRGB](#real-devices-openrgb) for other brands.** DPI, button mapping and macros are saved and used by the demo devices, and are next on the [roadmap](#roadmap) for real hardware.
 
 ## What works today
 
@@ -12,6 +12,23 @@
 - **Manage Macros**: record keys and clicks live, edit steps, set delay and repeat behavior, and **Share Across Profiles**
 - **Manage Lighting**: effects, colors, brightness and speed for mouse, keyboard or both, with a live preview
 - **Settings**: export and import all profiles as one JSON file, reset everything
+
+## Logitech devices (direct)
+
+FreeTheInput talks to Logitech mice and keyboards itself, over USB or through their wireless receiver (Lightspeed, Unifying, Bolt), using Logitech's HID++ protocol. That's how a wireless mouse like the G903 gets lighting effects without a cable, which OpenRGB can't do.
+
+- Works with devices that have HID++ **Color LED Effects** (0x8070), and **mice** with the newer **RGB Effects** (0x8071), such as the G903 HERO. Keyboards with RGB Effects or per-key lighting (like the G915 X) stay with OpenRGB for now.
+- Lighting is written to the device's **RAM only**, never its built-in memory, so nothing wears out. The profile is sent again whenever needed.
+- **Close Logitech G Hub** while using FreeTheInput, or the two will fight over the lights.
+- A wireless device that's asleep can't answer. Move it, then click **Refresh**.
+- If a device is controlled directly, FreeTheInput doesn't also control it through OpenRGB.
+- **Linux:** the .deb and .rpm packages install a udev rule so this works without root. For the AppImage or portable version, copy `70-freetheinput.rules` (included in the portable archive, also in `packaging/linux/`) to `/etc/udev/rules.d/`, then run `sudo udevadm control --reload && sudo udevadm trigger`.
+
+Something not working? Go to **Settings → Devices → Run Logitech diagnostics** and include the report in an issue. It only reads from your devices.
+
+## Finding devices automatically
+
+FreeTheInput keeps an eye out for devices without constantly polling them. It stays connected to OpenRGB and waits for OpenRGB to announce changes. It takes a quick look at which Logitech USB devices are plugged in every few seconds. It also checks again when you come back to the window. **Refresh** asks every device again and tells OpenRGB to look for hardware again, which helps when a wireless device wakes up.
 
 ## Real devices (OpenRGB)
 
@@ -31,11 +48,18 @@ Profiles are saved to `profiles.json` in your user config folder, or next to the
 
 ### Download
 
-Installers for Windows (`.msi`, `.exe`) and Linux (`.deb`, `.rpm`, `.AppImage`) are built by GitHub Actions on every change. Open the latest run under the **Actions** tab and download the **FreeTheInput-Windows** or **FreeTheInput-Linux** artifact. Tagged versions are published under **Releases**.
+**[Get the latest build →](https://github.com/jwolf1199/FreeTheInput/releases/tag/latest-build)** It updates automatically every time new code lands on `main`. Each file downloads on its own, with no extra zip and no GitHub account needed:
+
+| | Install it | Run without installing |
+|---|---|---|
+| **Windows** | `FreeTheInput_…_x64-setup.exe` (or the `.msi`) | `FreeTheInput-portable-windows-x64.zip` |
+| **Linux** | `.deb` (Debian/Ubuntu), `.rpm` (Fedora/openSUSE) | `.AppImage`, or `FreeTheInput-portable-linux-x86_64.tar.gz` |
+
+Tagged versions (like `v0.1.0`) are published under **Releases**. Builds of pull requests appear on each run's page under **Actions**, also as single files.
 
 ### Portable version
 
-No installer, and nothing written to your user profile. Download **FreeTheInput-portable-Windows** (a `.zip`) or **FreeTheInput-portable-Linux** (a `.tar.gz` with the AppImage), unpack it anywhere, such as a USB stick, and run `FreeTheInput.exe` or `FreeTheInput.AppImage`.
+No installer, and nothing written to your user profile. Download `FreeTheInput-portable-windows-x64.zip` or `FreeTheInput-portable-linux-x86_64.tar.gz`, unpack it anywhere, such as a USB stick, and run `FreeTheInput.exe` or `FreeTheInput.AppImage`.
 
 The app runs in portable mode whenever a `portable.txt` file or a `FreeTheInput-data` folder sits next to it. All profiles, and the window's web cache, are then kept in `FreeTheInput-data/`. Settings shows which mode you're in. On Windows the portable version needs the WebView2 runtime, which Windows 10 and 11 already include.
 
@@ -79,6 +103,9 @@ src-tauri/             The desktop app (Rust + Tauri 2)
   src/store.rs         Loading/saving profiles.json safely
   src/devices.rs       Device sources (OpenRGB, demo devices): scan and apply
   src/openrgb.rs       OpenRGB SDK client (std only, with a fake-server test suite)
+  src/hidpp.rs         Logitech HID++ protocol (std only, tested with a pretend device)
+  src/logitech.rs      Logitech receivers and devices over USB (hidapi), diagnostics
+  src/watcher.rs       Notices devices coming and going (OpenRGB events, USB changes)
   src/portable.rs      Portable mode
   src/commands.rs      Functions the UI can call
 ```
@@ -89,6 +116,8 @@ The UI and Rust share one JSON format. `ui/js/model.js` and `src-tauri/src/model
 
 1. **Real hardware**
    - ✅ lighting through the [OpenRGB](https://openrgb.org) SDK server
+   - ✅ lighting for Logitech devices directly over HID++, including wireless (Color LED Effects)
+   - Logitech RGB effects (0x8071) and per-key lighting
    - DPI and buttons for mice through [libratbag](https://github.com/libratbag/libratbag) on Linux
    - direct USB HID for popular models
 2. **Input remapping and macros on the computer side** for devices that can't store them on-board
