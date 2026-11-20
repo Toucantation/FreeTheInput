@@ -290,6 +290,10 @@ impl Engine {
     }
 }
 
+/// Shortest time a macro holds a key or mouse button down. Games look at
+/// the keyboard about once a frame and miss presses shorter than that.
+const MIN_HOLD: Duration = Duration::from_millis(30);
+
 /// Sleeps, waking early if `stop` is set. Returns false if stopped.
 fn pause(ms: u32, stop: &AtomicBool) -> bool {
     let until = Instant::now() + Duration::from_millis(ms as u64);
@@ -316,7 +320,8 @@ fn send(out: &SharedOutput, f: impl FnOnce(&mut dyn Output) -> Result<(), String
 }
 
 pub fn play(out: &SharedOutput, m: &Macro, stop: &AtomicBool, repeat: bool) {
-    let mut down: Vec<Key> = Vec::new();
+    // Keys held by the macro, and when each went down.
+    let mut down: Vec<(Key, Instant)> = Vec::new();
     'passes: loop {
         for step in &m.steps {
             if stop.load(Ordering::SeqCst) {
@@ -332,19 +337,22 @@ pub fn play(out: &SharedOutput, m: &Macro, stop: &AtomicBool, repeat: bool) {
                 MacroStep::KeyDown { key } => {
                     if let Some(t) = keys::lookup(key) {
                         send(out, |o| o.key(t.key, true));
-                        down.push(t.key);
+                        down.push((t.key, Instant::now()));
                     }
                 }
                 MacroStep::KeyUp { key } => {
                     if let Some(t) = keys::lookup(key) {
+                        if let Some(&(_, since)) = down.iter().find(|(k, _)| *k == t.key) {
+                            thread::sleep(MIN_HOLD.saturating_sub(since.elapsed()));
+                        }
                         send(out, |o| o.key(t.key, false));
-                        down.retain(|k| *k != t.key);
+                        down.retain(|(k, _)| *k != t.key);
                     }
                 }
                 MacroStep::Mouse { button } => {
                     if let Some(b) = MouseButton::from_name(button) {
                         send(out, |o| o.button(b, true));
-                        thread::sleep(Duration::from_millis(10));
+                        thread::sleep(MIN_HOLD);
                         send(out, |o| o.button(b, false));
                     }
                 }
@@ -359,7 +367,7 @@ pub fn play(out: &SharedOutput, m: &Macro, stop: &AtomicBool, repeat: bool) {
             break;
         }
     }
-    for k in down.into_iter().rev() {
+    for (k, _) in down.into_iter().rev() {
         send(out, |o| o.key(k, false));
     }
 }
@@ -611,6 +619,25 @@ mod tests {
             wait_for(&rec, 2),
             vec![Ev::Key(48, true), Ev::Key(48, false)]
         );
+    }
+
+    #[test]
+    fn quick_presses_are_held_long_enough_for_games() {
+        let (mut e, rec, _) = engine();
+        let steps = vec![
+            MacroStep::KeyDown { key: "E".into() },
+            MacroStep::KeyUp { key: "E".into() },
+        ];
+        let mut p = profile_with(vec![("g6", Action::Macro { id: "m1".into() })]);
+        p.macros = vec![macro_of(PlayMode::Once, DelayMode::NoDelay, steps)];
+        e.configure(Setup::from_profile(&p, &[]));
+        let started = Instant::now();
+        e.button("m", "g6", true);
+        assert_eq!(
+            wait_for(&rec, 2),
+            vec![Ev::Key(18, true), Ev::Key(18, false)]
+        );
+        assert!(started.elapsed() >= MIN_HOLD, "{:?}", started.elapsed());
     }
 
     #[test]

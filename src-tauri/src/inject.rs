@@ -146,6 +146,9 @@ mod windows {
     const INPUT_KEYBOARD: u32 = 1;
     const KEYEVENTF_EXTENDEDKEY: u32 = 0x0001;
     const KEYEVENTF_KEYUP: u32 = 0x0002;
+    const KEYEVENTF_SCANCODE: u32 = 0x0008;
+    /// MapVirtualKey: virtual key to scan code, with 0xE0 for extended keys.
+    const MAPVK_VK_TO_VSC_EX: u32 = 4;
     const MOUSEEVENTF_LEFTDOWN: u32 = 0x0002;
     const MOUSEEVENTF_LEFTUP: u32 = 0x0004;
     const MOUSEEVENTF_RIGHTDOWN: u32 = 0x0008;
@@ -213,19 +216,35 @@ mod windows {
         }
     }
 
+    /// Media and volume keys work by their virtual-key code; games ignore them.
+    fn is_media(vk: u16) -> bool {
+        (0xA6..=0xB7).contains(&vk)
+    }
+
     pub fn key(key: Key, down: bool) -> Result<(), String> {
         // SAFETY: a plain lookup with no pointers.
-        let scan = unsafe { MapVirtualKeyW(key.vk as u32, 0) } as u16;
+        let scan = unsafe { MapVirtualKeyW(key.vk as u32, MAPVK_VK_TO_VSC_EX) };
         let mut flags = if down { 0 } else { KEYEVENTF_KEYUP };
-        if key.extended {
-            flags |= KEYEVENTF_EXTENDEDKEY;
-        }
+        let (vk, scan_code) = if scan != 0 && !is_media(key.vk) {
+            // Sent as the key's scan code, like a real keyboard: most games
+            // read scan codes and ignore keys sent only by name.
+            flags |= KEYEVENTF_SCANCODE;
+            if scan & 0xFF00 == 0xE000 || key.extended {
+                flags |= KEYEVENTF_EXTENDEDKEY;
+            }
+            (0, (scan & 0xFF) as u16)
+        } else {
+            if key.extended {
+                flags |= KEYEVENTF_EXTENDEDKEY;
+            }
+            (key.vk, (scan & 0xFF) as u16)
+        };
         send(Input {
             kind: INPUT_KEYBOARD,
             data: InputData {
                 keyboard: KeybdInput {
-                    vk: key.vk,
-                    scan,
+                    vk,
+                    scan: scan_code,
                     flags,
                     time: 0,
                     extra_info: SIGNATURE,
