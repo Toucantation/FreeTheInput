@@ -17,6 +17,22 @@ function mouseInfo(ctx) {
 /** @param {number} n */
 const fmt = (n) => n.toLocaleString('en-US');
 
+/**
+ * Reads a DPI from a slider or number box: rounds to the nearest 50 and keeps
+ * it within range. Returns null if the box is empty or not a number, so the
+ * screen can put the old value back.
+ * @param {HTMLElement} el
+ * @param {import('../main.js').Ctx} ctx
+ * @param {number} [max]
+ */
+function typedDpi(el, ctx, max) {
+  const raw = /** @type {HTMLInputElement} */ (el).value.trim().replace(/[,\s]/g, '');
+  const n = Number(raw);
+  if (raw === '' || !Number.isFinite(n)) return null;
+  const limit = max || mouseInfo(ctx).maxDpi;
+  return clampDpi(Math.min(Math.round(n / 50) * 50, limit));
+}
+
 /** @type {import('../main.js').View} */
 export const dpiView = {
   nav: 'devices',
@@ -37,11 +53,15 @@ export const dpiView = {
             <span style="background:${on ? color : 'transparent'}"></span>
           </button>
           <div class="stage-value">
-            <span class="muted small">Stage ${i + 1}</span>
-            <b><output id="dpi-out-${i}">${fmt(dpi)}</output> <span class="muted small">DPI</span></b>
+            <label class="muted small" for="dpi-num-${i}">Stage ${i + 1}</label>
+            <span class="row gap-8">
+              <input id="dpi-num-${i}" class="input dpi-num" type="number" inputmode="numeric" min="100" max="${info.maxDpi}" step="50" value="${dpi}"
+                data-input="sync" data-change="set" data-index="${i}" data-pair="dpi-range-${i}">
+              <span class="muted small">DPI</span>
+            </span>
           </div>
-          <input type="range" min="100" max="${info.maxDpi}" step="50" value="${dpi}" aria-label="Stage ${i + 1} DPI"
-            style="accent-color:${color}" data-input="preview" data-change="set" data-index="${i}" data-out="dpi-out-${i}">
+          <input id="dpi-range-${i}" type="range" min="100" max="${info.maxDpi}" step="50" value="${dpi}" aria-label="Stage ${i + 1} DPI slider"
+            style="accent-color:${color}" data-input="sync" data-change="set" data-index="${i}" data-pair="dpi-num-${i}">
           <button type="button" class="icon-btn small" aria-label="Remove stage ${i + 1}" data-action="remove" data-index="${i}" ${m.dpiStages.length === 1 ? 'disabled' : ''}>${icon('close', 16)}</button>
         </div>`;
       })
@@ -68,7 +88,7 @@ export const dpiView = {
           </div>
           <p class="muted">The DPI button on your mouse cycles through these stages. Click a circle to make that stage active.</p>
           <div class="stack gap-8" role="radiogroup" aria-labelledby="stages-h">${stages}</div>
-          <div class="row between muted small"><span>100</span><span>${fmt(info.maxDpi)}</span></div>
+          <div class="row between muted small"><span>100</span><span>Drag a slider or type a value (steps of 50)</span><span>${fmt(info.maxDpi)}</span></div>
           <button type="button" class="btn dashed" data-action="add" ${m.dpiStages.length >= MAX_DPI_STAGES ? 'disabled' : ''}>${icon('plus', 16)} Add stage</button>
         </section>
 
@@ -86,9 +106,11 @@ export const dpiView = {
               <select id="sniper-btn" class="input" style="width:auto" data-change="sniper-button">${buttonOptions}</select>
             </div>
             <div class="slider-row">
-              <label class="label" for="sniper-dpi">Sniper DPI</label>
-              <input id="sniper-dpi" type="range" min="100" max="3200" step="50" value="${m.sniper.dpi}" data-input="preview" data-change="sniper-dpi" data-out="sniper-out">
-              <output id="sniper-out">${fmt(m.sniper.dpi)}</output>
+              <label class="label" for="sniper-num">Sniper DPI</label>
+              <input id="sniper-range" type="range" min="100" max="3200" step="50" value="${m.sniper.dpi}" aria-label="Sniper DPI slider"
+                data-input="sync" data-change="sniper-dpi" data-pair="sniper-num">
+              <input id="sniper-num" class="input dpi-num" type="number" inputmode="numeric" min="100" max="3200" step="50" value="${m.sniper.dpi}"
+                data-input="sync" data-change="sniper-dpi" data-pair="sniper-range">
             </div>
           </section>
 
@@ -128,15 +150,19 @@ export const dpiView = {
   },
 
   actions: {
-    preview(el) {
+    // Keeps a slider and its number box showing the same value while you drag or type.
+    sync(el) {
       const input = /** @type {HTMLInputElement} */ (el);
-      const out = el.dataset.out ? document.getElementById(el.dataset.out) : null;
-      if (out) out.textContent = fmt(Number(input.value));
+      const pair = el.dataset.pair ? document.getElementById(el.dataset.pair) : null;
+      if (pair instanceof HTMLInputElement && input.value !== '' && Number.isFinite(Number(input.value))) {
+        pair.value = input.value;
+      }
     },
     async set(el, ctx) {
       const p = ctx.profile();
-      if (!p) return;
-      p.mouse.dpiStages[Number(el.dataset.index)] = clampDpi(Number(/** @type {HTMLInputElement} */ (el).value));
+      const dpi = typedDpi(el, ctx);
+      if (!p || dpi === null) return ctx.rerender();
+      p.mouse.dpiStages[Number(el.dataset.index)] = dpi;
       await ctx.commit();
     },
     async pick(el, ctx) {
@@ -176,8 +202,9 @@ export const dpiView = {
     },
     async 'sniper-dpi'(el, ctx) {
       const p = ctx.profile();
-      if (!p) return;
-      p.mouse.sniper.dpi = clampDpi(Number(/** @type {HTMLInputElement} */ (el).value));
+      const dpi = typedDpi(el, ctx, 3200);
+      if (!p || dpi === null) return ctx.rerender();
+      p.mouse.sniper.dpi = dpi;
       await ctx.commit();
     },
     async poll(el, ctx) {
