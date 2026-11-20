@@ -180,6 +180,7 @@ impl MouseButton {
     }
 
     /// Linux BTN_* code.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub fn evdev(self) -> u16 {
         match self {
             MouseButton::Left => 0x110,
@@ -193,6 +194,7 @@ impl MouseButton {
 
 /// Every key code `lookup` can return, for setting up the Linux virtual
 /// keyboard.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn all_evdev_keys() -> Vec<u16> {
     let mut codes: Vec<u16> = (1..=127).chain(163..=166).chain(183..=194).collect();
     codes.sort_unstable();
