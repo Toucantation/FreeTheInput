@@ -1,9 +1,9 @@
 // @ts-check
-// Settings: where data lives, backup/restore, and the device backend.
+// Settings: device sources (OpenRGB, demo devices), where data lives, backup/restore.
 
 import * as api from '../api.js';
 import { defaultStore } from '../model.js';
-import { esc, icon, toast } from '../ui.js';
+import { esc, icon, toast, toggle } from '../ui.js';
 
 let confirmReset = false;
 
@@ -13,21 +13,62 @@ export const settingsView = {
 
   render(ctx) {
     const { info } = ctx;
+    const s = ctx.store.settings;
+    const openrgb = ctx.sources.find((x) => x.id === 'openrgb');
     return `
       <header class="page-header"><h1>Settings</h1></header>
 
       <div class="grid-2">
         <section class="card" aria-labelledby="dev-h">
           <h2 id="dev-h">Devices</h2>
+
           <div class="setting-row">
-            <span class="label">Device support</span>
-            <span class="chip">${esc(info.backend)}</span>
+            <div class="stack gap-4">
+              <span class="label" id="orgb-l">OpenRGB lighting</span>
+              <span class="muted small">Controls the lighting of real mice and keyboards through OpenRGB.</span>
+            </div>
+            ${toggle({ action: 'openrgb', checked: s.openrgbEnabled, labelledBy: 'orgb-l' })}
           </div>
-          <p class="muted">This early version uses pretend devices so every screen can be tried without hardware. Real mice and keyboards will be added one family at a time. See the GitHub page to follow along or help.</p>
-          <div class="setting-row">
-            <span class="label">Devices found</span>
-            <span class="muted">${ctx.devices.map((d) => esc(d.name)).join(', ') || 'None'}</span>
+          ${s.openrgbEnabled ? `
+          <div class="notice row gap-12" style="align-items:flex-start">
+            <span class="dot" style="margin-top:6px;background:${openrgb && openrgb.connected ? 'var(--accent)' : 'var(--danger)'}"></span>
+            <span>${openrgb ? esc(openrgb.detail) : 'Checking…'}</span>
           </div>
+          <div class="row wrap gap-12" style="align-items:flex-end">
+            <div class="field" style="flex:1 1 180px">
+              <label for="orgb-host">Address</label>
+              <input id="orgb-host" class="input" value="${esc(s.openrgbHost)}" data-change="host" spellcheck="false" autocomplete="off">
+            </div>
+            <div class="field" style="width:120px">
+              <label for="orgb-port">Port</label>
+              <input id="orgb-port" class="input" type="number" min="1" max="65535" value="${s.openrgbPort}" data-change="port">
+            </div>
+            <button type="button" class="btn" data-action="reconnect">Reconnect</button>
+          </div>
+          ${openrgb && openrgb.connected ? '' : `
+          <details class="notice">
+            <summary style="cursor:pointer;font-weight:600;color:#fff">How to connect OpenRGB</summary>
+            <ol class="muted" style="margin:10px 0 0;padding-left:20px;line-height:1.7">
+              <li>Install OpenRGB from <a href="https://openrgb.org" data-external>openrgb.org</a> and open it. Check that your devices show up there.</li>
+              <li>Open the <b>SDK Server</b> tab (inside <b>Settings</b> in newer versions) and click <b>Start Server</b> on port 6742.<br>Or start OpenRGB with <code>openrgb --server</code>.</li>
+              <li>Come back here and click <b>Reconnect</b>.</li>
+            </ol>
+            <p class="muted small" style="margin-top:8px">Tip: in OpenRGB's settings you can make it start minimized with the server on, so this works every time.</p>
+          </details>`}` : ''}
+
+          <div class="setting-row" style="padding-top:14px;border-top:1px solid var(--line)">
+            <div class="stack gap-4">
+              <span class="label" id="demo-l">Demo devices</span>
+              <span class="muted small">A pretend mouse and keyboard, for trying every screen.</span>
+            </div>
+            ${toggle({ action: 'demo', checked: s.demoDevices, labelledBy: 'demo-l' })}
+          </div>
+          <p class="muted small">DPI, button mapping and macros for real devices are coming next. Until then they're saved in your profiles and used by the demo devices.</p>
+          ${ctx.lastApply.length ? `
+          <details class="notice">
+            <summary style="cursor:pointer;font-weight:600;color:#fff">Last sent to your devices</summary>
+            <ul class="muted small" style="margin:10px 0 0;padding-left:18px;line-height:1.7">${ctx.lastApply.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>
+          </details>` : ''}
         </section>
 
         <section class="card" aria-labelledby="data-h">
@@ -60,6 +101,34 @@ export const settingsView = {
   },
 
   actions: {
+    async openrgb(_el, ctx) {
+      ctx.store.settings.openrgbEnabled = !ctx.store.settings.openrgbEnabled;
+      await ctx.commit();
+      await ctx.rescan();
+    },
+    async demo(_el, ctx) {
+      ctx.store.settings.demoDevices = !ctx.store.settings.demoDevices;
+      await ctx.commit();
+      await ctx.rescan();
+    },
+    async host(el, ctx) {
+      ctx.store.settings.openrgbHost = /** @type {HTMLInputElement} */ (el).value.trim() || '127.0.0.1';
+      await ctx.commit();
+      await ctx.rescan();
+    },
+    async port(el, ctx) {
+      const port = Math.round(Number(/** @type {HTMLInputElement} */ (el).value));
+      ctx.store.settings.openrgbPort = port >= 1 && port <= 65535 ? port : 6742;
+      await ctx.commit();
+      await ctx.rescan();
+    },
+    async reconnect(el, ctx) {
+      el.setAttribute('disabled', '');
+      el.textContent = 'Connecting…';
+      await ctx.rescan();
+      const openrgb = ctx.sources.find((x) => x.id === 'openrgb');
+      toast(openrgb && openrgb.connected ? 'Connected to OpenRGB.' : "Couldn't reach OpenRGB.", openrgb && openrgb.connected ? 'info' : 'error');
+    },
     export(_el, ctx) {
       const blob = new Blob([JSON.stringify(ctx.store, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);

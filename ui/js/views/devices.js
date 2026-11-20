@@ -22,11 +22,21 @@ export const devicesView = {
             <h3>${esc(d.name)}</h3>
           </div>
           <div class="device-art">${d.kind === 'mouse' ? mouseSvg({ led: active.mouse.lighting.color }) : keyboardSvg({ led: active.keyboard.lighting.color })}</div>
-          <span class="status"><span class="dot"></span>${d.simulated ? 'Simulated device' : 'Connected'}</span>
+          <span class="status"><span class="dot"></span>${d.simulated ? 'Simulated device' : `Connected via OpenRGB${d.supportsDpi ? '' : ' · lighting'}`}</span>
         </article>`,
           )
           .join('')
-      : `<div class="empty grow">No supported devices found. Plug one in, or check Settings.</div>`;
+      : `<div class="empty grow">${ctx.sources.length ? 'No supported devices found. Plug one in, or check Settings.' : 'Looking for devices…'}</div>`;
+
+    // Tell people why real devices are missing.
+    const openrgb = ctx.sources.find((s) => s.id === 'openrgb');
+    const banner =
+      openrgb && store.settings.openrgbEnabled && !openrgb.connected
+        ? `<div class="notice row wrap gap-12 between">
+            <span><b style="color:#fff">Real devices:</b> ${esc(openrgb.detail)}</span>
+            <a class="btn small" href="#/settings">How to connect</a>
+          </div>`
+        : '';
 
     const tiles = store.profiles
       .map((p) => {
@@ -46,8 +56,12 @@ export const devicesView = {
       <section class="stack gap-24" aria-labelledby="devices-h">
         <div class="row between wrap gap-16">
           <h1 id="devices-h">Connected Devices</h1>
-          <span class="muted">${devices.length} ${devices.length === 1 ? 'device' : 'devices'} detected</span>
+          <div class="row gap-12">
+            <span class="muted">${devices.length} ${devices.length === 1 ? 'device' : 'devices'} detected</span>
+            <button type="button" class="btn small" data-action="rescan">Refresh</button>
+          </div>
         </div>
+        ${banner}
         <div class="device-grid">${cards}</div>
       </section>
 
@@ -64,6 +78,11 @@ export const devicesView = {
   },
 
   actions: {
+    async rescan(el, ctx) {
+      el.setAttribute('disabled', '');
+      el.textContent = 'Looking…';
+      await ctx.rescan();
+    },
     async 'add-profile'(_el, ctx) {
       const names = ctx.store.profiles.map((p) => p.name);
       const color = TILE_COLORS[ctx.store.profiles.length % TILE_COLORS.length];
