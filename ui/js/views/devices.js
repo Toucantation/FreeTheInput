@@ -1,7 +1,7 @@
 // @ts-check
 // Home screen: connected devices and the profile grid.
 
-import { TILE_COLORS, newProfile, uniqueName } from '../model.js';
+import { TILE_COLORS, newProfile, profileArt, uniqueName } from '../model.js';
 import { esc, icon, keyboardSvg, mouseSvg } from '../ui.js';
 
 /** @type {import('../main.js').View} */
@@ -45,7 +45,7 @@ export const devicesView = {
         return `
         <a class="profile-tile ${isActive ? 'active' : ''}" href="#/profile/${encodeURIComponent(p.id)}">
           <div class="art" style="background:${esc(p.color)}">
-            ${esc(p.name.charAt(0).toUpperCase())}
+            ${profileArt(p, esc)}
             ${isActive ? '<span class="badge">Active</span>' : ''}
           </div>
           <div class="meta"><b>${esc(p.name)}</b><span>${p.linkedGame ? esc(p.linkedGame) : 'No linked game'}</span></div>

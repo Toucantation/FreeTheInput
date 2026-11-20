@@ -4,6 +4,7 @@
 mod actions;
 mod commands;
 mod devices;
+mod games;
 mod hidpp;
 mod inject;
 mod kbhook;
@@ -13,6 +14,7 @@ mod model;
 mod openrgb;
 mod portable;
 mod store;
+mod switcher;
 mod watcher;
 
 use tauri::{Manager, WebviewWindowBuilder};
@@ -45,6 +47,8 @@ fn main() {
 
             // Notice devices coming and going (see watcher.rs).
             watcher::start(app.handle().clone());
+            // Switch to a game's profile while it's played (see switcher.rs).
+            switcher::start(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -54,6 +58,9 @@ fn main() {
             commands::apply_profile,
             commands::app_info,
             commands::logitech_diagnostics,
+            commands::list_steam_games,
+            commands::list_open_programs,
+            commands::game_art,
         ])
         .build(tauri::generate_context!())
         .expect("FreeTheInput failed to start")

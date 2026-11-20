@@ -119,6 +119,49 @@ export function onDevicesChanged(callback) {
 }
 
 /**
+ * @typedef {Object} Game
+ * @property {string} name
+ * @property {string|null} exe
+ * @property {string} path
+ * @property {string|null} appId
+ * @property {'steam'|'program'} source
+ */
+
+/** Installed Steam games. @returns {Promise<Game[]>} */
+export async function listSteamGames() {
+  if (isDesktop) return invoke('list_steam_games');
+  return [];
+}
+
+/** Programs open right now. @returns {Promise<Game[]>} */
+export async function listOpenPrograms() {
+  if (isDesktop) return invoke('list_open_programs');
+  return [];
+}
+
+/**
+ * A picture for a game (Steam art or program icon) as a data: URL.
+ * @param {string|null} appId
+ * @param {string|null} path
+ * @returns {Promise<string|null>}
+ */
+export async function gameArt(appId, path) {
+  if (isDesktop) return invoke('game_art', { appId, path });
+  return null;
+}
+
+/**
+ * Calls back when the saved data changed outside the window (e.g. a game's
+ * profile was switched to automatically).
+ * @param {() => void} callback
+ */
+export function onStoreChanged(callback) {
+  if (isDesktop && tauri.event && tauri.event.listen) {
+    tauri.event.listen('store-changed', () => callback());
+  }
+}
+
+/**
  * Calls back when a button is pressed or released on a mouse whose buttons
  * FreeTheInput handles (desktop app only).
  * @param {(e: {button: string, down: boolean}) => void} callback

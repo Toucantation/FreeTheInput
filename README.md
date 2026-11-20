@@ -39,6 +39,16 @@ Something not working? Go to **Settings → Devices → Run Logitech diagnostics
 - **Windows:** works with any keyboard, in every program, while FreeTheInput is running (a low-level keyboard hook). Programs running as administrator only see the change if FreeTheInput runs as administrator too.
 - **Linux:** not yet. Changes are saved in the profile.
 
+## Game profiles
+
+In a profile, **Link a game** and pick it from your installed **Steam games**, from the **programs open right now**, or type its program name.
+
+- **Picture:** Steam games get the picture Steam keeps on your computer (nothing is downloaded). Other programs get their icon on Windows. **Change picture** uses any image you like. The picture shows on the profile's tile.
+- **Switch automatically** (on when you link a game):
+  - Windows: the game's profile is used while the game is in front. Your previous profile comes back when you switch to something else.
+  - Linux: while the game is running (Proton games included). Wayland doesn't let programs see which window is in front.
+  - A program counts as the game when it's inside the game's folder, is the linked program, or has the linked program name. FreeTheInput checks every 1.5 seconds, and only while some profile switches automatically.
+
 ## Finding devices automatically
 
 FreeTheInput keeps an eye out for devices without constantly polling them. The demo mouse and keyboard hide themselves while a real mouse or keyboard is connected. It stays connected to OpenRGB and waits for OpenRGB to announce changes. It takes a quick look at which Logitech USB devices are plugged in every few seconds. It also checks again when you come back to the window. **Refresh** asks every device again and tells OpenRGB to look for hardware again, which helps when a wireless device wakes up.
@@ -123,6 +133,8 @@ src-tauri/             The desktop app (Rust + Tauri 2)
   src/keys.rs          Key names to Windows and Linux key codes
   src/inject.rs        Sends keys and clicks (SendInput on Windows, uinput on Linux)
   src/kbhook.rs        Changed keyboard keys (low-level keyboard hook on Windows)
+  src/games.rs         Steam games and pictures, open programs, program icons
+  src/switcher.rs      Switches to a game's profile while it's played
   src/portable.rs      Portable mode
   src/commands.rs      Functions the UI can call
 ```
@@ -142,7 +154,7 @@ The UI and Rust share one JSON format. `ui/js/model.js` and `src-tauri/src/model
    - DPI and buttons for mice through [libratbag](https://github.com/libratbag/libratbag) on Linux
    - direct USB HID for popular models
 2. **Input remapping and macros on the computer side** for devices that can't store them on-board (✅ Logitech mouse buttons; ✅ keyboard keys on Windows; Linux keyboards next)
-3. **Automatic profile switching** when a linked game starts
+3. ✅ **Automatic profile switching** when a linked game is played, with game pictures
 4. Start with the system and run quietly in the tray
 
 Contributions are very welcome. Device protocol knowledge is especially valuable. Please open an issue to discuss bigger changes first.
