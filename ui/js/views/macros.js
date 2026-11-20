@@ -230,7 +230,7 @@ export const macrosView = {
               <button type="button" class="btn recording" data-action="record"><span class="rec-dot"></span>Stop recording</button>
             </div>
             <div class="rec-keys">${recorded ? esc(recorded) : '<span class="muted">Nothing yet…</span>'}</div>
-            <div class="rec-pad" id="rec-pad">Click in this box to record a mouse click</div>
+            <div class="rec-pad" id="rec-pad">Click in this box to record a left, right or middle click. Side buttons are recorded anywhere.</div>
           </div>`;
       } else if (!macro.steps.length) {
         recorder = `
@@ -509,13 +509,23 @@ export const macrosView = {
     /** @param {Event} e */
     const onMouse = (e) => {
       e.preventDefault();
+      e.stopPropagation();
       const button = names[/** @type {MouseEvent} */ (e).button] || 'left';
       add({ type: 'mouse', button });
+    };
+    // Side buttons don't click anything on screen, so they're recorded
+    // wherever the pointer is.
+    /** @param {MouseEvent} e */
+    const onSide = (e) => {
+      if (e.button !== 3 && e.button !== 4) return;
+      if (pad && pad.contains(/** @type {Node} */ (e.target))) return;
+      onMouse(e);
     };
     /** @param {Event} e */
     const noMenu = (e) => e.preventDefault();
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('keyup', onKey, true);
+    window.addEventListener('mousedown', onSide, true);
     if (pad) {
       pad.addEventListener('mousedown', onMouse);
       pad.addEventListener('contextmenu', noMenu);
@@ -525,6 +535,7 @@ export const macrosView = {
     return () => {
       window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('keyup', onKey, true);
+      window.removeEventListener('mousedown', onSide, true);
       if (pad) {
         pad.removeEventListener('mousedown', onMouse);
         pad.removeEventListener('contextmenu', noMenu);
