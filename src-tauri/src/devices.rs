@@ -90,12 +90,11 @@ pub struct SourceState {
     pub sent_dpi: Mutex<HashMap<String, logitech::HostRequest>>,
 }
 
-/// Forgets what was sent to Logitech devices, so everything is sent again
-/// (used when a wireless device wakes up and may have reset itself).
-pub fn forget_logitech(state: &SourceState) {
-    if let Ok(mut sent) = state.sent.lock() {
-        sent.retain(|key, _| !key.starts_with("logitech:"));
-    }
+/// Forgets everything sent to devices, so it's all sent again (used when a
+/// wireless device wakes up, or you come back after a while: sleeping
+/// devices may have turned their lights off).
+pub fn forget_all(state: &SourceState) {
+    clear_sent(&state.sent);
     if let Ok(mut dpi) = state.sent_dpi.lock() {
         dpi.clear();
     }
@@ -237,13 +236,6 @@ pub fn apply(
         for f in found.iter().filter(|f| f.lighting.is_some()) {
             direct_models.extend(logitech::model_token(&f.name));
         }
-        log.extend(logitech::apply(
-            &found,
-            mouse,
-            keyboard,
-            &|key, req| already_sent(&state.sent, key, req),
-            &|key, req| remember_sent(&state.sent, key, req),
-        ));
         let m = &profile.mouse;
         let setup = actions::Setup::from_profile(profile, shared_macros);
         let host = logitech::HostRequest {
@@ -256,7 +248,22 @@ pub fn apply(
                 Vec::new()
             },
         };
-        log.extend(logitech::apply_host(&found, &host, &state.sent_dpi));
+        // Mode first: switching it can clear a mouse's lights, so those mice
+        // get their lighting again just below.
+        let (lines, switched) = logitech::apply_host(&found, &host, &state.sent_dpi);
+        log.extend(lines);
+        if let Ok(mut sent) = state.sent.lock() {
+            for key in &switched {
+                sent.remove(key);
+            }
+        }
+        log.extend(logitech::apply(
+            &found,
+            mouse,
+            keyboard,
+            &|key, req| already_sent(&state.sent, key, req),
+            &|key, req| remember_sent(&state.sent, key, req),
+        ));
         let capturing = !host.captured.is_empty() && found.iter().any(|f| f.buttons.is_some());
         if let Some(problem) = actions::configure(setup) {
             if capturing {
@@ -665,13 +672,13 @@ mod tests {
     }
 
     #[test]
-    fn forgetting_logitech_keeps_other_sent_lighting() {
+    fn forgetting_everything_clears_lighting_and_host_settings() {
         let state = SourceState::default();
         let req = lighting_request(&Store::new_default().profiles[0].mouse.lighting);
         remember_sent(&state.sent, "logitech:path:1".into(), req);
-        remember_sent(&state.sent, "openrgb:Real Mouse".into(), req);
+        remember_sent(&state.sent, "openrgb:Real Keyboard".into(), req);
         state.sent_dpi.lock().unwrap().insert(
-            "logitech:path:1:dpi".into(),
+            "logitech:path:1:host".into(),
             logitech::HostRequest {
                 takeover: true,
                 dpi: 800,
@@ -679,10 +686,8 @@ mod tests {
                 captured: Vec::new(),
             },
         );
-        forget_logitech(&state);
-        let sent = state.sent.lock().unwrap();
-        assert!(!sent.contains_key("logitech:path:1"));
-        assert!(sent.contains_key("openrgb:Real Mouse"));
+        forget_all(&state);
+        assert!(state.sent.lock().unwrap().is_empty());
         assert!(state.sent_dpi.lock().unwrap().is_empty());
     }
 
