@@ -7,7 +7,7 @@ import { clone, defaultStore } from './model.js';
 
 /** @typedef {import('./model.js').Store} Store */
 /** @typedef {import('./model.js').Device} Device */
-/** @typedef {{version: string, backend: string, configPath: string}} AppInfo */
+/** @typedef {{version: string, backend: string, configPath: string, portable: boolean}} AppInfo */
 
 const tauri = /** @type {any} */ (window).__TAURI__;
 
@@ -68,7 +68,7 @@ export async function applyProfile(profileId) {
 /** @returns {Promise<AppInfo>} */
 export async function appInfo() {
   if (isDesktop) return invoke('app_info');
-  return { version: '0.1.0', backend: 'Demo devices (browser preview)', configPath: '' };
+  return { version: '0.1.0', backend: 'Demo devices (browser preview)', configPath: '', portable: false };
 }
 
 /**

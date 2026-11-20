@@ -53,6 +53,7 @@ pub struct AppInfo {
     pub version: String,
     pub backend: String,
     pub config_path: String,
+    pub portable: bool,
 }
 
 #[tauri::command]
@@ -61,5 +62,6 @@ pub fn app_info(app: tauri::AppHandle, state: State<'_, AppState>) -> AppInfo {
         version: app.package_info().version.to_string(),
         backend: state.backend.name().to_string(),
         config_path: state.path.display().to_string(),
+        portable: state.portable,
     }
 }

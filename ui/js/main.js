@@ -61,7 +61,7 @@ let applyTimer = 0;
 const ctx = {
   store: /** @type {Store} */ (/** @type {unknown} */ (null)),
   devices: [],
-  info: { version: '', backend: '', configPath: '' },
+  info: { version: '', backend: '', configPath: '', portable: false },
   params: {},
   query: new URLSearchParams(),
   commit,

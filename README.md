@@ -13,7 +13,7 @@
 - **Manage Lighting**: effects, colors, brightness and speed for mouse, keyboard or both, with a live preview
 - **Settings**: export and import all profiles as one JSON file, reset everything
 
-Profiles are saved to `profiles.json` in your user config folder (shown in Settings):
+Profiles are saved to `profiles.json` in your user config folder, or next to the app in [portable mode](#portable-version). Settings shows the exact location:
 - Windows: `%APPDATA%\io.github.jwolf1199.freetheinput\`
 - Linux: `~/.config/io.github.jwolf1199.freetheinput/`
 
@@ -22,6 +22,12 @@ Profiles are saved to `profiles.json` in your user config folder (shown in Setti
 ### Download
 
 Installers for Windows (`.msi`, `.exe`) and Linux (`.deb`, `.rpm`, `.AppImage`) are built by GitHub Actions on every change. Open the latest run under the **Actions** tab and download the **FreeTheInput-Windows** or **FreeTheInput-Linux** artifact. Tagged versions are published under **Releases**.
+
+### Portable version
+
+No installer, and nothing written to your user profile. Download **FreeTheInput-portable-Windows** (a `.zip`) or **FreeTheInput-portable-Linux** (a `.tar.gz` with the AppImage), unpack it anywhere, such as a USB stick, and run `FreeTheInput.exe` or `FreeTheInput.AppImage`.
+
+The app runs in portable mode whenever a `portable.txt` file or a `FreeTheInput-data` folder sits next to it. All profiles, and the window's web cache, are then kept in `FreeTheInput-data/`. Settings shows which mode you're in. On Windows the portable version needs the WebView2 runtime, which Windows 10 and 11 already include.
 
 ### Build from source
 

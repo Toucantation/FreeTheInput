@@ -1,0 +1,17 @@
+FreeTheInput – portable mode
+============================
+
+Because this file is here, FreeTheInput keeps all of its settings in the
+"FreeTheInput-data" folder next to the app instead of in your user profile.
+Copy the whole folder (app + this file + FreeTheInput-data) to take your
+profiles anywhere, for example on a USB stick.
+
+Delete this file (and the FreeTheInput-data folder) to go back to the normal
+settings location.
+
+Windows: needs the Microsoft Edge WebView2 Runtime, which is already part of
+Windows 10 and 11.
+Linux: run FreeTheInput.AppImage (you may need to mark it as executable:
+chmod +x FreeTheInput.AppImage).
+
+https://github.com/jwolf1199/FreeTheInput

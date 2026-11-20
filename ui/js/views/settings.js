@@ -32,6 +32,13 @@ export const settingsView = {
 
         <section class="card" aria-labelledby="data-h">
           <h2 id="data-h">Your profiles</h2>
+          <div class="setting-row">
+            <span class="label">Mode</span>
+            ${info.portable ? '<span class="badge">Portable</span>' : '<span class="chip">Installed</span>'}
+          </div>
+          <p class="muted small">${info.portable
+            ? 'Settings are kept in the FreeTheInput-data folder next to the app, so you can carry it on a USB stick.'
+            : 'To run portable instead, use the portable download, or put an empty portable.txt file next to the app.'}</p>
           <div class="field">
             <span class="label">Saved in</span>
             <code class="chip" style="word-break:break-all">${api.isDesktop ? esc(info.configPath) : 'This browser (preview mode)'}</code>

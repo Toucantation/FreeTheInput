@@ -46,3 +46,29 @@ jobs:
           releaseBody: Installers for Windows and Linux. See the README for what's in this version.
           releaseDraft: true
           prerelease: true
+
+      - name: Make portable zip (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dir = "portable/FreeTheInput"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Copy-Item src-tauri/target/release/freetheinput.exe "$dir/FreeTheInput.exe"
+          Copy-Item packaging/portable.txt "$dir/portable.txt"
+          Copy-Item LICENSE "$dir/LICENSE.txt"
+          Compress-Archive -Path $dir -DestinationPath portable/FreeTheInput-portable-windows-x64.zip
+
+      - name: Make portable archive (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p portable/FreeTheInput
+          cp src-tauri/target/release/bundle/appimage/*.AppImage portable/FreeTheInput/FreeTheInput.AppImage
+          chmod +x portable/FreeTheInput/FreeTheInput.AppImage
+          cp packaging/portable.txt LICENSE portable/FreeTheInput/
+          tar -C portable -czf portable/FreeTheInput-portable-linux-x86_64.tar.gz FreeTheInput
+
+      - name: Attach portable version to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$GITHUB_REF_NAME" portable/FreeTheInput-portable-* --clobber --repo "$GITHUB_REPOSITORY"

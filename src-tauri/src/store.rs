@@ -13,6 +13,8 @@ pub struct AppState {
     pub store: Mutex<Store>,
     pub path: PathBuf,
     pub backend: Box<dyn Backend>,
+    /// True when running in portable mode (see portable.rs).
+    pub portable: bool,
 }
 
 impl AppState {
@@ -20,7 +22,7 @@ impl AppState {
     ///
     /// A file that can't be read is renamed to `profiles.json.bak` rather than
     /// overwritten, so nobody loses their profiles to a bad update.
-    pub fn load(config_dir: PathBuf) -> Self {
+    pub fn load(config_dir: PathBuf, portable: bool) -> Self {
         let path = config_dir.join(STORE_FILE);
         let store = if path.exists() {
             match read_store(&path) {
@@ -41,6 +43,7 @@ impl AppState {
             store: Mutex::new(store),
             path,
             backend: Box::new(MockBackend),
+            portable,
         }
     }
 
@@ -80,12 +83,12 @@ mod tests {
     #[test]
     fn saves_and_loads() {
         let dir = temp_dir("roundtrip");
-        let state = AppState::load(dir.clone());
+        let state = AppState::load(dir.clone(), false);
         let mut store = state.store.lock().unwrap().clone();
         store.profiles[0].name = "Renamed".into();
         state.persist(&store).unwrap();
 
-        let again = AppState::load(dir.clone());
+        let again = AppState::load(dir.clone(), false);
         assert_eq!(again.store.lock().unwrap().profiles[0].name, "Renamed");
         let _ = fs::remove_dir_all(&dir);
     }
@@ -96,7 +99,7 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join(STORE_FILE), "{ not json").unwrap();
 
-        let state = AppState::load(dir.clone());
+        let state = AppState::load(dir.clone(), false);
         assert_eq!(state.store.lock().unwrap().profiles.len(), 1);
         assert!(dir.join("profiles.json.bak").exists());
         let _ = fs::remove_dir_all(&dir);
