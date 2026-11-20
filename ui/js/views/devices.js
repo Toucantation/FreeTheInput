@@ -22,10 +22,7 @@ export const devicesView = {
             <h3>${esc(d.name)}</h3>
           </div>
           <div class="device-art">${d.kind === 'mouse' ? mouseSvg({ led: active.mouse.lighting.color }) : keyboardSvg({ led: active.keyboard.lighting.color })}</div>
-          <div class="row between gap-12">
-            <span class="status"><span class="dot"></span>${d.simulated ? 'Simulated device' : 'Connected'}</span>
-            <a class="btn" href="#/profile/${encodeURIComponent(active.id)}">Configure</a>
-          </div>
+          <span class="status"><span class="dot"></span>${d.simulated ? 'Simulated device' : 'Connected'}</span>
         </article>`,
           )
           .join('')
