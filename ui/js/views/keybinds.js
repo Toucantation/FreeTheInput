@@ -1,0 +1,347 @@
+// @ts-check
+// Map Keybinds: choose what each mouse button or keyboard key does.
+
+import {
+  DEFAULT_MOUSE_BUTTONS, MEDIA_FUNCTIONS, MOUSE_FUNCTIONS,
+  allMacros, codeLabel, describeAction, getBinding, keyName, setBinding,
+} from '../model.js';
+import { esc, icon, pageHeader } from '../ui.js';
+
+/** @typedef {import('../model.js').Profile} Profile */
+/** @typedef {import('../model.js').Action} Action */
+
+const CATEGORIES = [
+  { id: 'keystroke', label: 'Keystroke' },
+  { id: 'mouseFunction', label: 'Mouse function' },
+  { id: 'macro', label: 'Macro' },
+  { id: 'media', label: 'Media' },
+  { id: 'launch', label: 'Launch program' },
+  { id: 'disabled', label: 'Disabled' },
+];
+
+/** Where the numbered dots sit on the mouse drawing. */
+const MARKERS = /** @type {Record<string, [number, number]>} */ ({
+  left: [66, 58], right: [142, 58], middle: [128, 34], side_front: [0, 145], side_back: [0, 185], dpi: [128, 87],
+});
+
+const state = {
+  mouseSel: 'side_front',
+  /** Keyboard key code being edited, e.g. "CapsLock". */
+  keySel: '',
+  /** Category picked in the panel before anything is assigned. */
+  cat: '',
+  /** '' | 'output' (keystroke to send) | 'input' (key to remap) */
+  capturing: '',
+};
+
+/** @param {import('../main.js').Ctx} ctx */
+function context(ctx) {
+  const p = /** @type {Profile} */ (ctx.profile());
+  const device = ctx.query.get('device') === 'keyboard' ? 'keyboard' : 'mouse';
+  const mouse = ctx.devices.find((d) => d.kind === 'mouse');
+  const buttons = mouse && mouse.buttons.length ? mouse.buttons : DEFAULT_MOUSE_BUTTONS;
+  if (device === 'mouse' && !buttons.some((b) => b.id === state.mouseSel)) state.mouseSel = buttons[0].id;
+  const list = device === 'mouse' ? p.mouse.bindings : p.keyboard.remaps;
+  const input = device === 'mouse' ? state.mouseSel : state.keySel;
+  const deviceInfo = ctx.devices.find((d) => d.kind === device);
+  return { p, device, buttons, list, input, deviceName: deviceInfo ? deviceInfo.name : device };
+}
+
+/**
+ * @param {string} device
+ * @param {string} input
+ * @param {{id: string, label: string}[]} buttons
+ */
+function inputLabel(device, input, buttons) {
+  if (device === 'keyboard') return `Key ${codeLabel(input)}`;
+  const b = buttons.find((x) => x.id === input);
+  return b ? b.label : input;
+}
+
+/**
+ * @param {import('../main.js').Ctx} ctx
+ * @param {Profile} p
+ * @param {import('../model.js').Binding|undefined} binding
+ */
+function bindingText(ctx, p, binding) {
+  if (!binding) return 'Default';
+  const desc = describeAction(binding.action, ctx.store, p);
+  return binding.label ? `${binding.label} · ${desc}` : desc;
+}
+
+/** @type {import('../main.js').View} */
+export const keybindsView = {
+  nav: 'devices',
+
+  render(ctx) {
+    const { p, device, buttons, list, input, deviceName } = context(ctx);
+    const base = `#/profile/${encodeURIComponent(p.id)}`;
+    const binding = input ? getBinding(list, input) : undefined;
+    const action = binding ? binding.action : /** @type {Action} */ ({ type: 'default' });
+    const cat = state.cat || (action.type === 'default' ? 'keystroke' : action.type);
+
+    // Left side: what can be remapped.
+    let left;
+    if (device === 'mouse') {
+      const markers = buttons
+        .map((b, i) => {
+          const pos = MARKERS[b.id];
+          if (!pos) return '';
+          return `<button type="button" class="marker ${b.id === input ? 'selected' : ''}" style="left:${pos[0]}px;top:${pos[1]}px" aria-label="${esc(b.label)}" data-action="select" data-input="${esc(b.id)}">${i + 1}</button>`;
+        })
+        .join('');
+      const rows = buttons
+        .map(
+          (b, i) => `
+          <button type="button" class="option" role="radio" aria-checked="${b.id === input}" data-action="select" data-input="${esc(b.id)}">
+            <span class="num">${i + 1}</span>
+            <span class="grow"><span class="sub">${esc(b.label)}</span><span class="title">${esc(bindingText(ctx, p, getBinding(list, b.id)))}</span></span>
+          </button>`,
+        )
+        .join('');
+      left = `
+        <section class="card" aria-labelledby="btns-h">
+          <div class="card-head"><h2 id="btns-h">Buttons</h2><span class="muted small">Pick a button to change it</span></div>
+          <div class="row wrap gap-24">
+            <div class="mouse-map">
+              <svg aria-hidden="true" width="200" height="300" viewBox="0 0 200 300" fill="none">
+                <rect x="22" y="140" width="16" height="34" rx="6" fill="#C9CFDA"/><rect x="22" y="180" width="16" height="34" rx="6" fill="#C9CFDA"/>
+                <rect x="30" y="8" width="140" height="284" rx="70" fill="#10141C" stroke="#E7EAF0" stroke-width="6"/>
+                <path d="M100 8v112" stroke="#E7EAF0" stroke-width="4"/><path d="M34 124 Q100 142 166 124" stroke="#E7EAF0" stroke-width="4"/>
+                <rect x="91" y="38" width="18" height="42" rx="9" fill="#C9CFDA"/><rect x="93" y="92" width="14" height="14" rx="3" fill="#C9CFDA"/>
+              </svg>
+              ${markers}
+            </div>
+            <div class="stack gap-8 grow" role="radiogroup" aria-labelledby="btns-h" style="flex-basis:220px">${rows}</div>
+          </div>
+        </section>`;
+    } else {
+      const inputs = list.map((b) => b.input);
+      if (input && !inputs.includes(input)) inputs.push(input);
+      const rows = inputs
+        .map((code) => {
+          const b = getBinding(list, code);
+          return `
+          <button type="button" class="option" role="radio" aria-checked="${code === input}" data-action="select" data-input="${esc(code)}">
+            <span class="keycap small">${esc(codeLabel(code))}</span>
+            ${icon('chevron', 16, 'var(--muted)')}
+            <span class="grow"><span class="title">${esc(b ? bindingText(ctx, p, b) : 'Not changed yet')}</span></span>
+          </button>`;
+        })
+        .join('');
+      const listening = state.capturing === 'input';
+      left = `
+        <section class="card" aria-labelledby="keys-h">
+          <div class="card-head"><h2 id="keys-h">Changed keys</h2><span class="muted small">Every other key works as normal</span></div>
+          <div class="stack gap-8" role="radiogroup" aria-labelledby="keys-h">${rows || '<div class="empty">No keys changed in this profile yet.</div>'}</div>
+          <button type="button" class="capture ${listening ? 'listening' : ''}" data-action="capture-input">
+            ${listening ? '<b>Press the key you want to change…</b><span class="small">Esc to cancel</span>' : `${icon('plus', 20, 'var(--accent)')}<b>Change a key</b><span class="small">Click, then press the key on your keyboard</span>`}
+          </button>
+        </section>`;
+    }
+
+    // Right side: what the selected input does.
+    let right;
+    if (!input) {
+      right = `<section class="card"><h2>Assign</h2><p class="muted">Pick a key on the left, or add one with “Change a key”.</p></section>`;
+    } else {
+      const cats = CATEGORIES.map(
+        (c) =>
+          `<button type="button" class="option" style="min-height:48px;justify-content:center" role="radio" aria-checked="${c.id === cat}" data-action="category" data-value="${c.id}">${c.label}</button>`,
+      ).join('');
+
+      let panel = '';
+      if (cat === 'keystroke') {
+        const hasKey = action.type === 'keystroke' && action.key;
+        const listening = state.capturing === 'output';
+        const caps = hasKey
+          ? [action.ctrl && 'Ctrl', action.shift && 'Shift', action.alt && 'Alt', action.key]
+              .filter(Boolean)
+              .map((k) => `<span class="keycap">${esc(k)}</span>`)
+              .join('<span class="plus">+</span>')
+          : '';
+        const mods = ['ctrl', 'shift', 'alt']
+          .map((m) => {
+            const on = Boolean(hasKey && /** @type {any} */ (action)[m]);
+            return `<button type="button" class="btn ${on ? 'primary' : ''}" aria-pressed="${on}" data-action="mod" data-mod="${m}" ${hasKey ? '' : 'disabled'}>${m.charAt(0).toUpperCase() + m.slice(1)}</button>`;
+          })
+          .join('');
+        panel = `
+          <button type="button" class="capture ${listening ? 'listening' : ''}" data-action="capture-output">
+            ${listening ? '<b>Press a key now…</b><span class="small">Esc to cancel</span>' : caps ? `<span class="row wrap gap-8" style="justify-content:center">${caps}</span><span class="small">Click to change</span>` : '<b>Click, then press a key</b>'}
+          </button>
+          <div class="row wrap gap-8"><span class="label" style="margin-right:4px">Add modifier</span>${mods}</div>`;
+      } else if (cat === 'mouseFunction' || cat === 'media') {
+        const options = cat === 'media' ? MEDIA_FUNCTIONS : MOUSE_FUNCTIONS;
+        panel = `<div class="opt-grid" role="radiogroup" aria-label="${cat === 'media' ? 'Media controls' : 'Mouse functions'}">${options
+          .map((fn) => {
+            const on = action.type === cat && action.function === fn;
+            return `<button type="button" class="option" style="min-height:48px" role="radio" aria-checked="${on}" data-action="choose" data-value="${esc(fn)}"><span class="radio-dot"></span>${esc(fn)}</button>`;
+          })
+          .join('')}</div>`;
+      } else if (cat === 'macro') {
+        const macros = allMacros(ctx.store, p);
+        panel = macros.length
+          ? `<div class="opt-grid" role="radiogroup" aria-label="Macros">${macros
+              .map(({ macro, shared }) => {
+                const on = action.type === 'macro' && action.id === macro.id;
+                return `<button type="button" class="option" style="min-height:48px" role="radio" aria-checked="${on}" data-action="choose-macro" data-value="${esc(macro.id)}"><span class="radio-dot"></span><span class="grow"><span class="title">${esc(macro.name)}</span>${shared ? '<span class="sub">Shared</span>' : ''}</span></button>`;
+              })
+              .join('')}</div>`
+          : `<div class="notice">No macros yet. <a href="${base}/macros">Create one in Manage Macros</a>.</div>`;
+      } else if (cat === 'launch') {
+        panel = `
+          <div class="field">
+            <label for="launch-path">Program to open</label>
+            <input id="launch-path" class="input" placeholder="C:\\Games\\game.exe  or  /usr/bin/obs" value="${esc(action.type === 'launch' ? action.path : '')}" data-change="launch" spellcheck="false" autocomplete="off">
+            <span class="muted small">Paste the full path. Press Enter to save.</span>
+          </div>`;
+      } else if (cat === 'disabled') {
+        panel =
+          action.type === 'disabled'
+            ? `<div class="notice">This ${device === 'mouse' ? 'button' : 'key'} does nothing while this profile is active.</div>`
+            : `<button type="button" class="btn" data-action="disable">Disable this ${device === 'mouse' ? 'button' : 'key'}</button>`;
+      }
+
+      right = `
+        <section class="card" aria-labelledby="assign-h">
+          <div class="stack gap-4">
+            <span class="eyebrow">Assign</span>
+            <h2 id="assign-h">${esc(inputLabel(device, input, buttons))}</h2>
+            <span class="muted">Now: ${esc(bindingText(ctx, p, binding))}</span>
+          </div>
+          <div class="opt-grid" style="grid-template-columns:repeat(3,minmax(0,1fr))" role="radiogroup" aria-label="Action type">${cats}</div>
+          ${panel}
+          <div class="field">
+            <label for="bind-label">Label (optional)</label>
+            <input id="bind-label" class="input" placeholder="e.g. Melee" maxlength="30" value="${esc(binding && binding.label ? binding.label : '')}" data-change="label" autocomplete="off">
+          </div>
+          <div class="row" style="justify-content:flex-end;padding-top:8px;border-top:1px solid var(--line)">
+            <button type="button" class="btn" data-action="reset" ${binding ? '' : 'disabled'}>${device === 'mouse' ? 'Reset to default' : 'Remove this change'}</button>
+          </div>
+        </section>`;
+    }
+
+    return `
+      ${pageHeader({
+        back: base,
+        backLabel: 'Back to Edit Profile',
+        eyebrow: `Edit Profile (${p.name})`,
+        title: 'Map Keybinds',
+        right: `<div class="seg" role="radiogroup" aria-label="Device">
+          <a role="radio" aria-checked="${device === 'mouse'}" href="${base}/keybinds?device=mouse" style="display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:9px;text-decoration:none;font-weight:600;font-size:14px;color:${device === 'mouse' ? '#fff' : 'var(--muted-2)'};background:${device === 'mouse' ? '#232B3B' : 'transparent'}">Mouse</a>
+          <a role="radio" aria-checked="${device === 'keyboard'}" href="${base}/keybinds?device=keyboard" style="display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:9px;text-decoration:none;font-weight:600;font-size:14px;color:${device === 'keyboard' ? '#fff' : 'var(--muted-2)'};background:${device === 'keyboard' ? '#232B3B' : 'transparent'}">Keyboard</a>
+        </div>`,
+      })}
+      <div class="grid-2">${left}${right}</div>
+      <div class="footer-bar">
+        <span class="status"><span class="dot"></span>Changes to ${esc(deviceName)} save as you make them</span>
+        <a class="btn primary" href="${base}">Done</a>
+      </div>`;
+  },
+
+  actions: {
+    select(el, ctx) {
+      const { device } = context(ctx);
+      const input = el.dataset.input || '';
+      if (device === 'mouse') state.mouseSel = input;
+      else state.keySel = input;
+      state.cat = '';
+      state.capturing = '';
+      ctx.rerender();
+    },
+    category(el, ctx) {
+      state.cat = el.dataset.value || '';
+      state.capturing = '';
+      ctx.rerender();
+    },
+    'capture-input'(_el, ctx) {
+      state.capturing = state.capturing === 'input' ? '' : 'input';
+      ctx.rerender();
+    },
+    'capture-output'(_el, ctx) {
+      state.capturing = state.capturing === 'output' ? '' : 'output';
+      ctx.rerender();
+    },
+    async mod(el, ctx) {
+      const { list, input } = context(ctx);
+      const b = getBinding(list, input);
+      const m = el.dataset.mod;
+      if (!b || b.action.type !== 'keystroke' || (m !== 'ctrl' && m !== 'shift' && m !== 'alt')) return;
+      b.action[m] = !b.action[m];
+      await ctx.commit();
+    },
+    async choose(el, ctx) {
+      const { list, input } = context(ctx);
+      const type = state.cat === 'media' ? 'media' : 'mouseFunction';
+      setBinding(list, input, { type, function: el.dataset.value || '' });
+      await ctx.commit();
+    },
+    async 'choose-macro'(el, ctx) {
+      const { list, input } = context(ctx);
+      setBinding(list, input, { type: 'macro', id: el.dataset.value || '' });
+      await ctx.commit();
+    },
+    async launch(el, ctx) {
+      const { list, input } = context(ctx);
+      const path = /** @type {HTMLInputElement} */ (el).value.trim();
+      setBinding(list, input, path ? { type: 'launch', path } : { type: 'default' });
+      await ctx.commit();
+    },
+    async disable(_el, ctx) {
+      const { list, input } = context(ctx);
+      setBinding(list, input, { type: 'disabled' });
+      await ctx.commit();
+    },
+    async label(el, ctx) {
+      const { list, input } = context(ctx);
+      const text = /** @type {HTMLInputElement} */ (el).value.trim();
+      const b = getBinding(list, input);
+      if (b) {
+        b.label = text || null;
+        if (!b.label && b.action.type === 'default') list.splice(list.indexOf(b), 1);
+      } else if (text) {
+        list.push({ input, action: { type: 'default' }, label: text });
+      }
+      await ctx.commit();
+    },
+    async reset(_el, ctx) {
+      const { list, input } = context(ctx);
+      const b = getBinding(list, input);
+      if (b) list.splice(list.indexOf(b), 1);
+      state.cat = '';
+      await ctx.commit();
+    },
+  },
+
+  // Listens for key presses while a capture box is waiting for one.
+  mount(_root, ctx) {
+    /** @param {KeyboardEvent} e */
+    const onKey = (e) => {
+      if (!state.capturing) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.key === 'Escape') {
+        state.capturing = '';
+        ctx.rerender();
+        return;
+      }
+      if (state.capturing === 'input') {
+        state.keySel = e.code || e.key;
+        state.cat = '';
+        state.capturing = '';
+        ctx.rerender();
+        return;
+      }
+      // Wait for a real key; modifiers are read from the event.
+      if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return;
+      const { list, input } = context(ctx);
+      setBinding(list, input, { type: 'keystroke', key: keyName(e), ctrl: e.ctrlKey, shift: e.shiftKey, alt: e.altKey });
+      state.capturing = '';
+      state.cat = '';
+      ctx.commit();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  },
+};

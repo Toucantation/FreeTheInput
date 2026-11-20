@@ -1,0 +1,48 @@
+// Hide the extra console window on Windows release builds.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod commands;
+mod devices;
+mod model;
+mod portable;
+mod store;
+
+use tauri::{Manager, WebviewWindowBuilder};
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let portable_dir = portable::data_dir();
+            let config_dir = match &portable_dir {
+                Some(dir) => dir.clone(),
+                None => app.path().app_config_dir()?,
+            };
+            app.manage(store::AppState::load(config_dir, portable_dir.is_some()));
+
+            // The window is created here (not from tauri.conf.json) so that in
+            // portable mode the web view's cache also stays next to the app.
+            let window_config = app
+                .config()
+                .app
+                .windows
+                .first()
+                .cloned()
+                .ok_or("tauri.conf.json has no window")?;
+            let mut window = WebviewWindowBuilder::from_config(app.handle(), &window_config)?;
+            if let Some(dir) = &portable_dir {
+                window = window.data_directory(dir.join("webview"));
+            }
+            window.build()?;
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::load_store,
+            commands::save_store,
+            commands::list_devices,
+            commands::apply_profile,
+            commands::app_info,
+        ])
+        .run(tauri::generate_context!())
+        .expect("FreeTheInput failed to start");
+}

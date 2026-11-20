@@ -1,0 +1,193 @@
+// @ts-check
+// App start-up, routing and the shared context every screen receives.
+
+import * as api from './api.js';
+import { esc, toast } from './ui.js';
+import { devicesView } from './views/devices.js';
+import { profileView } from './views/profile.js';
+import { dpiView } from './views/dpi.js';
+import { keybindsView } from './views/keybinds.js';
+import { macrosView } from './views/macros.js';
+import { lightingView } from './views/lighting.js';
+import { settingsView } from './views/settings.js';
+import { aboutView } from './views/about.js';
+
+/** @typedef {import('./model.js').Store} Store */
+/** @typedef {import('./model.js').Profile} Profile */
+/** @typedef {import('./model.js').Device} Device */
+
+/**
+ * @typedef {Object} Ctx
+ * @property {Store} store             The data; edit it, then call commit().
+ * @property {Device[]} devices
+ * @property {import('./api.js').AppInfo} info
+ * @property {Record<string, string>} params   Values from the route, e.g. {id}.
+ * @property {URLSearchParams} query
+ * @property {() => Promise<void>} commit       Save, then redraw.
+ * @property {() => void} rerender             Redraw without saving.
+ * @property {(hash: string) => void} go
+ * @property {() => Profile|undefined} profile  The profile in the route, if any.
+ */
+
+/**
+ * @typedef {Object} View
+ * @property {(ctx: Ctx) => string} render
+ * @property {Record<string, (el: HTMLElement, ctx: Ctx, ev: Event) => unknown>} [actions]
+ * @property {(root: HTMLElement, ctx: Ctx) => (void | (() => void))} [mount]
+ * @property {string} [nav]   Which sidebar item to highlight.
+ */
+
+/** @type {{pattern: RegExp, keys: string[], view: View}[]} */
+const ROUTES = [
+  { pattern: /^\/devices$/, keys: [], view: devicesView },
+  { pattern: /^\/profile\/([^/]+)$/, keys: ['id'], view: profileView },
+  { pattern: /^\/profile\/([^/]+)\/dpi$/, keys: ['id'], view: dpiView },
+  { pattern: /^\/profile\/([^/]+)\/keybinds$/, keys: ['id'], view: keybindsView },
+  { pattern: /^\/profile\/([^/]+)\/macros$/, keys: ['id'], view: macrosView },
+  { pattern: /^\/profile\/([^/]+)\/lighting$/, keys: ['id'], view: lightingView },
+  { pattern: /^\/settings$/, keys: [], view: settingsView },
+  { pattern: /^\/about$/, keys: [], view: aboutView },
+];
+
+const viewRoot = /** @type {HTMLElement} */ (document.getElementById('view'));
+
+/** @type {View} */
+let currentView = devicesView;
+/** @type {(() => void) | void} */
+let unmount;
+let applyTimer = 0;
+
+/** @type {Ctx} */
+const ctx = {
+  store: /** @type {Store} */ (/** @type {unknown} */ (null)),
+  devices: [],
+  info: { version: '', backend: '', configPath: '', portable: false },
+  params: {},
+  query: new URLSearchParams(),
+  commit,
+  rerender: render,
+  go(hash) {
+    if (location.hash === hash) render();
+    else location.hash = hash;
+  },
+  profile() {
+    return ctx.store.profiles.find((p) => p.id === ctx.params.id);
+  },
+};
+
+async function commit() {
+  try {
+    ctx.store = await api.saveStore(ctx.store);
+  } catch (err) {
+    toast(`Couldn't save: ${err}`, 'error');
+    // Reload what is actually saved so the screen doesn't show unsaved data.
+    ctx.store = await api.loadStore();
+  }
+  render();
+  scheduleApply();
+}
+
+/** Sends the active profile to the devices, at most a few times a second. */
+function scheduleApply() {
+  window.clearTimeout(applyTimer);
+  applyTimer = window.setTimeout(async () => {
+    try {
+      const log = await api.applyProfile(ctx.store.activeProfileId);
+      log.forEach((line) => console.debug('[apply]', line));
+    } catch (err) {
+      toast(`Couldn't apply profile: ${err}`, 'error');
+    }
+  }, 300);
+}
+
+function route() {
+  const hash = location.hash.replace(/^#/, '') || '/devices';
+  const [path, query = ''] = hash.split('?');
+  for (const r of ROUTES) {
+    const m = r.pattern.exec(path);
+    if (m) {
+      /** @type {Record<string, string>} */
+      const params = {};
+      r.keys.forEach((k, i) => {
+        params[k] = decodeURIComponent(m[i + 1]);
+      });
+      return { view: r.view, params, query: new URLSearchParams(query) };
+    }
+  }
+  return { view: devicesView, params: {}, query: new URLSearchParams() };
+}
+
+function render() {
+  const r = route();
+  if (r.view !== currentView || JSON.stringify(r.params) !== JSON.stringify(ctx.params)) {
+    viewRoot.scrollTop = 0;
+  }
+  currentView = r.view;
+  ctx.params = r.params;
+  ctx.query = r.query;
+
+  // A profile route for a profile that no longer exists goes home.
+  if (ctx.params.id && !ctx.profile()) {
+    location.hash = '#/devices';
+    return;
+  }
+
+  if (unmount) unmount();
+  viewRoot.innerHTML = currentView.render(ctx);
+  unmount = currentView.mount ? currentView.mount(viewRoot, ctx) : undefined;
+
+  const nav = currentView.nav || 'devices';
+  document.querySelectorAll('.nav a').forEach((a) => {
+    if (a instanceof HTMLElement && a.dataset.nav === nav) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  });
+}
+
+/**
+ * Runs a screen's handler for elements marked data-action / data-change / data-input.
+ * @param {Event} ev
+ * @param {'action'|'change'|'input'} attr
+ */
+function dispatch(ev, attr) {
+  const target = ev.target instanceof Element ? ev.target.closest(`[data-${attr}]`) : null;
+  if (!(target instanceof HTMLElement) || !viewRoot.contains(target)) return;
+  const name = target.dataset[attr];
+  const handler = name && currentView.actions ? currentView.actions[name] : undefined;
+  if (!handler) return;
+  if (attr === 'action') ev.preventDefault();
+  Promise.resolve(handler(target, ctx, ev)).catch((err) => toast(String(err), 'error'));
+}
+
+viewRoot.addEventListener('click', (ev) => dispatch(ev, 'action'));
+viewRoot.addEventListener('change', (ev) => dispatch(ev, 'change'));
+viewRoot.addEventListener('input', (ev) => dispatch(ev, 'input'));
+
+// Links marked data-external open in the normal browser, not inside the app.
+document.addEventListener('click', (ev) => {
+  const a = ev.target instanceof Element ? ev.target.closest('a[data-external]') : null;
+  if (a instanceof HTMLAnchorElement) {
+    ev.preventDefault();
+    api.openExternal(a.href).catch((err) => toast(`Couldn't open link: ${err}`, 'error'));
+  }
+});
+
+window.addEventListener('hashchange', render);
+
+async function start() {
+  try {
+    const [store, devices, info] = await Promise.all([api.loadStore(), api.listDevices(), api.appInfo()]);
+    ctx.store = store;
+    ctx.devices = devices;
+    ctx.info = info;
+  } catch (err) {
+    viewRoot.innerHTML = `<div class="card error-card"><h1>FreeTheInput couldn't start</h1><p>${esc(err)}</p></div>`;
+    return;
+  }
+  const version = document.getElementById('version');
+  if (version) version.textContent = `FTI Ver. ${ctx.info.version}`;
+  if (!api.isDesktop) document.body.classList.add('browser-preview');
+  render();
+  scheduleApply();
+}
+
+start();

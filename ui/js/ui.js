@@ -1,0 +1,152 @@
+// @ts-check
+// Small HTML helpers shared by the screens.
+
+/**
+ * Escapes text for use inside HTML or a quoted attribute.
+ * @param {unknown} value
+ */
+export function esc(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+const PATHS = /** @type {Record<string, string>} */ ({
+  back: 'M15 18l-6-6 6-6',
+  chevron: 'M9 18l6-6-6-6',
+  down: 'M6 9l6 6 6-6',
+  up: 'M18 15l-6-6-6 6',
+  plus: 'M12 5v14M5 12h14',
+  close: 'M18 6L6 18M6 6l12 12',
+  check: 'M20 6L9 17l-5-5',
+  monitor: 'M5 4h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM8 20h8M12 16v4',
+  gear: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1',
+  info: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v5M12 8h.01',
+  dpi: 'M3.5 18a9 9 0 1 1 17 0M12 14l4-4',
+  keys: 'M3 6h18a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10',
+  macros: 'M4 6h10M4 12h10M4 18h6M16 14l5 3-5 3z',
+  light: 'M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.6.6 1 1.3 1 2.1V16h6v-.4c0-.8.4-1.5 1-2.1A6 6 0 0 0 12 3z',
+  branch: 'M6 3a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM6 17a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM18 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM6 7v10M18 9a6 6 0 0 1-6 6H8',
+  external: 'M7 17L17 7M9 7h8v8',
+  trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
+  copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
+  crosshair: 'M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM12 2v5M12 17v5M2 12h5M17 12h5',
+  download: 'M12 4v12M6 10l6 6 6-6M4 20h16',
+  upload: 'M12 20V8M6 14l6-6 6 6M4 4h16',
+});
+
+/**
+ * A stroke icon. Decorative, so it is hidden from screen readers.
+ * @param {string} name
+ * @param {number} [size]
+ * @param {string} [color]
+ */
+export function icon(name, size = 20, color = 'currentColor') {
+  return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${PATHS[name] || ''}"/></svg>`;
+}
+
+/**
+ * An on/off switch.
+ * @param {{action: string, checked: boolean, labelledBy?: string, label?: string, disabled?: boolean, extra?: string}} o
+ */
+export function toggle(o) {
+  const name = o.labelledBy ? `aria-labelledby="${o.labelledBy}"` : `aria-label="${esc(o.label || '')}"`;
+  return `<button type="button" class="switch" role="switch" aria-checked="${o.checked}" ${name} data-action="${o.action}" ${o.disabled ? 'disabled' : ''} ${o.extra || ''}><span></span></button>`;
+}
+
+/**
+ * A row of connected options where one is selected.
+ * @param {{action: string, value: string|number, options: {value: string|number, label: string}[], label?: string, labelledBy?: string}} o
+ */
+export function segmented(o) {
+  const name = o.labelledBy ? `aria-labelledby="${o.labelledBy}"` : `aria-label="${esc(o.label || '')}"`;
+  const buttons = o.options
+    .map(
+      (opt) =>
+        `<button type="button" role="radio" aria-checked="${String(opt.value) === String(o.value)}" data-action="${o.action}" data-value="${esc(opt.value)}">${esc(opt.label)}</button>`,
+    )
+    .join('');
+  return `<div class="seg" role="radiogroup" ${name}>${buttons}</div>`;
+}
+
+/**
+ * Header with a back button, small line above the title, and optional right side.
+ * @param {{back: string, eyebrow?: string, title: string, right?: string, backLabel?: string}} o
+ */
+export function pageHeader(o) {
+  return `<header class="page-header">
+    <div class="row gap-20">
+      <a class="icon-btn" href="${o.back}" aria-label="${esc(o.backLabel || 'Back')}">${icon('back', 22)}</a>
+      <div class="stack gap-4">
+        ${o.eyebrow ? `<span class="muted">${esc(o.eyebrow)}</span>` : ''}
+        <h1>${o.title}</h1>
+      </div>
+    </div>
+    ${o.right || ''}
+  </header>`;
+}
+
+/**
+ * Mouse drawing. `led` colors the scroll wheel and logo strip.
+ * @param {{led?: string, width?: number, body?: string, stroke?: string}} [o]
+ */
+export function mouseSvg(o = {}) {
+  const led = o.led || 'var(--accent)';
+  const w = o.width || 104;
+  const h = Math.round((w * 180) / 120);
+  const stroke = o.stroke || '#E7EAF0';
+  return `<svg aria-hidden="true" width="${w}" height="${h}" viewBox="0 0 120 180" fill="none">
+    <rect x="6" y="6" width="108" height="168" rx="54" fill="${o.body || '#10141C'}" stroke="${stroke}" stroke-width="6"/>
+    <path d="M60 6v66" stroke="${stroke}" stroke-width="5"/>
+    <rect x="51" y="28" width="18" height="30" rx="9" fill="${led}"/>
+    <rect x="42" y="140" width="36" height="5" rx="2.5" fill="${led}"/>
+  </svg>`;
+}
+
+// Key positions for the keyboard drawing, in a 300×120 box.
+const KEYS = [
+  [20, 22, 18], [44, 22, 18], [68, 22, 18], [92, 22, 18], [116, 22, 18], [140, 22, 18], [164, 22, 18], [188, 22, 22],
+  [20, 44, 26], [52, 44, 18], [76, 44, 18], [100, 44, 18], [124, 44, 18], [148, 44, 18], [172, 44, 38],
+  [20, 66, 34], [60, 66, 18], [84, 66, 18], [108, 66, 18], [132, 66, 18], [156, 66, 54],
+  [20, 88, 22], [48, 88, 22], [76, 88, 106], [188, 88, 22],
+  [228, 22, 16], [250, 22, 16], [272, 22, 12], [228, 44, 16], [250, 44, 16],
+  [228, 66, 16], [250, 66, 16], [228, 88, 38], [272, 88, 12],
+];
+
+/**
+ * Keyboard drawing.
+ * @param {{led?: string, keyFill?: string, keyOpacity?: number, width?: number, frame?: string}} [o]
+ */
+export function keyboardSvg(o = {}) {
+  const w = o.width || 320;
+  const h = Math.round((w * 120) / 300);
+  const fill = o.keyFill || '#E7EAF0';
+  const keys = KEYS.map(([x, y, kw]) => `<rect x="${x}" y="${y}" width="${kw}" height="14" rx="3"/>`).join('');
+  return `<svg aria-hidden="true" width="${w}" height="${h}" viewBox="0 0 300 120" fill="none" class="kb-svg">
+    <rect x="4" y="4" width="292" height="112" rx="14" fill="#10141C" stroke="${o.frame || '#E7EAF0'}" stroke-width="5"/>
+    <g fill="${fill}" opacity="${o.keyOpacity ?? 1}">${keys}<rect x="272" y="44" width="12" height="36" rx="3"/></g>
+    ${o.led ? `<rect x="52" y="44" width="18" height="14" rx="3" fill="${o.led}"/>` : ''}
+  </svg>`;
+}
+
+let toastTimer = 0;
+
+/**
+ * Shows a short message at the bottom of the window.
+ * @param {string} message
+ * @param {'info'|'error'} [kind]
+ */
+export function toast(message, kind = 'info') {
+  const el = document.getElementById('toast');
+  if (!el) return;
+  el.textContent = message;
+  el.dataset.kind = kind;
+  el.hidden = false;
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => {
+    el.hidden = true;
+  }, kind === 'error' ? 6000 : 2200);
+}

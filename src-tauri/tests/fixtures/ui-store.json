@@ -1,0 +1,169 @@
+{
+  "version": 1,
+  "activeProfileId": "p-mwofffkumho9xu",
+  "profiles": [
+    {
+      "id": "default",
+      "name": "Default",
+      "linkedGame": null,
+      "autoSwitch": false,
+      "color": "#2A3550",
+      "mouse": {
+        "dpiStages": [
+          400,
+          800,
+          1600,
+          3200,
+          6400
+        ],
+        "activeDpiStage": 1,
+        "sniper": {
+          "enabled": false,
+          "button": "dpi",
+          "dpi": 400
+        },
+        "pollingRateHz": 1000,
+        "liftOff": "low",
+        "angleSnapping": false,
+        "bindings": [],
+        "lighting": {
+          "effect": "static",
+          "color": "#C6F432",
+          "brightness": 80,
+          "speed": 50,
+          "offWhenSleeping": true
+        }
+      },
+      "keyboard": {
+        "remaps": [],
+        "lighting": {
+          "effect": "static",
+          "color": "#C6F432",
+          "brightness": 80,
+          "speed": 50,
+          "offWhenSleeping": true
+        }
+      },
+      "macros": []
+    },
+    {
+      "id": "p-mwofffkumho9xu",
+      "name": "FPS",
+      "linkedGame": "game.exe",
+      "autoSwitch": false,
+      "color": "#3A2A50",
+      "mouse": {
+        "dpiStages": [
+          1200,
+          800,
+          1600,
+          3200,
+          6400
+        ],
+        "activeDpiStage": 2,
+        "sniper": {
+          "enabled": true,
+          "button": "dpi",
+          "dpi": 400
+        },
+        "pollingRateHz": 500,
+        "liftOff": "low",
+        "angleSnapping": false,
+        "bindings": [
+          {
+            "input": "side_front",
+            "action": {
+              "type": "keystroke",
+              "key": "V",
+              "ctrl": true,
+              "shift": false,
+              "alt": false
+            },
+            "label": "Melee"
+          },
+          {
+            "input": "side_back",
+            "action": {
+              "type": "media",
+              "function": "Mute"
+            },
+            "label": null
+          },
+          {
+            "input": "dpi",
+            "action": {
+              "type": "macro",
+              "id": "m-mwoffghwlyggoz"
+            },
+            "label": null
+          }
+        ],
+        "lighting": {
+          "effect": "spectrum",
+          "color": "#2EE6D6",
+          "brightness": 80,
+          "speed": 50,
+          "offWhenSleeping": true
+        }
+      },
+      "keyboard": {
+        "remaps": [
+          {
+            "input": "CapsLock",
+            "action": {
+              "type": "disabled"
+            },
+            "label": null
+          }
+        ],
+        "lighting": {
+          "effect": "spectrum",
+          "color": "#C6F432",
+          "brightness": 80,
+          "speed": 50,
+          "offWhenSleeping": true
+        }
+      },
+      "macros": []
+    }
+  ],
+  "sharedMacros": [
+    {
+      "id": "m-mwoffghwlyggoz",
+      "name": "Quick buy",
+      "delayMode": "recorded",
+      "fixedDelayMs": 30,
+      "playMode": "once",
+      "steps": [
+        {
+          "type": "keyUp",
+          "key": "B"
+        },
+        {
+          "type": "keyDown",
+          "key": "B"
+        },
+        {
+          "type": "wait",
+          "ms": 30
+        },
+        {
+          "type": "keyDown",
+          "key": "4"
+        },
+        {
+          "type": "keyUp",
+          "key": "4"
+        },
+        {
+          "type": "wait",
+          "ms": 40
+        },
+        {
+          "type": "mouse",
+          "button": "left"
+        }
+      ]
+    }
+  ]
+}

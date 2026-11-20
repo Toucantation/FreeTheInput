@@ -1,0 +1,384 @@
+// @ts-check
+// The saved data, as the UI sees it. This mirrors src-tauri/src/model.rs:
+// if you change one, change the other (a Rust test checks the JSON shape).
+
+/**
+ * @typedef {Object} Action
+ * @property {'default'|'keystroke'|'mouseFunction'|'macro'|'media'|'launch'|'disabled'} type
+ * @property {string} [key]
+ * @property {boolean} [ctrl]
+ * @property {boolean} [shift]
+ * @property {boolean} [alt]
+ * @property {string} [function]
+ * @property {string} [id]
+ * @property {string} [path]
+ */
+
+/**
+ * @typedef {Object} Binding
+ * @property {string} input   Mouse button id ("side_front") or keyboard key code ("CapsLock").
+ * @property {Action} action
+ * @property {string|null} [label]
+ */
+
+/**
+ * @typedef {Object} MacroStep
+ * @property {'keyDown'|'keyUp'|'wait'|'mouse'} type
+ * @property {string} [key]
+ * @property {number} [ms]
+ * @property {string} [button]
+ */
+
+/**
+ * @typedef {Object} Macro
+ * @property {string} id
+ * @property {string} name
+ * @property {'recorded'|'fixed'|'none'} delayMode
+ * @property {number} fixedDelayMs
+ * @property {'once'|'whileHeld'|'toggle'} playMode
+ * @property {MacroStep[]} steps
+ */
+
+/**
+ * @typedef {Object} Lighting
+ * @property {'static'|'breathing'|'spectrum'|'reactive'|'cycle'|'off'} effect
+ * @property {string} color
+ * @property {number} brightness
+ * @property {number} speed
+ * @property {boolean} offWhenSleeping
+ */
+
+/**
+ * @typedef {Object} MouseSettings
+ * @property {number[]} dpiStages
+ * @property {number} activeDpiStage
+ * @property {{enabled: boolean, button: string, dpi: number}} sniper
+ * @property {number} pollingRateHz
+ * @property {'low'|'high'} liftOff
+ * @property {boolean} angleSnapping
+ * @property {Binding[]} bindings
+ * @property {Lighting} lighting
+ */
+
+/**
+ * @typedef {Object} KeyboardSettings
+ * @property {Binding[]} remaps
+ * @property {Lighting} lighting
+ */
+
+/**
+ * @typedef {Object} Profile
+ * @property {string} id
+ * @property {string} name
+ * @property {string|null} linkedGame
+ * @property {boolean} autoSwitch
+ * @property {string} color
+ * @property {MouseSettings} mouse
+ * @property {KeyboardSettings} keyboard
+ * @property {Macro[]} macros
+ */
+
+/**
+ * @typedef {Object} Store
+ * @property {number} version
+ * @property {string} activeProfileId
+ * @property {Profile[]} profiles
+ * @property {Macro[]} sharedMacros
+ */
+
+/**
+ * @typedef {Object} Device
+ * @property {string} id
+ * @property {'mouse'|'keyboard'} kind
+ * @property {string} name
+ * @property {string} vendor
+ * @property {string} connection
+ * @property {number|null} maxDpi
+ * @property {{id: string, label: string}[]} buttons
+ * @property {boolean} supportsLighting
+ * @property {boolean} supportsMacros
+ * @property {boolean} simulated
+ */
+
+export const MIN_DPI = 100;
+export const MAX_DPI = 26000;
+export const MAX_DPI_STAGES = 5;
+export const POLLING_RATES = [125, 250, 500, 1000];
+
+export const DPI_STAGE_COLORS = ['#FF3B5C', '#FFB020', '#C6F432', '#2EE6D6', '#A78BFA'];
+export const TILE_COLORS = ['#2A3550', '#3A2A50', '#24443A', '#4A3A26', '#46283C', '#243F4A', '#3E3E24'];
+
+export const DEFAULT_MOUSE_BUTTONS = [
+  { id: 'left', label: 'Left button' },
+  { id: 'right', label: 'Right button' },
+  { id: 'middle', label: 'Wheel click' },
+  { id: 'side_front', label: 'Side button – front' },
+  { id: 'side_back', label: 'Side button – back' },
+  { id: 'dpi', label: 'DPI button' },
+];
+
+export const MOUSE_FUNCTIONS = [
+  'Left click', 'Right click', 'Middle click', 'Back', 'Forward',
+  'Scroll up', 'Scroll down', 'DPI up', 'DPI down', 'DPI cycle',
+];
+
+export const MEDIA_FUNCTIONS = [
+  'Play / Pause', 'Next track', 'Previous track', 'Volume up', 'Volume down', 'Mute',
+];
+
+/** @type {{id: Lighting['effect'], label: string}[]} */
+export const EFFECTS = [
+  { id: 'static', label: 'Static' },
+  { id: 'breathing', label: 'Breathing' },
+  { id: 'spectrum', label: 'Spectrum wave' },
+  { id: 'reactive', label: 'Reactive' },
+  { id: 'cycle', label: 'Color cycle' },
+  { id: 'off', label: 'Off' },
+];
+
+export const SWATCHES = [
+  { name: 'Lime', hex: '#C6F432' },
+  { name: 'Cyan', hex: '#2EE6D6' },
+  { name: 'Blue', hex: '#3B82F6' },
+  { name: 'Violet', hex: '#A78BFA' },
+  { name: 'Pink', hex: '#EC4899' },
+  { name: 'Red', hex: '#FF3B5C' },
+  { name: 'Amber', hex: '#FFB020' },
+  { name: 'White', hex: '#FFFFFF' },
+];
+
+/** @param {string} prefix */
+export function uid(prefix) {
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `${prefix}-${Date.now().toString(36)}${rand}`;
+}
+
+/** @returns {Lighting} */
+export function defaultLighting() {
+  return { effect: 'static', color: '#C6F432', brightness: 80, speed: 50, offWhenSleeping: true };
+}
+
+/** @returns {MouseSettings} */
+export function defaultMouse() {
+  return {
+    dpiStages: [400, 800, 1600, 3200, 6400],
+    activeDpiStage: 1,
+    sniper: { enabled: false, button: 'dpi', dpi: 400 },
+    pollingRateHz: 1000,
+    liftOff: 'low',
+    angleSnapping: false,
+    bindings: [],
+    lighting: defaultLighting(),
+  };
+}
+
+/** @returns {KeyboardSettings} */
+export function defaultKeyboard() {
+  return { remaps: [], lighting: defaultLighting() };
+}
+
+/**
+ * @param {string} name
+ * @param {string} [color]
+ * @returns {Profile}
+ */
+export function newProfile(name, color = TILE_COLORS[0]) {
+  return {
+    id: uid('p'),
+    name,
+    linkedGame: null,
+    autoSwitch: false,
+    color,
+    mouse: defaultMouse(),
+    keyboard: defaultKeyboard(),
+    macros: [],
+  };
+}
+
+/**
+ * @param {string} name
+ * @returns {Macro}
+ */
+export function newMacro(name) {
+  return { id: uid('m'), name, delayMode: 'recorded', fixedDelayMs: 30, playMode: 'once', steps: [] };
+}
+
+/** @returns {Store} */
+export function defaultStore() {
+  const profile = newProfile('Default');
+  profile.id = 'default';
+  return { version: 1, activeProfileId: 'default', profiles: [profile], sharedMacros: [] };
+}
+
+/** @template T @param {T} value @returns {T} */
+export function clone(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+/** @param {number} dpi */
+export function clampDpi(dpi) {
+  const n = Math.min(MAX_DPI, Math.max(MIN_DPI, Math.round(dpi)));
+  return Math.floor(n / 50) * 50;
+}
+
+/**
+ * A name like "New profile 2" that isn't taken yet.
+ * @param {string[]} taken
+ * @param {string} base
+ */
+export function uniqueName(taken, base) {
+  if (!taken.includes(base)) return base;
+  let n = 2;
+  while (taken.includes(`${base} ${n}`)) n += 1;
+  return `${base} ${n}`;
+}
+
+/**
+ * @param {Binding[]} list
+ * @param {string} input
+ */
+export function getBinding(list, input) {
+  return list.find((b) => b.input === input);
+}
+
+/**
+ * Sets what an input does. Setting it back to "default" with no label removes
+ * the entry, so the saved file only lists real changes.
+ * @param {Binding[]} list
+ * @param {string} input
+ * @param {Action} action
+ */
+export function setBinding(list, input, action) {
+  const existing = getBinding(list, input);
+  if (existing) {
+    existing.action = action;
+    if (action.type === 'default' && !existing.label) list.splice(list.indexOf(existing), 1);
+  } else if (action.type !== 'default') {
+    list.push({ input, action, label: null });
+  }
+}
+
+/** @param {Action} a */
+export function comboLabel(a) {
+  return [a.ctrl && 'Ctrl', a.shift && 'Shift', a.alt && 'Alt', a.key || '?'].filter(Boolean).join(' + ');
+}
+
+/**
+ * @param {Store} store
+ * @param {Profile} profile
+ * @returns {{macro: Macro, shared: boolean}[]}
+ */
+export function allMacros(store, profile) {
+  return [
+    ...profile.macros.map((macro) => ({ macro, shared: false })),
+    ...store.sharedMacros.map((macro) => ({ macro, shared: true })),
+  ];
+}
+
+/**
+ * @param {Store} store
+ * @param {Profile} profile
+ * @param {string} id
+ */
+export function findMacro(store, profile, id) {
+  return allMacros(store, profile).find((m) => m.macro.id === id);
+}
+
+/**
+ * Human-readable description of an action, e.g. "Key: Ctrl + V".
+ * @param {Action} action
+ * @param {Store} store
+ * @param {Profile} profile
+ */
+export function describeAction(action, store, profile) {
+  switch (action.type) {
+    case 'keystroke':
+      return `Key: ${comboLabel(action)}`;
+    case 'mouseFunction':
+    case 'media':
+      return action.function || '';
+    case 'macro': {
+      const found = findMacro(store, profile, action.id || '');
+      return found ? `Macro: ${found.macro.name}` : 'Macro (deleted)';
+    }
+    case 'launch': {
+      const name = (action.path || '').split(/[\\/]/).pop();
+      return `Open: ${name || 'program'}`;
+    }
+    case 'disabled':
+      return 'Disabled';
+    default:
+      return 'Default';
+  }
+}
+
+/**
+ * Turns a KeyboardEvent.code into a short label: "KeyA" → "A", "Digit2" → "2".
+ * @param {string} code
+ */
+export function codeLabel(code) {
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+  if (/^Digit\d$/.test(code)) return code.slice(5);
+  if (/^Numpad\d$/.test(code)) return `Num ${code.slice(6)}`;
+  const names = /** @type {Record<string, string>} */ ({
+    ControlLeft: 'Left Ctrl', ControlRight: 'Right Ctrl', ShiftLeft: 'Left Shift', ShiftRight: 'Right Shift',
+    AltLeft: 'Left Alt', AltRight: 'Right Alt', MetaLeft: 'Win / Super', MetaRight: 'Right Win / Super',
+    Space: 'Space', Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']',
+    Backslash: '\\', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/',
+    ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Escape: 'Esc', CapsLock: 'Caps Lock',
+  });
+  return names[code] || code;
+}
+
+/**
+ * Name of the key pressed, for keystroke actions and macro steps.
+ * @param {KeyboardEvent} e
+ */
+export function keyName(e) {
+  if (e.key === ' ') return 'Space';
+  if (e.key.length === 1) return e.key.toUpperCase();
+  if (e.key === 'Control') return 'Ctrl';
+  if (e.key === 'Escape') return 'Esc';
+  if (e.key === 'Meta') return 'Win';
+  return e.key;
+}
+
+/**
+ * Where a macro is used, e.g. ["FPS · Side button – front"].
+ * @param {Store} store
+ * @param {string} macroId
+ * @param {{id: string, label: string}[]} mouseButtons
+ */
+export function macroUsage(store, macroId, mouseButtons) {
+  /** @type {string[]} */
+  const uses = [];
+  for (const p of store.profiles) {
+    for (const b of p.mouse.bindings) {
+      if (b.action.type === 'macro' && b.action.id === macroId) {
+        const btn = mouseButtons.find((m) => m.id === b.input);
+        uses.push(`${p.name} · ${btn ? btn.label : b.input}`);
+      }
+    }
+    for (const b of p.keyboard.remaps) {
+      if (b.action.type === 'macro' && b.action.id === macroId) {
+        uses.push(`${p.name} · Key ${codeLabel(b.input)}`);
+      }
+    }
+  }
+  return uses;
+}
+
+/**
+ * Resets every button that ran this macro back to its default.
+ * @param {Store} store
+ * @param {string} macroId
+ */
+export function clearMacroUsage(store, macroId) {
+  for (const p of store.profiles) {
+    for (const list of [p.mouse.bindings, p.keyboard.remaps]) {
+      for (const b of [...list]) {
+        if (b.action.type === 'macro' && b.action.id === macroId) setBinding(list, b.input, { type: 'default' });
+      }
+    }
+  }
+}
