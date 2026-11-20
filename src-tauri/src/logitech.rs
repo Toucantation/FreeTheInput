@@ -524,22 +524,26 @@ fn controlled() -> &'static Mutex<HashMap<String, Controlled>> {
 /// Sends DPI, polling rate and button capture to Logitech mice. Only when
 /// `takeover` is on: the mouse is switched from its built-in profile to
 /// computer control. Turning takeover off hands control back.
+///
+/// Switching modes can clear a mouse's lights, so the keys of mice that
+/// switched are returned: their lighting must be sent again.
 pub fn apply_host(
     found: &[Found],
     req: &HostRequest,
     sent: &Mutex<HashMap<String, HostRequest>>,
-) -> Vec<String> {
+) -> (Vec<String>, Vec<String>) {
     let mut lines = Vec::new();
+    let mut switched = Vec::new();
     let targets: Vec<&Found> = found
         .iter()
         .filter(|f| f.is_mouse() && f.dpi.is_some())
         .collect();
     if targets.is_empty() {
-        return lines;
+        return (lines, switched);
     }
     let api = match api() {
         Ok(api) => api,
-        Err(e) => return vec![format!("Logitech: {e}")],
+        Err(e) => return (vec![format!("Logitech: {e}")], switched),
     };
     for f in targets {
         let Some(caps) = &f.dpi else { continue };
@@ -564,12 +568,15 @@ pub fn apply_host(
         let result = if req.takeover {
             take_over(&mut dev, f, caps, req)
         } else if before.as_ref().is_some_and(|b| b.takeover) {
-            hand_back(&mut dev, &key, caps.profiles)
+            hand_back(&mut dev, &key, caps.profiles).map(|what| (what, true))
         } else {
-            Ok(String::new())
+            Ok((String::new(), false))
         };
         match result {
-            Ok(what) => {
+            Ok((what, did_switch)) => {
+                if did_switch {
+                    switched.push(key.clone());
+                }
                 if let Ok(mut m) = sent.lock() {
                     m.insert(sent_key, req.clone());
                 }
@@ -583,7 +590,7 @@ pub fn apply_host(
             )),
         }
     }
-    lines
+    (lines, switched)
 }
 
 fn take_over(
@@ -591,7 +598,7 @@ fn take_over(
     f: &Found,
     caps: &DpiCaps,
     req: &HostRequest,
-) -> Result<String, hidpp::Error> {
+) -> Result<(String, bool), hidpp::Error> {
     let mut was_onboard = false;
     if let Some(p) = caps.profiles {
         if dev.onboard_mode(p)? != hidpp::HOST_MODE {
@@ -672,7 +679,7 @@ fn take_over(
             );
         }
     }
-    Ok(what)
+    Ok((what, was_onboard))
 }
 
 /// Gives a mouse back to its built-in profile: buttons as they were, button
@@ -1295,7 +1302,7 @@ mod tests {
                 index: 1,
                 timeout: t,
             };
-            take_over(&mut dev, &f, &caps, &req).unwrap()
+            take_over(&mut dev, &f, &caps, &req).unwrap().0
         };
         assert!(what.contains("2 button(s)"), "{what}");
         assert_eq!(fake.onboard_mode, hidpp::HOST_MODE);
