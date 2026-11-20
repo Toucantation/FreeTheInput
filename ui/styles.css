@@ -203,6 +203,15 @@ input[type="color"] { width: 44px; height: 44px; padding: 2px; border-radius: 50
 .btn.recording { border-color: #FF3B5C; background: #2A1218; }
 .btn.recording .rec-dot { border-radius: 2px; }
 .rec-pad { height: 90px; border-radius: 12px; border: 2px dashed #5C1F2B; display: flex; align-items: center; justify-content: center; color: #FFC2CC; font-size: 14px; user-select: none; }
+.step .what { width: 84px; flex-shrink: 0; font-size: 13px; font-weight: 600; color: var(--muted-2); }
+.step.wait { min-height: 34px; padding-top: 2px; padding-bottom: 2px; background: transparent; border-style: dashed; }
+.step.wait.skipped { opacity: .55; }
+.step .input.ms { width: 84px; min-height: 26px; height: 26px; padding: 0 8px; font-size: 13px; }
+.recorder.live { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 14px; background: #2A1218; border: 1px solid #5C1F2B; color: #FFC2CC; }
+.rec-keys { min-height: 28px; font-size: 18px; font-weight: 700; color: #fff; word-break: break-word; }
+.rec-dot.blink { animation: blink 1s steps(2, start) infinite; }
+@keyframes blink { to { visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) { .rec-dot.blink { animation: none; } }
 .share-box { display: flex; align-items: center; gap: 14px; padding: 8px 8px 8px 14px; border-radius: 12px; background: var(--inset); border: 1px solid var(--line); }
 .share-box.on { border-color: #3A4459; }
 
