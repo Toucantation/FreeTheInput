@@ -1,7 +1,7 @@
 // @ts-check
 // Manage DPI: sensitivity stages, sniper mode and tracking options.
 
-import { DEFAULT_MOUSE_BUTTONS, DPI_STAGE_COLORS, MAX_DPI, MAX_DPI_STAGES, POLLING_RATES, clampDpi, defaultMouse } from '../model.js';
+import { DEFAULT_MOUSE_BUTTONS, DPI_STAGE_COLORS, MAX_DPI, MAX_DPI_STAGES, MIN_DPI, POLLING_RATES, defaultMouse } from '../model.js';
 import { esc, icon, pageHeader, segmented, toggle } from '../ui.js';
 
 /** @param {import('../main.js').Ctx} ctx */
@@ -9,18 +9,55 @@ function mouseInfo(ctx) {
   const device = ctx.devices.find((d) => d.kind === 'mouse');
   return {
     name: device ? device.name : 'Mouse',
+    minDpi: (device && device.minDpi) || MIN_DPI,
     maxDpi: (device && device.maxDpi) || MAX_DPI,
+    step: (device && device.dpiStep) || 50,
+    rates: device && device.pollingRates && device.pollingRates.length ? device.pollingRates : POLLING_RATES,
     buttons: device && device.buttons.length ? device.buttons : DEFAULT_MOUSE_BUTTONS,
+    /** A real Logitech mouse whose DPI FreeTheInput can set. */
+    logitech: !!device && device.source === 'logitech' && device.supportsDpi,
+    real: !!device && !device.simulated,
   };
+}
+
+/**
+ * Keeps a DPI within the mouse's limits, on its step size.
+ * @param {number} n
+ * @param {{minDpi: number, maxDpi: number, step: number}} info
+ */
+function fitDpi(n, info) {
+  const stepped = Math.round(n / info.step) * info.step;
+  return Math.min(info.maxDpi, Math.max(info.minDpi, stepped));
+}
+
+/**
+ * The switch that lets FreeTheInput set a Logitech mouse's DPI and polling rate.
+ * @param {boolean} on
+ * @param {string} name
+ */
+function takeoverCard(on, name) {
+  return `
+    <section class="card" aria-labelledby="takeover-h">
+      <div class="setting-row">
+        <div class="stack gap-4">
+          <h2 id="takeover-h">Control DPI from FreeTheInput</h2>
+          <span class="muted">${on ? `Sending the active stage and polling rate to your ${esc(name)}.` : `Your ${esc(name)} is using the settings saved in its memory.`}</span>
+        </div>
+        ${toggle({ action: 'takeover', checked: on, labelledBy: 'takeover-h' })}
+      </div>
+      <p class="muted small">${on
+        ? "The mouse's built-in profile is switched off while this is on, so its DPI button won't change stages until button support arrives. Turn this off to hand control back to the mouse."
+        : "Turning this on switches the mouse's built-in profile off so FreeTheInput can set DPI and polling rate. Close Logitech G Hub first."}</p>
+    </section>`;
 }
 
 /** @param {number} n */
 const fmt = (n) => n.toLocaleString('en-US');
 
 /**
- * Reads a DPI from a slider or number box: rounds to the nearest 50 and keeps
- * it within range. Returns null if the box is empty or not a number, so the
- * screen can put the old value back.
+ * Reads a DPI from a slider or number box: rounds to the mouse's step size and
+ * keeps it within the mouse's range. Returns null if the box is empty or not a
+ * number, so the screen can put the old value back.
  * @param {HTMLElement} el
  * @param {import('../main.js').Ctx} ctx
  * @param {number} [max]
@@ -29,8 +66,8 @@ function typedDpi(el, ctx, max) {
   const raw = /** @type {HTMLInputElement} */ (el).value.trim().replace(/[,\s]/g, '');
   const n = Number(raw);
   if (raw === '' || !Number.isFinite(n)) return null;
-  const limit = max || mouseInfo(ctx).maxDpi;
-  return clampDpi(Math.min(Math.round(n / 50) * 50, limit));
+  const info = mouseInfo(ctx);
+  return fitDpi(n, { ...info, maxDpi: Math.min(max || info.maxDpi, info.maxDpi) });
 }
 
 /** @type {import('../main.js').View} */
@@ -55,12 +92,12 @@ export const dpiView = {
           <div class="stage-value">
             <label class="muted small" for="dpi-num-${i}">Stage ${i + 1}</label>
             <span class="row gap-8">
-              <input id="dpi-num-${i}" class="input dpi-num" type="number" inputmode="numeric" min="100" max="${info.maxDpi}" step="50" value="${dpi}"
+              <input id="dpi-num-${i}" class="input dpi-num" type="number" inputmode="numeric" min="${info.minDpi}" max="${info.maxDpi}" step="${info.step}" value="${dpi}"
                 data-input="sync" data-change="set" data-index="${i}" data-pair="dpi-range-${i}">
               <span class="muted small">DPI</span>
             </span>
           </div>
-          <input id="dpi-range-${i}" type="range" min="100" max="${info.maxDpi}" step="50" value="${dpi}" aria-label="Stage ${i + 1} DPI slider"
+          <input id="dpi-range-${i}" type="range" min="${info.minDpi}" max="${info.maxDpi}" step="${info.step}" value="${dpi}" aria-label="Stage ${i + 1} DPI slider"
             style="accent-color:${color}" data-input="sync" data-change="set" data-index="${i}" data-pair="dpi-num-${i}">
           <button type="button" class="icon-btn small" aria-label="Remove stage ${i + 1}" data-action="remove" data-index="${i}" ${m.dpiStages.length === 1 ? 'disabled' : ''}>${icon('close', 16)}</button>
         </div>`;
@@ -86,13 +123,16 @@ export const dpiView = {
             <h2 id="stages-h">DPI stages</h2>
             <span class="muted">Active: <b style="color:#fff">Stage ${m.activeDpiStage + 1} · ${fmt(m.dpiStages[m.activeDpiStage])} DPI</b></span>
           </div>
-          <p class="muted">The DPI button on your mouse cycles through these stages. Click a circle to make that stage active.</p>
+          <p class="muted">${info.logitech
+            ? 'Click a circle to make that stage active; the active stage is sent to your mouse.'
+            : 'The DPI button on your mouse cycles through these stages. Click a circle to make that stage active.'}</p>
           <div class="stack gap-8" role="radiogroup" aria-labelledby="stages-h">${stages}</div>
-          <div class="row between muted small"><span>100</span><span>Drag a slider or type a value (steps of 50)</span><span>${fmt(info.maxDpi)}</span></div>
+          <div class="row between muted small"><span>${fmt(info.minDpi)}</span><span>Drag a slider or type a value (steps of ${info.step})</span><span>${fmt(info.maxDpi)}</span></div>
           <button type="button" class="btn dashed" data-action="add" ${m.dpiStages.length >= MAX_DPI_STAGES ? 'disabled' : ''}>${icon('plus', 16)} Add stage</button>
         </section>
 
         <div class="stack gap-24">
+          ${info.logitech ? takeoverCard(ctx.store.settings.logitechDpiTakeover, info.name) : ''}
           <section class="card" aria-labelledby="sniper-h">
             <div class="setting-row">
               <div class="stack gap-4">
@@ -118,7 +158,7 @@ export const dpiView = {
             <h2 id="track-h">Tracking</h2>
             <div class="setting-row">
               <span class="label" id="poll-l">Polling rate</span>
-              ${segmented({ action: 'poll', value: m.pollingRateHz, labelledBy: 'poll-l', options: POLLING_RATES.map((r) => ({ value: r, label: `${r} Hz` })) })}
+              ${segmented({ action: 'poll', value: m.pollingRateHz, labelledBy: 'poll-l', options: info.rates.map((r) => ({ value: r, label: `${r} Hz` })) })}
             </div>
             <div class="setting-row">
               <span class="label" id="lod-l">Lift-off distance</span>
@@ -128,6 +168,7 @@ export const dpiView = {
               <span class="label" id="snap-l">Angle snapping</span>
               ${toggle({ action: 'snap', checked: m.angleSnapping, labelledBy: 'snap-l' })}
             </div>
+            ${info.real ? '<p class="muted small">Sniper mode, lift-off distance and angle snapping are saved in the profile but not sent to real mice yet.</p>' : ''}
           </section>
 
           <section class="card" aria-labelledby="test-h">
@@ -175,7 +216,7 @@ export const dpiView = {
       const p = ctx.profile();
       if (!p || p.mouse.dpiStages.length >= MAX_DPI_STAGES) return;
       const last = p.mouse.dpiStages[p.mouse.dpiStages.length - 1] || 800;
-      p.mouse.dpiStages.push(clampDpi(Math.min(last * 2, mouseInfo(ctx).maxDpi)));
+      p.mouse.dpiStages.push(fitDpi(last * 2, mouseInfo(ctx)));
       await ctx.commit();
     },
     async remove(el, ctx) {
@@ -223,6 +264,10 @@ export const dpiView = {
       const p = ctx.profile();
       if (!p) return;
       p.mouse.angleSnapping = !p.mouse.angleSnapping;
+      await ctx.commit();
+    },
+    async takeover(_el, ctx) {
+      ctx.store.settings.logitechDpiTakeover = !ctx.store.settings.logitechDpiTakeover;
       await ctx.commit();
     },
     async reset(_el, ctx) {

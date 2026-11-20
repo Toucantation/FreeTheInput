@@ -2,7 +2,7 @@
 
 **Open-source control for your mice and keyboards.** One app for profiles, DPI, button mapping, macros and lighting, as a free alternative to vendor apps like Logitech G Hub, Razer Synapse and Corsair iCUE. Runs on **Windows and Linux**.
 
-> **Status: early development.** Every screen works and saves your settings. **Lighting on real devices works [directly for Logitech](#logitech-devices-direct) (including wireless) and [through OpenRGB](#real-devices-openrgb) for other brands.** DPI, button mapping and macros are saved and used by the demo devices, and are next on the [roadmap](#roadmap) for real hardware.
+> **Status: early development.** Every screen works and saves your settings. **Lighting on real devices works [directly for Logitech](#logitech-devices-direct) (including wireless) and [through OpenRGB](#real-devices-openrgb) for other brands. DPI and polling rate work on Logitech mice.** Button mapping and macros are saved and used by the demo devices, and are next on the [roadmap](#roadmap) for real hardware.
 
 ## What works today
 
@@ -20,7 +20,8 @@ FreeTheInput talks to Logitech mice and keyboards itself, over USB or through th
 - Works with devices that have HID++ **Color LED Effects** (0x8070), and **mice** with the newer **RGB Effects** (0x8071), such as the G903 HERO. Keyboards with RGB Effects or per-key lighting (like the G915 X) stay with OpenRGB for now.
 - Lighting is written to the device's **RAM only**, never its built-in memory, so nothing wears out. The profile is sent again whenever needed.
 - **Close Logitech G Hub** while using FreeTheInput, or the two will fight over the lights.
-- A wireless device that's asleep can't answer. Move it, then click **Refresh**.
+- **DPI and polling rate** (Adjustable DPI 0x2201, Report Rate 0x8060): open **Manage DPI** in a profile and turn on **Control DPI from FreeTheInput**. This switches the mouse from its built-in profile to computer control, and the active stage and polling rate are sent to it. It's off by default. While it's on, the mouse's DPI button won't change stages (button support is next). Turn it off to hand control back to the mouse's built-in profile. Sniper mode, lift-off distance and angle snapping aren't sent to real mice yet.
+- When a wireless device wakes up or is switched on, its receiver says so, and FreeTheInput sends it the active profile again. If a device still looks stuck, move it and click **Refresh**.
 - If a device is controlled directly, FreeTheInput doesn't also control it through OpenRGB.
 - **Linux:** the .deb and .rpm packages install a udev rule so this works without root. For the AppImage or portable version, copy `70-freetheinput.rules` (included in the portable archive, also in `packaging/linux/`) to `/etc/udev/rules.d/`, then run `sudo udevadm control --reload && sudo udevadm trigger`.
 
@@ -28,7 +29,7 @@ Something not working? Go to **Settings → Devices → Run Logitech diagnostics
 
 ## Finding devices automatically
 
-FreeTheInput keeps an eye out for devices without constantly polling them. It stays connected to OpenRGB and waits for OpenRGB to announce changes. It takes a quick look at which Logitech USB devices are plugged in every few seconds. It also checks again when you come back to the window. **Refresh** asks every device again and tells OpenRGB to look for hardware again, which helps when a wireless device wakes up.
+FreeTheInput keeps an eye out for devices without constantly polling them. The demo mouse and keyboard hide themselves while a real mouse or keyboard is connected. It stays connected to OpenRGB and waits for OpenRGB to announce changes. It takes a quick look at which Logitech USB devices are plugged in every few seconds. It also checks again when you come back to the window. **Refresh** asks every device again and tells OpenRGB to look for hardware again, which helps when a wireless device wakes up.
 
 ## Real devices (OpenRGB)
 
@@ -101,11 +102,11 @@ ui/                    The interface (no framework, no bundler)
 src-tauri/             The desktop app (Rust + Tauri 2)
   src/model.rs         Profiles, bindings, macros, lighting (serde, camelCase JSON)
   src/store.rs         Loading/saving profiles.json safely
-  src/devices.rs       Device sources (OpenRGB, demo devices): scan and apply
+  src/devices.rs       Device sources (Logitech, OpenRGB, demo devices): scan and apply
   src/openrgb.rs       OpenRGB SDK client (std only, with a fake-server test suite)
   src/hidpp.rs         Logitech HID++ protocol (std only, tested with a pretend device)
   src/logitech.rs      Logitech receivers and devices over USB (hidapi), diagnostics
-  src/watcher.rs       Notices devices coming and going (OpenRGB events, USB changes)
+  src/watcher.rs       Notices devices coming and going, and wireless devices waking up
   src/portable.rs      Portable mode
   src/commands.rs      Functions the UI can call
 ```
@@ -116,8 +117,9 @@ The UI and Rust share one JSON format. `ui/js/model.js` and `src-tauri/src/model
 
 1. **Real hardware**
    - ✅ lighting through the [OpenRGB](https://openrgb.org) SDK server
-   - ✅ lighting for Logitech devices directly over HID++, including wireless (Color LED Effects)
-   - Logitech RGB effects (0x8071) and per-key lighting
+   - ✅ lighting for Logitech devices directly over HID++, including wireless (Color LED Effects, and RGB Effects for mice)
+   - ✅ DPI and polling rate for Logitech mice
+   - Logitech keyboard RGB effects and per-key lighting
    - DPI and buttons for mice through [libratbag](https://github.com/libratbag/libratbag) on Linux
    - direct USB HID for popular models
 2. **Input remapping and macros on the computer side** for devices that can't store them on-board

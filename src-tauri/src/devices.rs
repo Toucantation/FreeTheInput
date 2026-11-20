@@ -42,6 +42,11 @@ pub struct Device {
     /// How it's reached, e.g. "usb" or the OpenRGB location.
     pub connection: String,
     pub max_dpi: Option<u32>,
+    pub min_dpi: Option<u32>,
+    /// DPI step size, when the sensor works in steps (e.g. 50).
+    pub dpi_step: Option<u32>,
+    /// Polling rates (Hz) the device supports. Empty means "not known".
+    pub polling_rates: Vec<u32>,
     /// Remappable buttons (mice only). Empty means "not known".
     pub buttons: Vec<ButtonInfo>,
     /// What FreeTheInput can actually change on this device today.
@@ -79,6 +84,19 @@ pub struct SourceState {
     pub sent: SentCache,
     /// Logitech devices found by the last USB check.
     pub logitech: Mutex<logitech::Cache>,
+    /// DPI/polling rate last sent to each Logitech mouse.
+    pub sent_dpi: Mutex<HashMap<String, logitech::DpiRequest>>,
+}
+
+/// Forgets what was sent to Logitech devices, so everything is sent again
+/// (used when a wireless device wakes up and may have reset itself).
+pub fn forget_logitech(state: &SourceState) {
+    if let Ok(mut sent) = state.sent.lock() {
+        sent.retain(|key, _| !key.starts_with("logitech:"));
+    }
+    if let Ok(mut dpi) = state.sent_dpi.lock() {
+        dpi.clear();
+    }
 }
 
 /// What was last sent to each real device, so a change to the mouse doesn't
@@ -118,7 +136,9 @@ pub fn scan(settings: &AppSettings, state: &SourceState, force: bool) -> DeviceS
     if settings.logitech_enabled {
         let (found, detail) = logitech::scan(&state.logitech, force);
         for f in found.iter().filter(|f| f.is_mouse() || f.is_keyboard()) {
-            direct_models.extend(logitech::model_token(&f.name));
+            if f.lighting.is_some() {
+                direct_models.extend(logitech::model_token(&f.name));
+            }
             devices.push(logitech_device(f));
         }
         sources.push(status(
@@ -171,15 +191,25 @@ pub fn scan(settings: &AppSettings, state: &SourceState, force: bool) -> DeviceS
         ));
     }
 
+    // Demo devices only fill in while no real mouse or keyboard is connected.
     if settings.demo_devices {
-        devices.push(demo_mouse());
-        devices.push(demo_keyboard());
-        sources.push(status(
-            "demo",
-            "Demo devices",
-            true,
-            "A pretend mouse and keyboard for trying the app.".into(),
-        ));
+        if devices.is_empty() {
+            devices.push(demo_mouse());
+            devices.push(demo_keyboard());
+            sources.push(status(
+                "demo",
+                "Demo devices",
+                true,
+                "A pretend mouse and keyboard for trying the app.".into(),
+            ));
+        } else {
+            sources.push(status(
+                "demo",
+                "Demo devices",
+                false,
+                "Hidden while real devices are connected.".into(),
+            ));
+        }
     }
 
     DeviceScan { devices, sources }
@@ -195,7 +225,7 @@ pub fn apply(settings: &AppSettings, profile: &Profile, state: &SourceState) -> 
     let mut direct_models = Vec::new();
     if settings.logitech_enabled {
         let found = state.logitech.lock().map(|c| c.found()).unwrap_or_default();
-        for f in &found {
+        for f in found.iter().filter(|f| f.lighting.is_some()) {
             direct_models.extend(logitech::model_token(&f.name));
         }
         log.extend(logitech::apply(
@@ -205,6 +235,13 @@ pub fn apply(settings: &AppSettings, profile: &Profile, state: &SourceState) -> 
             &|key, req| already_sent(&state.sent, key, req),
             &|key, req| remember_sent(&state.sent, key, req),
         ));
+        let m = &profile.mouse;
+        let dpi = logitech::DpiRequest {
+            takeover: settings.logitech_dpi_takeover,
+            dpi: m.dpi_stages.get(m.active_dpi_stage).copied().unwrap_or(800),
+            rate_hz: m.polling_rate_hz,
+        };
+        log.extend(logitech::apply_dpi(&found, dpi, &state.sent_dpi));
     }
     if settings.openrgb_enabled {
         match apply_openrgb(settings, mouse, keyboard, &state.sent, &direct_models) {
@@ -234,6 +271,7 @@ fn status(id: &str, name: &str, connected: bool, detail: String) -> SourceStatus
 // Logitech (direct)
 
 fn logitech_device(f: &logitech::Found) -> Device {
+    let dpi = f.dpi.as_ref();
     Device {
         id: format!("logitech-{:04x}-{}", f.product_id, f.slot),
         kind: if f.is_keyboard() {
@@ -248,10 +286,16 @@ fn logitech_device(f: &logitech::Found) -> Device {
         } else {
             "usb".into()
         },
-        max_dpi: None,
+        max_dpi: dpi.map(|d| d.range.max),
+        min_dpi: dpi.map(|d| d.range.min),
+        dpi_step: dpi.map(|d| d.range.step).filter(|s| *s > 0),
+        polling_rates: dpi
+            .and_then(|d| d.rate.as_ref())
+            .map(|(_, rates)| rates.clone())
+            .unwrap_or_default(),
         buttons: Vec::new(),
-        supports_lighting: true,
-        supports_dpi: false,
+        supports_lighting: f.lighting.is_some(),
+        supports_dpi: dpi.is_some(),
         supports_buttons: false,
         supports_macros: false,
         simulated: false,
@@ -315,6 +359,9 @@ fn openrgb_devices(
                 c.location.clone()
             },
             max_dpi: None,
+            min_dpi: None,
+            dpi_step: None,
+            polling_rates: Vec::new(),
             buttons: Vec::new(),
             supports_lighting: !c.modes.is_empty(),
             supports_dpi: false,
@@ -399,6 +446,9 @@ pub fn demo_mouse() -> Device {
         vendor: "Simulated".into(),
         connection: "usb".into(),
         max_dpi: Some(26_000),
+        min_dpi: Some(100),
+        dpi_step: Some(50),
+        polling_rates: vec![125, 250, 500, 1000],
         buttons: buttons
             .iter()
             .map(|(id, label)| ButtonInfo {
@@ -423,6 +473,9 @@ pub fn demo_keyboard() -> Device {
         vendor: "Simulated".into(),
         connection: "usb".into(),
         max_dpi: None,
+        min_dpi: None,
+        dpi_step: None,
+        polling_rates: Vec::new(),
         buttons: Vec::new(),
         supports_lighting: true,
         supports_dpi: false,
@@ -494,6 +547,7 @@ mod tests {
             openrgb_port: port,
             demo_devices: demo,
             logitech_enabled: false,
+            logitech_dpi_takeover: false,
         }
     }
 
@@ -557,6 +611,47 @@ mod tests {
         let openrgb = scan.sources.iter().find(|x| x.id == "openrgb").unwrap();
         assert!(openrgb.connected);
         assert!(openrgb.detail.contains("1 other"), "{}", openrgb.detail);
+    }
+
+    #[test]
+    fn demo_devices_hide_while_real_ones_are_connected() {
+        let (port, _log) = fake_server(
+            Some(3),
+            vec![encode_controller(
+                3,
+                DEVICE_TYPE_MOUSE,
+                "Real Mouse",
+                &keyboard_modes(),
+                2,
+            )],
+        );
+        let scan = scan(&settings(port, true), &SourceState::default(), false);
+        assert_eq!(scan.devices.len(), 1);
+        assert!(!scan.devices[0].simulated);
+        let demo = scan.sources.iter().find(|x| x.id == "demo").unwrap();
+        assert!(!demo.connected);
+        assert!(demo.detail.contains("Hidden"), "{}", demo.detail);
+    }
+
+    #[test]
+    fn forgetting_logitech_keeps_other_sent_lighting() {
+        let state = SourceState::default();
+        let req = lighting_request(&Store::new_default().profiles[0].mouse.lighting);
+        remember_sent(&state.sent, "logitech:path:1".into(), req);
+        remember_sent(&state.sent, "openrgb:Real Mouse".into(), req);
+        state.sent_dpi.lock().unwrap().insert(
+            "logitech:path:1:dpi".into(),
+            logitech::DpiRequest {
+                takeover: true,
+                dpi: 800,
+                rate_hz: 1000,
+            },
+        );
+        forget_logitech(&state);
+        let sent = state.sent.lock().unwrap();
+        assert!(!sent.contains_key("logitech:path:1"));
+        assert!(sent.contains_key("openrgb:Real Mouse"));
+        assert!(state.sent_dpi.lock().unwrap().is_empty());
     }
 
     #[test]

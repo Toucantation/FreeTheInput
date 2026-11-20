@@ -395,6 +395,49 @@ impl Device<'_> {
         self.call(rgb_index, 1, &p).map(|_| ())
     }
 
+    /// DPI values the sensor supports (feature 0x2201, sensor 0).
+    pub fn dpi_range(&mut self, dpi_index: u8) -> Result<DpiRange, Error> {
+        let p = self.call(dpi_index, 1, &[0])?;
+        Ok(parse_dpi_list(&p[1..13]))
+    }
+
+    pub fn dpi(&mut self, dpi_index: u8) -> Result<u32, Error> {
+        let p = self.call(dpi_index, 2, &[0])?;
+        Ok(be16(p[1], p[2]) as u32)
+    }
+
+    pub fn set_dpi(&mut self, dpi_index: u8, dpi: u32) -> Result<(), Error> {
+        let [hi, lo] = (dpi.min(0xDFFF) as u16).to_be_bytes();
+        self.call(dpi_index, 3, &[0, hi, lo]).map(|_| ())
+    }
+
+    /// Polling rates the device supports, in Hz (feature 0x8060).
+    pub fn report_rates(&mut self, rate_index: u8) -> Result<Vec<u32>, Error> {
+        let mask = self.call(rate_index, 0, &[])?[0];
+        Ok((0..8u32)
+            .filter(|bit| mask & (1 << bit) != 0)
+            .map(|bit| 1000 / (bit + 1))
+            .collect())
+    }
+
+    pub fn report_rate_ms(&mut self, rate_index: u8) -> Result<u8, Error> {
+        Ok(self.call(rate_index, 1, &[])?[0])
+    }
+
+    pub fn set_report_rate_ms(&mut self, rate_index: u8, ms: u8) -> Result<(), Error> {
+        self.call(rate_index, 2, &[ms]).map(|_| ())
+    }
+
+    /// Whether the mouse follows its built-in profile (ONBOARD_MODE) or
+    /// the computer (HOST_MODE). Feature 0x8100.
+    pub fn onboard_mode(&mut self, profiles_index: u8) -> Result<u8, Error> {
+        Ok(self.call(profiles_index, 2, &[])?[0])
+    }
+
+    pub fn set_onboard_mode(&mut self, profiles_index: u8, mode: u8) -> Result<(), Error> {
+        self.call(profiles_index, 1, &[mode]).map(|_| ())
+    }
+
     /// Plays an effect on one zone, in RAM only (persistence 0).
     pub fn set_zone_effect(
         &mut self,
@@ -410,6 +453,151 @@ impl Device<'_> {
         p[12] = 0; // volatile: RAM only, never the device's flash
         self.call(led_index, 3, &p).map(|_| ())
     }
+}
+
+/// The mouse follows its built-in (onboard) profile.
+pub const ONBOARD_MODE: u8 = 1;
+/// The computer is in control of DPI and polling rate.
+pub const HOST_MODE: u8 = 2;
+
+/// DPI values a sensor supports: a range with a step, or a short list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DpiRange {
+    pub min: u32,
+    pub max: u32,
+    /// 0 when the device lists separate values instead of a range.
+    pub step: u32,
+    /// The separate values, when there's no range.
+    pub values: Vec<u32>,
+}
+
+impl DpiRange {
+    /// The closest DPI the sensor can actually do.
+    pub fn snap(&self, dpi: u32) -> u32 {
+        if !self.values.is_empty() {
+            return *self
+                .values
+                .iter()
+                .min_by_key(|v| v.abs_diff(dpi))
+                .unwrap_or(&dpi);
+        }
+        let clamped = dpi.clamp(self.min, self.max.max(self.min));
+        if self.step == 0 {
+            return clamped;
+        }
+        let steps = ((clamped - self.min) as f64 / self.step as f64).round() as u32;
+        (self.min + steps * self.step).min(self.max)
+    }
+}
+
+/// Decodes getSensorDpiList: 16-bit entries, ending with 0. An entry whose
+/// top three bits are set is a range step (low 13 bits) between the value
+/// before it and the value after it.
+pub fn parse_dpi_list(bytes: &[u8]) -> DpiRange {
+    let mut values = Vec::new();
+    let mut step = 0u32;
+    for pair in bytes.chunks_exact(2) {
+        let e = u16::from_be_bytes([pair[0], pair[1]]);
+        if e == 0 {
+            break;
+        }
+        if e >> 13 == 0b111 {
+            step = (e & 0x1FFF) as u32;
+        } else {
+            values.push(e as u32);
+        }
+    }
+    let min = values.first().copied().unwrap_or(0);
+    let max = values.last().copied().unwrap_or(0);
+    if step > 0 {
+        DpiRange {
+            min,
+            max,
+            step,
+            values: Vec::new(),
+        }
+    } else {
+        DpiRange {
+            min,
+            max,
+            step: 0,
+            values,
+        }
+    }
+}
+
+/// Polling rate in Hz → report interval in ms, if the device can do it.
+pub fn hz_to_ms(hz: u32) -> Option<u8> {
+    if hz == 0 || 1000 % hz != 0 {
+        return None;
+    }
+    u8::try_from(1000 / hz).ok()
+}
+
+/// Sends a short HID++ 1.0 receiver request (index 0xFF) and waits for the
+/// answer: [0x10, 0xFF, sub_id, address, 3 bytes].
+fn receiver_request(
+    t: &mut dyn Transport,
+    sub_id: u8,
+    address: u8,
+    params: [u8; 3],
+    timeout: Duration,
+) -> Result<[u8; 3], Error> {
+    let msg = [
+        REPORT_SHORT,
+        DIRECT,
+        sub_id,
+        address,
+        params[0],
+        params[1],
+        params[2],
+    ];
+    t.write(&msg).map_err(Error::Io)?;
+    let deadline = Instant::now() + timeout;
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let Some(r) = (if left.is_zero() {
+            None
+        } else {
+            t.read(left).map_err(Error::Io)?
+        }) else {
+            return Err(Error::Timeout);
+        };
+        if r.len() < 7 || r[1] != DIRECT {
+            continue;
+        }
+        if r[2] == 0x8F && r[3] == sub_id && r[4] == address {
+            return Err(Error::Receiver(r[5]));
+        }
+        if r[2] == sub_id && r[3] == address {
+            return Ok([r[4], r[5], r[6]]);
+        }
+    }
+}
+
+/// Asks a receiver to announce when its wireless devices connect or wake
+/// up (register 0x00, "wireless" flag), keeping any flags already set.
+pub fn enable_wireless_notifications(
+    t: &mut dyn Transport,
+    timeout: Duration,
+) -> Result<(), Error> {
+    let mut flags = receiver_request(t, 0x81, 0x00, [0, 0, 0], timeout)?;
+    if flags[1] & 0x01 != 0 {
+        return Ok(());
+    }
+    flags[1] |= 0x01;
+    receiver_request(t, 0x80, 0x00, flags, timeout).map(|_| ())
+}
+
+/// If `report` is a receiver's "device connected" notice for a device that
+/// just came online (e.g. woke up), returns its slot.
+pub fn woke_up_slot(report: &[u8]) -> Option<u8> {
+    let connected = report.len() >= 7
+        && report[0] == REPORT_SHORT
+        && report[2] == 0x41
+        && (1..=6).contains(&report[1])
+        && report[4] & 0x40 == 0;
+    connected.then_some(report[1])
 }
 
 /// Which lighting feature a device has.
@@ -581,6 +769,13 @@ pub(crate) mod testing {
         pub asleep: bool,
         /// RGB Effects devices refuse writes until software takes control.
         pub rgb_controlled: bool,
+        pub dpi: u32,
+        pub dpi_list: Vec<u16>,
+        pub rate_ms: u8,
+        pub onboard_mode: u8,
+        /// Whether to refuse DPI/report-rate changes in onboard mode, like
+        /// some real mice do.
+        pub strict_onboard: bool,
         pub sent: Vec<Vec<u8>>,
         queue: VecDeque<Vec<u8>>,
     }
@@ -605,6 +800,11 @@ pub(crate) mod testing {
                 ],
                 asleep: false,
                 rgb_controlled: false,
+                dpi: 800,
+                dpi_list: vec![100, 0xE032, 16_000, 0],
+                rate_ms: 1,
+                onboard_mode: ONBOARD_MODE,
+                strict_onboard: true,
                 sent: Vec::new(),
                 queue: VecDeque::new(),
             }
@@ -751,6 +951,45 @@ pub(crate) mod testing {
                     } else {
                         self.error(m, 5)
                     }
+                }
+                (feature::ADJUSTABLE_DPI, 1) => {
+                    let mut r = vec![0u8];
+                    for e in &self.dpi_list {
+                        r.extend_from_slice(&e.to_be_bytes());
+                    }
+                    self.reply(m, &r);
+                }
+                (feature::ADJUSTABLE_DPI, 2) => {
+                    let [hi, lo] = (self.dpi as u16).to_be_bytes();
+                    self.reply(m, &[0, hi, lo, 0x03, 0x20]);
+                }
+                (feature::ADJUSTABLE_DPI, 3) | (feature::REPORT_RATE, 2)
+                    if self.strict_onboard && self.onboard_mode == ONBOARD_MODE =>
+                {
+                    self.error(m, 5)
+                }
+                (feature::ADJUSTABLE_DPI, 3) => {
+                    self.dpi = be16(p[1], p[2]) as u32;
+                    let echo = [p[0], p[1], p[2]];
+                    self.reply(m, &echo);
+                }
+                // 1, 2, 4 and 8 ms (1000, 500, 250, 125 Hz).
+                (feature::REPORT_RATE, 0) => self.reply(m, &[0b1000_1011]),
+                (feature::REPORT_RATE, 1) => {
+                    let ms = self.rate_ms;
+                    self.reply(m, &[ms]);
+                }
+                (feature::REPORT_RATE, 2) => {
+                    self.rate_ms = p[0];
+                    self.reply(m, &[]);
+                }
+                (feature::ONBOARD_PROFILES, 1) => {
+                    self.onboard_mode = p[0];
+                    self.reply(m, &[]);
+                }
+                (feature::ONBOARD_PROFILES, 2) => {
+                    let mode = self.onboard_mode;
+                    self.reply(m, &[mode]);
                 }
                 (feature::RGB_EFFECTS, 5) => {
                     self.rgb_controlled = p[0] == 1 && p[1] & 1 == 1;
@@ -1026,6 +1265,127 @@ mod tests {
         assert_eq!(done, "Primary: Breathing, Logo: Breathing");
         let (done, _) = hero_lights(&red(Look::Off));
         assert_eq!(done, "Primary: Off, Logo: Off");
+    }
+
+    #[test]
+    fn dpi_lists_ranges_and_snapping() {
+        // 100 to 16000 in steps of 50: [100, step 50, 16000, end]
+        let range = parse_dpi_list(&[0x00, 0x64, 0xE0, 0x32, 0x3E, 0x80, 0, 0]);
+        assert_eq!((range.min, range.max, range.step), (100, 16_000, 50));
+        assert_eq!(range.snap(1234), 1250);
+        assert_eq!(range.snap(20), 100);
+        assert_eq!(range.snap(99_999), 16_000);
+        // A short list: 400, 800, 1600
+        let list = parse_dpi_list(&[0x01, 0x90, 0x03, 0x20, 0x06, 0x40, 0, 0, 0x01, 0x90]);
+        assert_eq!(
+            list.values,
+            vec![400, 800, 1600],
+            "stops at the 0 terminator"
+        );
+        assert_eq!(list.snap(1000), 800);
+        assert_eq!(list.snap(1300), 1600);
+    }
+
+    #[test]
+    fn polling_rates_and_intervals() {
+        assert_eq!(hz_to_ms(1000), Some(1));
+        assert_eq!(hz_to_ms(125), Some(8));
+        assert_eq!(hz_to_ms(333), None);
+        let mut fake = FakeDevice::g903_hero();
+        let mut dev = Device {
+            transport: &mut fake,
+            index: 1,
+            timeout: T,
+        };
+        let rate = dev.feature_index(feature::REPORT_RATE).unwrap().unwrap();
+        assert_eq!(dev.report_rates(rate).unwrap(), vec![1000, 500, 250, 125]);
+        assert_eq!(dev.report_rate_ms(rate).unwrap(), 1);
+    }
+
+    #[test]
+    fn dpi_needs_host_mode_on_strict_mice() {
+        let mut fake = FakeDevice::g903_hero();
+        let mut dev = Device {
+            transport: &mut fake,
+            index: 1,
+            timeout: T,
+        };
+        let dpi = dev.feature_index(feature::ADJUSTABLE_DPI).unwrap().unwrap();
+        let profiles = dev
+            .feature_index(feature::ONBOARD_PROFILES)
+            .unwrap()
+            .unwrap();
+        assert_eq!(dev.dpi_range(dpi).unwrap().max, 16_000);
+        assert_eq!(dev.onboard_mode(profiles).unwrap(), ONBOARD_MODE);
+        assert_eq!(dev.set_dpi(dpi, 1600), Err(Error::Device(5)));
+        dev.set_onboard_mode(profiles, HOST_MODE).unwrap();
+        dev.set_dpi(dpi, 1600).unwrap();
+        assert_eq!(dev.dpi(dpi).unwrap(), 1600);
+    }
+
+    #[test]
+    fn receiver_wake_notices() {
+        // [0x10, slot, 0x41, protocol, flags, wpid lo, wpid hi]
+        assert_eq!(
+            woke_up_slot(&[0x10, 1, 0x41, 0x04, 0x01, 0x86, 0x40]),
+            Some(1)
+        );
+        assert_eq!(
+            woke_up_slot(&[0x10, 1, 0x41, 0x04, 0x41, 0x86, 0x40]),
+            None,
+            "link lost"
+        );
+        assert_eq!(woke_up_slot(&[0x11, 1, 0x41, 0, 0, 0, 0]), None);
+        assert_eq!(woke_up_slot(&[0x10, 0xFF, 0x41, 0, 0, 0, 0]), None);
+    }
+
+    /// A receiver that only knows its notification register.
+    struct FakeReceiver {
+        flags: [u8; 3],
+        sent: Vec<Vec<u8>>,
+        queue: std::collections::VecDeque<Vec<u8>>,
+    }
+
+    impl Transport for FakeReceiver {
+        fn write(&mut self, m: &[u8]) -> Result<(), String> {
+            assert_eq!(m.len(), 7, "receiver registers use short reports");
+            self.sent.push(m.to_vec());
+            match m[2] {
+                0x81 => self.queue.push_back(vec![
+                    0x10,
+                    0xFF,
+                    0x81,
+                    0x00,
+                    self.flags[0],
+                    self.flags[1],
+                    self.flags[2],
+                ]),
+                0x80 => {
+                    self.flags = [m[4], m[5], m[6]];
+                    self.queue.push_back(vec![0x10, 0xFF, 0x80, 0x00, 0, 0, 0]);
+                }
+                _ => {}
+            }
+            Ok(())
+        }
+        fn read(&mut self, _t: Duration) -> Result<Option<Vec<u8>>, String> {
+            Ok(self.queue.pop_front())
+        }
+    }
+
+    #[test]
+    fn wireless_notifications_are_added_to_existing_flags() {
+        let mut rx = FakeReceiver {
+            flags: [0x00, 0x08, 0x00], // "software present", set by someone else
+            sent: Vec::new(),
+            queue: Default::default(),
+        };
+        enable_wireless_notifications(&mut rx, T).unwrap();
+        assert_eq!(rx.flags, [0x00, 0x09, 0x00]);
+        // Already on: nothing is written the second time.
+        let writes = rx.sent.len();
+        enable_wireless_notifications(&mut rx, T).unwrap();
+        assert_eq!(rx.sent.len(), writes + 1, "only a read");
     }
 
     #[test]

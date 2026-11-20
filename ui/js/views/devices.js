@@ -22,7 +22,7 @@ export const devicesView = {
             <h3>${esc(d.name)}</h3>
           </div>
           <div class="device-art">${d.kind === 'mouse' ? mouseSvg({ led: active.mouse.lighting.color }) : keyboardSvg({ led: active.keyboard.lighting.color })}</div>
-          <span class="status"><span class="dot"></span>${d.simulated ? 'Simulated device' : d.source === 'logitech' ? `Connected directly${d.connection === 'wireless receiver' ? ' (wireless)' : ''} · lighting` : 'Connected via OpenRGB · lighting'}</span>
+          <span class="status"><span class="dot"></span>${d.simulated ? 'Simulated device' : d.source === 'logitech' ? `Connected directly${d.connection === 'wireless receiver' ? ' (wireless)' : ''} · ${[d.supportsLighting && 'lighting', d.supportsDpi && 'DPI'].filter(Boolean).join(', ') || 'found'}` : 'Connected via OpenRGB · lighting'}</span>
         </article>`,
           )
           .join('')
