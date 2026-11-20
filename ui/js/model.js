@@ -85,6 +85,7 @@
  * @property {number} openrgbPort
  * @property {boolean} demoDevices
  * @property {boolean} logitechEnabled
+ * @property {boolean} logitechDpiTakeover  Let FreeTheInput set DPI and polling rate on Logitech mice.
  */
 
 /**
@@ -104,6 +105,9 @@
  * @property {string} vendor
  * @property {string} connection
  * @property {number|null} maxDpi
+ * @property {number|null} minDpi
+ * @property {number|null} dpiStep         DPI steps the sensor works in (e.g. 50).
+ * @property {number[]} pollingRates       Supported polling rates in Hz; empty if not known.
  * @property {{id: string, label: string}[]} buttons
  * @property {boolean} supportsLighting
  * @property {boolean} supportsDpi
@@ -226,7 +230,7 @@ export function newMacro(name) {
 
 /** @returns {AppSettings} */
 export function defaultSettings() {
-  return { openrgbEnabled: true, openrgbHost: '127.0.0.1', openrgbPort: 6742, demoDevices: true, logitechEnabled: true };
+  return { openrgbEnabled: true, openrgbHost: '127.0.0.1', openrgbPort: 6742, demoDevices: true, logitechEnabled: true, logitechDpiTakeover: false };
 }
 
 /** @returns {Store} */

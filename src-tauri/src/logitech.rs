@@ -3,19 +3,25 @@
 //! wireless lighting work where OpenRGB only supports a cable.
 
 use std::collections::BTreeSet;
+use std::collections::HashMap;
 use std::ffi::CString;
 use std::fmt::Write as _;
 use std::sync::{Mutex, OnceLock};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use hidapi::{HidApi, HidDevice};
 
-use crate::hidpp::{self, feature, Device as HidppDevice, LedFeature, LedZone, Transport};
+use crate::hidpp::{
+    self, feature, Device as HidppDevice, DpiRange, LedFeature, LedZone, Transport,
+};
 use crate::openrgb::LightingRequest;
 
 pub const VENDOR_ID: u16 = 0x046D;
 const HIDPP_USAGE_PAGE: u16 = 0xFF00;
 const HIDPP_LONG_USAGE: u16 = 0x0002;
+/// Short reports: where receivers send "device connected" notices.
+const HIDPP_SHORT_USAGE: u16 = 0x0001;
 /// Unifying, Lightspeed and Bolt receivers.
 const RECEIVER_IDS: &[u16] = &[
     0xC52B, 0xC52F, 0xC531, 0xC532, 0xC534, 0xC537, 0xC539, 0xC53A, 0xC53D, 0xC53F, 0xC541, 0xC545,
@@ -112,10 +118,27 @@ pub struct Found {
     /// HID++ kind: 0 keyboard, 3 mouse, ...
     pub kind: u8,
     pub via_receiver: bool,
-    /// Which lighting feature it has, and where it lives.
-    pub led: LedFeature,
-    pub led_index: u8,
+    pub lighting: Option<LightingCaps>,
+    pub dpi: Option<DpiCaps>,
+}
+
+/// A device's lighting feature and its zones.
+#[derive(Debug, Clone)]
+pub struct LightingCaps {
+    pub feature: LedFeature,
+    pub index: u8,
     pub zones: Vec<LedZone>,
+}
+
+/// A mouse's DPI, polling-rate and built-in-profile features.
+#[derive(Debug, Clone)]
+pub struct DpiCaps {
+    pub index: u8,
+    pub range: DpiRange,
+    /// Report-rate feature index and the rates (Hz) it supports.
+    pub rate: Option<(u8, Vec<u32>)>,
+    /// Onboard-profiles feature index, if the mouse has built-in profiles.
+    pub profiles: Option<u8>,
 }
 
 impl Found {
@@ -219,10 +242,10 @@ fn probe() -> (Vec<Found>, String, bool) {
     let lit = found.len();
     let mut status = match lit {
         0 => format!(
-            "Found {} Logitech receiver/device(s), but nothing with lighting FreeTheInput supports yet.",
+            "Found {} Logitech receiver/device(s), but nothing FreeTheInput supports yet.",
             ifaces.len()
         ),
-        n => format!("Connected · {n} Logitech device(s) with lighting"),
+        n => format!("Connected · {n} Logitech device(s)"),
     };
     if sleeping && lit == 0 {
         status.push_str(" A wireless device may be asleep: move it, then click Refresh.");
@@ -252,8 +275,8 @@ fn probe_slot(
         None => (iface.product.clone(), 0xFF),
     };
     let is_mouse = matches!(kind, 3..=5);
-    let (led, led_index, zones) = if let Some(i) = dev.feature_index(feature::COLOR_LED_EFFECTS)? {
-        (LedFeature::ColorLedEffects, i, dev.led_zones(i)?)
+    let lighting = if let Some(i) = dev.feature_index(feature::COLOR_LED_EFFECTS)? {
+        Some((LedFeature::ColorLedEffects, i, dev.led_zones(i)?))
     } else if let (true, Some(i)) = (is_mouse, dev.feature_index(feature::RGB_EFFECTS)?) {
         // RGB Effects is only used for mice for now: keyboards such as the
         // G915 X are known to refuse it, and work through OpenRGB instead.
@@ -262,11 +285,35 @@ fn probe_slot(
         } else {
             5
         };
-        (LedFeature::RgbEffects { events }, i, dev.rgb_clusters(i)?)
+        Some((LedFeature::RgbEffects { events }, i, dev.rgb_clusters(i)?))
     } else {
-        return Ok(None);
+        None
+    }
+    .filter(|(_, _, zones)| !zones.is_empty())
+    .map(|(feature, index, zones)| LightingCaps {
+        feature,
+        index,
+        zones,
+    });
+
+    let dpi = match (is_mouse, dev.feature_index(feature::ADJUSTABLE_DPI)?) {
+        (true, Some(index)) => {
+            let range = dev.dpi_range(index)?;
+            let rate = dev
+                .feature_index(feature::REPORT_RATE)?
+                .map(|i| (i, dev.report_rates(i).unwrap_or_default()));
+            let profiles = dev.feature_index(feature::ONBOARD_PROFILES)?;
+            Some(DpiCaps {
+                index,
+                range,
+                rate,
+                profiles,
+            })
+        }
+        _ => None,
     };
-    if zones.is_empty() {
+
+    if lighting.is_none() && dpi.is_none() {
         return Ok(None);
     }
     Ok(Some(Found {
@@ -280,9 +327,8 @@ fn probe_slot(
         },
         kind,
         via_receiver: iface.receiver,
-        led,
-        led_index,
-        zones,
+        lighting,
+        dpi,
     }))
 }
 
@@ -314,6 +360,9 @@ pub fn apply(
             }
         };
         for f in found.iter().filter(|f| &f.path == path) {
+            let Some(lighting) = &f.lighting else {
+                continue;
+            };
             let (req, kind) = if f.is_mouse() {
                 (mouse, "mouse")
             } else if f.is_keyboard() {
@@ -331,7 +380,13 @@ pub fn apply(
                 index: f.slot,
                 timeout: APPLY_TIMEOUT,
             };
-            match hidpp::apply_lighting(&mut dev, f.led, f.led_index, &f.zones, &req) {
+            match hidpp::apply_lighting(
+                &mut dev,
+                lighting.feature,
+                lighting.index,
+                &lighting.zones,
+                &req,
+            ) {
                 Ok(what) => {
                     done(key, req);
                     lines.push(format!("{} ({kind}, direct): {what}", f.name));
@@ -344,6 +399,178 @@ pub fn apply(
         }
     }
     lines
+}
+
+/// What FreeTheInput wants a mouse's DPI and polling rate to be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DpiRequest {
+    /// False: leave the mouse on its built-in profile.
+    pub takeover: bool,
+    pub dpi: u32,
+    pub rate_hz: u32,
+}
+
+/// Sends DPI and polling rate to Logitech mice. Only when `takeover` is on:
+/// the mouse is switched from its built-in profile to computer control.
+/// Turning takeover off hands control back to the built-in profile.
+pub fn apply_dpi(
+    found: &[Found],
+    req: DpiRequest,
+    sent: &Mutex<HashMap<String, DpiRequest>>,
+) -> Vec<String> {
+    let mut lines = Vec::new();
+    let targets: Vec<&Found> = found
+        .iter()
+        .filter(|f| f.is_mouse() && f.dpi.is_some())
+        .collect();
+    if targets.is_empty() {
+        return lines;
+    }
+    let api = match api() {
+        Ok(api) => api,
+        Err(e) => return vec![format!("Logitech: {e}")],
+    };
+    for f in targets {
+        let Some(caps) = &f.dpi else { continue };
+        let key = format!("{}:dpi", f.key());
+        let before = sent.lock().ok().and_then(|m| m.get(&key).copied());
+        if before == Some(req) {
+            continue;
+        }
+        let mut t = match api.open_path(&f.path) {
+            Ok(d) => HidTransport(d),
+            Err(e) => {
+                lines.push(format!("{}: couldn't open it ({e})", f.name));
+                continue;
+            }
+        };
+        let mut dev = HidppDevice {
+            transport: &mut t,
+            index: f.slot,
+            timeout: APPLY_TIMEOUT,
+        };
+        let result = if req.takeover {
+            take_over_dpi(&mut dev, caps, req)
+        } else if before.is_some_and(|b| b.takeover) {
+            // We had taken over: give control back to the built-in profile.
+            match caps.profiles {
+                Some(p) => dev
+                    .set_onboard_mode(p, hidpp::ONBOARD_MODE)
+                    .map(|_| "back on its built-in profile".to_string()),
+                None => Ok("left as it is".to_string()),
+            }
+        } else {
+            Ok(String::new())
+        };
+        match result {
+            Ok(what) => {
+                if let Ok(mut m) = sent.lock() {
+                    m.insert(key, req);
+                }
+                if !what.is_empty() {
+                    lines.push(format!("{} (mouse, direct): {what}", f.name));
+                }
+            }
+            Err(e) => lines.push(format!(
+                "{} (mouse, direct): couldn't set DPI ({e})",
+                f.name
+            )),
+        }
+    }
+    lines
+}
+
+fn take_over_dpi(
+    dev: &mut HidppDevice,
+    caps: &DpiCaps,
+    req: DpiRequest,
+) -> Result<String, hidpp::Error> {
+    if let Some(p) = caps.profiles {
+        if dev.onboard_mode(p)? != hidpp::HOST_MODE {
+            dev.set_onboard_mode(p, hidpp::HOST_MODE)?;
+        }
+    }
+    let dpi = caps.range.snap(req.dpi);
+    dev.set_dpi(caps.index, dpi)?;
+    let mut what = format!("{dpi} DPI");
+    if let Some((rate_index, rates)) = &caps.rate {
+        match hidpp::hz_to_ms(req.rate_hz) {
+            Some(ms) if rates.contains(&req.rate_hz) => {
+                dev.set_report_rate_ms(*rate_index, ms)?;
+                what.push_str(&format!(", {} Hz", req.rate_hz));
+            }
+            _ => what.push_str(&format!(" ({} Hz isn't supported)", req.rate_hz)),
+        }
+    }
+    Ok(what)
+}
+
+/// Listens for wireless devices waking up (or being switched on) and calls
+/// `on_wake`. Receivers are asked to send these notices; the listener just
+/// waits for them, re-checking which receivers are plugged in every 10 s.
+pub fn spawn_wake_listener(on_wake: impl Fn() + Send + 'static) {
+    let _ = thread::Builder::new()
+        .name("logitech-wake".into())
+        .spawn(move || {
+            let mut receivers: Vec<HidDevice> = Vec::new();
+            let mut checked = Instant::now() - Duration::from_secs(60);
+            loop {
+                if checked.elapsed() > Duration::from_secs(10) {
+                    receivers = open_notification_interfaces();
+                    checked = Instant::now();
+                }
+                if receivers.is_empty() {
+                    thread::sleep(Duration::from_secs(3));
+                    continue;
+                }
+                let mut woke = false;
+                for r in &receivers {
+                    let mut buf = [0u8; 64];
+                    if let Ok(n) = r.read_timeout(&mut buf, 250) {
+                        if n > 0 && hidpp::woke_up_slot(&buf[..n]).is_some() {
+                            woke = true;
+                        }
+                    }
+                }
+                if woke {
+                    // Give the device a moment to settle before talking to it.
+                    thread::sleep(Duration::from_millis(800));
+                    on_wake();
+                }
+            }
+        });
+}
+
+/// Opens each receiver's notification interface and turns on its
+/// "device connected" notices.
+fn open_notification_interfaces() -> Vec<HidDevice> {
+    let Ok(mut api) = api() else {
+        return Vec::new();
+    };
+    if api.refresh_devices().is_err() {
+        return Vec::new();
+    }
+    let mut seen = BTreeSet::new();
+    let paths: Vec<CString> = api
+        .device_list()
+        .filter(|i| {
+            i.vendor_id() == VENDOR_ID
+                && i.usage_page() == HIDPP_USAGE_PAGE
+                && i.usage() == HIDPP_SHORT_USAGE
+                && RECEIVER_IDS.contains(&i.product_id())
+        })
+        .map(|i| i.path().to_owned())
+        .filter(|p| seen.insert(p.clone()))
+        .collect();
+    let mut out = Vec::new();
+    for path in paths {
+        if let Ok(dev) = api.open_path(&path) {
+            let mut t = HidTransport(dev);
+            let _ = hidpp::enable_wireless_notifications(&mut t, PROBE_TIMEOUT);
+            out.push(t.0);
+        }
+    }
+    out
 }
 
 /// A detailed report of every Logitech interface and device, for finding
@@ -512,6 +739,41 @@ fn describe_slot(out: &mut String, t: &mut HidTransport, slot: u8) {
             }
         }
     }
+    if let Ok(Some(dpi)) = dev.feature_index(feature::ADJUSTABLE_DPI) {
+        match (dev.dpi_range(dpi), dev.dpi(dpi)) {
+            (Ok(r), Ok(now)) => {
+                let range = if r.values.is_empty() {
+                    format!("{}–{} in steps of {}", r.min, r.max, r.step)
+                } else {
+                    format!("{:?}", r.values)
+                };
+                let _ = writeln!(out, "    DPI: now {now}, supports {range}");
+            }
+            (Err(e), _) | (_, Err(e)) => {
+                let _ = writeln!(out, "    DPI: {e}");
+            }
+        }
+    }
+    if let Ok(Some(rate)) = dev.feature_index(feature::REPORT_RATE) {
+        let rates = dev
+            .report_rates(rate)
+            .map(|r| format!("{r:?} Hz"))
+            .unwrap_or_else(|e| e.to_string());
+        let now = dev
+            .report_rate_ms(rate)
+            .map(|ms| format!("{} Hz", 1000 / (ms.max(1) as u32)))
+            .unwrap_or_else(|e| e.to_string());
+        let _ = writeln!(out, "    Polling rate: now {now}, supports {rates}");
+    }
+    if let Ok(Some(p)) = dev.feature_index(feature::ONBOARD_PROFILES) {
+        let mode = match dev.onboard_mode(p) {
+            Ok(hidpp::ONBOARD_MODE) => "built-in profile (onboard)".to_string(),
+            Ok(hidpp::HOST_MODE) => "computer control (host)".to_string(),
+            Ok(m) => format!("mode {m}"),
+            Err(e) => e.to_string(),
+        };
+        let _ = writeln!(out, "    Profile mode: {mode}");
+    }
     for (id, what) in [
         (
             feature::RGB_EFFECTS,
@@ -589,9 +851,8 @@ mod tests {
             name: "G903".into(),
             kind: 3,
             via_receiver: true,
-            led: LedFeature::RgbEffects { events: 5 },
-            led_index: 4,
-            zones: Vec::new(),
+            lighting: None,
+            dpi: None,
         };
         assert!(f.is_mouse() && !f.is_keyboard());
         f.kind = 0;

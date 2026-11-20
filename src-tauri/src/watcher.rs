@@ -9,6 +9,10 @@
 //!
 //! When something changes it tells the window with a "devices-changed"
 //! event, and the window looks for devices again.
+//!
+//! A second, mostly idle thread listens to Logitech wireless receivers. When
+//! a wireless mouse or keyboard wakes up it may have dropped its settings,
+//! so the active profile is sent to it again.
 
 use std::collections::BTreeSet;
 use std::thread;
@@ -16,6 +20,7 @@ use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::devices;
 use crate::logitech;
 use crate::openrgb::{self, packet};
 use crate::store::AppState;
@@ -25,9 +30,32 @@ const TICK: Duration = Duration::from_secs(3);
 const RECONNECT_EVERY: Duration = Duration::from_secs(5);
 
 pub fn start(app: AppHandle) {
+    let watcher = app.clone();
     let _ = thread::Builder::new()
         .name("device-watcher".into())
-        .spawn(move || run(app));
+        .spawn(move || run(watcher));
+    logitech::spawn_wake_listener(move || resend_after_wake(&app));
+}
+
+/// A wireless Logitech device woke up: send it the active profile again.
+fn resend_after_wake(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    let (settings, profile) = {
+        let Ok(store) = state.store.lock() else {
+            return;
+        };
+        let profile = store.profile(&store.active_profile_id).cloned();
+        (store.settings.clone(), profile)
+    };
+    if !settings.logitech_enabled {
+        return;
+    }
+    devices::forget_logitech(&state.sources);
+    let _ = logitech::scan(&state.sources.logitech, true);
+    if let Some(profile) = profile {
+        let _ = devices::apply(&settings, &profile, &state.sources);
+    }
+    notify(app);
 }
 
 fn notify(app: &AppHandle) {
