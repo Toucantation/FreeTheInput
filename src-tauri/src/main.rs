@@ -1,9 +1,12 @@
 // Hide the extra console window on Windows release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod actions;
 mod commands;
 mod devices;
 mod hidpp;
+mod inject;
+mod keys;
 mod logitech;
 mod model;
 mod openrgb;
@@ -51,6 +54,13 @@ fn main() {
             commands::app_info,
             commands::logitech_diagnostics,
         ])
-        .run(tauri::generate_context!())
-        .expect("FreeTheInput failed to start");
+        .build(tauri::generate_context!())
+        .expect("FreeTheInput failed to start")
+        .run(|_app, event| {
+            if let tauri::RunEvent::Exit = event {
+                // Give Logitech mice back their own buttons and settings.
+                actions::release_all();
+                logitech::hand_back_all();
+            }
+        });
 }

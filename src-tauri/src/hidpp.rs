@@ -40,6 +40,8 @@ pub mod feature {
     pub const RGB_EFFECTS: u16 = 0x8071;
     pub const PER_KEY_LIGHTING_V2: u16 = 0x8081;
     pub const ONBOARD_PROFILES: u16 = 0x8100;
+    pub const MOUSE_BUTTON_SPY: u16 = 0x8110;
+    pub const WIRELESS_STATUS: u16 = 0x1D4B;
     pub const REPROG_CONTROLS_V4: u16 = 0x1B04;
 }
 
@@ -438,6 +440,33 @@ impl Device<'_> {
         self.call(profiles_index, 1, &[mode]).map(|_| ())
     }
 
+    /// Number of buttons the button spy (feature 0x8110) knows about.
+    pub fn spy_count(&mut self, spy_index: u8) -> Result<u8, Error> {
+        Ok(self.call(spy_index, 0, &[])?[0])
+    }
+
+    /// Starts sending a report every time a button is pressed or released.
+    pub fn start_spy(&mut self, spy_index: u8) -> Result<(), Error> {
+        self.call(spy_index, 1, &[]).map(|_| ())
+    }
+
+    pub fn stop_spy(&mut self, spy_index: u8) -> Result<(), Error> {
+        self.call(spy_index, 2, &[]).map(|_| ())
+    }
+
+    /// Which normal mouse button each physical button sends: one byte per
+    /// button, 1 = left click, 2 = right click, ... and 0 = nothing.
+    pub fn spy_mapping(&mut self, spy_index: u8, count: u8) -> Result<Vec<u8>, Error> {
+        let p = self.call(spy_index, 3, &[])?;
+        Ok(p[..(count as usize).min(16)].to_vec())
+    }
+
+    /// Changes what each physical button sends. It only takes effect in host
+    /// mode, and the mouse forgets it when it is switched off.
+    pub fn set_spy_mapping(&mut self, spy_index: u8, mapping: &[u8]) -> Result<(), Error> {
+        self.call(spy_index, 4, mapping).map(|_| ())
+    }
+
     /// Plays an effect on one zone, in RAM only (persistence 0).
     pub fn set_zone_effect(
         &mut self,
@@ -598,6 +627,33 @@ pub fn woke_up_slot(report: &[u8]) -> Option<u8> {
         && (1..=6).contains(&report[1])
         && report[4] & 0x40 == 0;
     connected.then_some(report[1])
+}
+
+/// If `report` is a button-spy report from the device in `slot`, returns
+/// which buttons are held: bit n is button n.
+pub fn spy_buttons(report: &[u8], slot: u8, spy_index: u8) -> Option<u16> {
+    let is_spy = report.len() >= 6
+        && report[0] == REPORT_LONG
+        && report[1] == slot
+        && report[2] == spy_index
+        // Notifications carry no software id; answers to our requests do.
+        && report[3] == 0x00;
+    is_spy.then(|| be16(report[4], report[5]))
+}
+
+/// Whether `report` is a "wireless status" notice (feature 0x1D4B) from the
+/// device in `slot`: it reconnected and may have forgotten its settings.
+pub fn reconnected(report: &[u8], slot: u8, status_index: u8) -> bool {
+    report.len() >= 4
+        && report[0] == REPORT_LONG
+        && report[1] == slot
+        && report[2] == status_index
+        && report[3] & 0x0F == 0
+}
+
+/// The button mapping a mouse normally uses: button n sends button n+1.
+pub fn identity_mapping(count: u8) -> Vec<u8> {
+    (1..=count.min(16)).collect()
 }
 
 /// Which lighting feature a device has.
@@ -776,6 +832,9 @@ pub(crate) mod testing {
         /// Whether to refuse DPI/report-rate changes in onboard mode, like
         /// some real mice do.
         pub strict_onboard: bool,
+        /// Button spy (0x8110): what each button sends, and whether it reports.
+        pub spy_mapping: Vec<u8>,
+        pub spying: bool,
         pub sent: Vec<Vec<u8>>,
         queue: VecDeque<Vec<u8>>,
     }
@@ -805,6 +864,8 @@ pub(crate) mod testing {
                 rate_ms: 1,
                 onboard_mode: ONBOARD_MODE,
                 strict_onboard: true,
+                spy_mapping: identity_mapping(11),
+                spying: false,
                 sent: Vec::new(),
                 queue: VecDeque::new(),
             }
@@ -822,6 +883,7 @@ pub(crate) mod testing {
                 feature::ONBOARD_PROFILES,
                 feature::REPORT_RATE,
                 feature::ADJUSTABLE_DPI,
+                feature::MOUSE_BUTTON_SPY,
             ];
             d.zones = vec![
                 (0x01, vec![0x00, 0x01, 0x0A, 0x15, 0x16]),
@@ -990,6 +1052,30 @@ pub(crate) mod testing {
                 (feature::ONBOARD_PROFILES, 2) => {
                     let mode = self.onboard_mode;
                     self.reply(m, &[mode]);
+                }
+                (feature::MOUSE_BUTTON_SPY, 0) => {
+                    let n = self.spy_mapping.len() as u8;
+                    self.reply(m, &[n]);
+                }
+                (feature::MOUSE_BUTTON_SPY, 1) => {
+                    self.spying = true;
+                    self.reply(m, &[]);
+                }
+                (feature::MOUSE_BUTTON_SPY, 2) => {
+                    self.spying = false;
+                    self.reply(m, &[]);
+                }
+                (feature::MOUSE_BUTTON_SPY, 3) => {
+                    let map = self.spy_mapping.clone();
+                    self.reply(m, &map);
+                }
+                (feature::MOUSE_BUTTON_SPY, 4) => {
+                    // Like the real mice: ignored unless in host mode.
+                    if self.onboard_mode == HOST_MODE {
+                        let n = self.spy_mapping.len();
+                        self.spy_mapping = p[..n].to_vec();
+                    }
+                    self.reply(m, &[]);
                 }
                 (feature::RGB_EFFECTS, 5) => {
                     self.rgb_controlled = p[0] == 1 && p[1] & 1 == 1;
@@ -1321,6 +1407,55 @@ mod tests {
         dev.set_onboard_mode(profiles, HOST_MODE).unwrap();
         dev.set_dpi(dpi, 1600).unwrap();
         assert_eq!(dev.dpi(dpi).unwrap(), 1600);
+    }
+
+    #[test]
+    fn button_spy_mapping_and_reports() {
+        let mut fake = FakeDevice::g903_hero();
+        let mut dev = Device {
+            transport: &mut fake,
+            index: 1,
+            timeout: T,
+        };
+        let spy = dev
+            .feature_index(feature::MOUSE_BUTTON_SPY)
+            .unwrap()
+            .unwrap();
+        let profiles = dev
+            .feature_index(feature::ONBOARD_PROFILES)
+            .unwrap()
+            .unwrap();
+        let n = dev.spy_count(spy).unwrap();
+        assert_eq!(n, 11);
+        assert_eq!(dev.spy_mapping(spy, n).unwrap(), identity_mapping(11));
+
+        // Muting button 3 only works in host mode.
+        let mut muted = identity_mapping(11);
+        muted[3] = 0;
+        dev.set_spy_mapping(spy, &muted).unwrap();
+        assert_eq!(dev.spy_mapping(spy, n).unwrap(), identity_mapping(11));
+        dev.set_onboard_mode(profiles, HOST_MODE).unwrap();
+        dev.set_spy_mapping(spy, &muted).unwrap();
+        assert_eq!(dev.spy_mapping(spy, n).unwrap(), muted);
+        dev.start_spy(spy).unwrap();
+        assert!(fake.spying);
+
+        // Buttons 3 and 8 held.
+        let mut report = vec![0u8; LONG_LEN];
+        report[..6].copy_from_slice(&[REPORT_LONG, 1, spy, 0x00, 0x01, 0x08]);
+        assert_eq!(spy_buttons(&report, 1, spy), Some(0x0108));
+        // Not for this slot, or an answer to a request (software id set).
+        assert_eq!(spy_buttons(&report, 2, spy), None);
+        report[3] = SW_ID;
+        assert_eq!(spy_buttons(&report, 1, spy), None);
+    }
+
+    #[test]
+    fn wireless_status_notice() {
+        let report = [REPORT_LONG, 1, 7, 0x00, 1, 1, 0];
+        assert!(reconnected(&report, 1, 7));
+        assert!(!reconnected(&report, 2, 7));
+        assert!(!reconnected(&[REPORT_LONG, 1, 7, SW_ID, 0, 0, 0], 1, 7));
     }
 
     #[test]

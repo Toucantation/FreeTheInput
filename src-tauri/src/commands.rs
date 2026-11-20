@@ -51,18 +51,20 @@ pub async fn apply_profile(
     state: State<'_, AppState>,
     profile_id: String,
 ) -> Result<Vec<String>, String> {
-    let (settings, profile) = {
+    let (settings, profile, shared) = {
         let store = state.store.lock().map_err(lock_error)?;
         let profile = store
             .profile(&profile_id)
             .cloned()
             .ok_or_else(|| format!("There's no profile with id \"{profile_id}\"."))?;
-        (store.settings.clone(), profile)
+        (store.settings.clone(), profile, store.shared_macros.clone())
     };
     let sources = state.sources.clone();
-    tauri::async_runtime::spawn_blocking(move || devices::apply(&settings, &profile, &sources))
-        .await
-        .map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        devices::apply(&settings, &profile, &shared, &sources)
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 /// A read-only report of every Logitech receiver and device, for support.

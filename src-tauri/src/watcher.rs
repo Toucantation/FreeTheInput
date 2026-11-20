@@ -12,24 +12,55 @@
 //!
 //! A second, mostly idle thread listens to Logitech wireless receivers. When
 //! a wireless mouse or keyboard wakes up it may have dropped its settings,
-//! so the active profile is sent to it again.
+//! so the active profile is sent to it again. Mice whose buttons
+//! FreeTheInput handles also report button presses, which go to the action
+//! engine (actions.rs) and to the window as "mouse-button" events.
 
 use std::collections::BTreeSet;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
+use crate::actions;
 use crate::devices;
+use crate::inject;
 use crate::logitech;
 use crate::openrgb::{self, packet};
 use crate::store::AppState;
 
 pub const EVENT: &str = "devices-changed";
+pub const BUTTON_EVENT: &str = "mouse-button";
+
+#[derive(Clone, Serialize)]
+struct ButtonEvent {
+    button: String,
+    down: bool,
+}
 const TICK: Duration = Duration::from_secs(3);
 const RECONNECT_EVERY: Duration = Duration::from_secs(5);
 
 pub fn start(app: AppHandle) {
+    actions::init(
+        Box::new(inject::System::default()),
+        std::sync::Arc::new(logitech::set_dpi_now),
+    );
+    let for_buttons = app.clone();
+    let for_wake = app.clone();
+    logitech::set_hooks(logitech::Hooks {
+        button: Box::new(move |device, button, down| {
+            actions::button(device, button, down);
+            let _ = for_buttons.emit(
+                BUTTON_EVENT,
+                ButtonEvent {
+                    button: button.to_string(),
+                    down,
+                },
+            );
+        }),
+        wake: Box::new(move || resend_after_wake(&for_wake)),
+    });
     let watcher = app.clone();
     let _ = thread::Builder::new()
         .name("device-watcher".into())
@@ -40,12 +71,12 @@ pub fn start(app: AppHandle) {
 /// A wireless Logitech device woke up: send it the active profile again.
 fn resend_after_wake(app: &AppHandle) {
     let state = app.state::<AppState>();
-    let (settings, profile) = {
+    let (settings, profile, shared) = {
         let Ok(store) = state.store.lock() else {
             return;
         };
         let profile = store.profile(&store.active_profile_id).cloned();
-        (store.settings.clone(), profile)
+        (store.settings.clone(), profile, store.shared_macros.clone())
     };
     if !settings.logitech_enabled {
         return;
@@ -53,7 +84,7 @@ fn resend_after_wake(app: &AppHandle) {
     devices::forget_logitech(&state.sources);
     let _ = logitech::scan(&state.sources.logitech, true);
     if let Some(profile) = profile {
-        let _ = devices::apply(&settings, &profile, &state.sources);
+        let _ = devices::apply(&settings, &profile, &shared, &state.sources);
     }
     notify(app);
 }

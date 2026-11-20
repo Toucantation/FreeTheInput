@@ -2,7 +2,7 @@
 // Manage DPI: sensitivity stages, sniper mode and tracking options.
 
 import { DEFAULT_MOUSE_BUTTONS, DPI_STAGE_COLORS, MAX_DPI, MAX_DPI_STAGES, MIN_DPI, POLLING_RATES, defaultMouse } from '../model.js';
-import { esc, icon, pageHeader, segmented, toggle } from '../ui.js';
+import { esc, icon, pageHeader, segmented, takeoverCard, toggle } from '../ui.js';
 
 /** @param {import('../main.js').Ctx} ctx */
 function mouseInfo(ctx) {
@@ -28,27 +28,6 @@ function mouseInfo(ctx) {
 function fitDpi(n, info) {
   const stepped = Math.round(n / info.step) * info.step;
   return Math.min(info.maxDpi, Math.max(info.minDpi, stepped));
-}
-
-/**
- * The switch that lets FreeTheInput set a Logitech mouse's DPI and polling rate.
- * @param {boolean} on
- * @param {string} name
- */
-function takeoverCard(on, name) {
-  return `
-    <section class="card" aria-labelledby="takeover-h">
-      <div class="setting-row">
-        <div class="stack gap-4">
-          <h2 id="takeover-h">Control DPI from FreeTheInput</h2>
-          <span class="muted">${on ? `Sending the active stage and polling rate to your ${esc(name)}.` : `Your ${esc(name)} is using the settings saved in its memory.`}</span>
-        </div>
-        ${toggle({ action: 'takeover', checked: on, labelledBy: 'takeover-h' })}
-      </div>
-      <p class="muted small">${on
-        ? "The mouse's built-in profile is switched off while this is on, so its DPI button won't change stages until button support arrives. Turn this off to hand control back to the mouse."
-        : "Turning this on switches the mouse's built-in profile off so FreeTheInput can set DPI and polling rate. Close Logitech G Hub first."}</p>
-    </section>`;
 }
 
 /** @param {number} n */
@@ -124,7 +103,7 @@ export const dpiView = {
             <span class="muted">Active: <b style="color:#fff">Stage ${m.activeDpiStage + 1} · ${fmt(m.dpiStages[m.activeDpiStage])} DPI</b></span>
           </div>
           <p class="muted">${info.logitech
-            ? 'Click a circle to make that stage active; the active stage is sent to your mouse.'
+            ? 'Click a circle to make that stage active; it is sent to your mouse. A button set to DPI cycle switches between them.'
             : 'The DPI button on your mouse cycles through these stages. Click a circle to make that stage active.'}</p>
           <div class="stack gap-8" role="radiogroup" aria-labelledby="stages-h">${stages}</div>
           <div class="row between muted small"><span>${fmt(info.minDpi)}</span><span>Drag a slider or type a value (steps of ${info.step})</span><span>${fmt(info.maxDpi)}</span></div>
@@ -168,7 +147,7 @@ export const dpiView = {
               <span class="label" id="snap-l">Angle snapping</span>
               ${toggle({ action: 'snap', checked: m.angleSnapping, labelledBy: 'snap-l' })}
             </div>
-            ${info.real ? '<p class="muted small">Sniper mode, lift-off distance and angle snapping are saved in the profile but not sent to real mice yet.</p>' : ''}
+            ${info.real ? `<p class="muted small">${info.logitech ? 'Sniper mode works while Control from FreeTheInput is on. ' : ''}Lift-off distance and angle snapping are saved in the profile but not sent to real mice yet.</p>` : ''}
           </section>
 
           <section class="card" aria-labelledby="test-h">

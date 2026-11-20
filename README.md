@@ -20,8 +20,13 @@ FreeTheInput talks to Logitech mice and keyboards itself, over USB or through th
 - Works with devices that have HID++ **Color LED Effects** (0x8070), and **mice** with the newer **RGB Effects** (0x8071), such as the G903 HERO. Keyboards with RGB Effects or per-key lighting (like the G915 X) stay with OpenRGB for now.
 - Lighting is written to the device's **RAM only**, never its built-in memory, so nothing wears out. The profile is sent again whenever needed.
 - **Close Logitech G Hub** while using FreeTheInput, or the two will fight over the lights.
-- **DPI and polling rate** (Adjustable DPI 0x2201, Report Rate 0x8060): open **Manage DPI** in a profile and turn on **Control DPI from FreeTheInput**. This switches the mouse from its built-in profile to computer control, and the active stage and polling rate are sent to it. It's off by default. While it's on, the mouse's DPI button won't change stages (button support is next). Turn it off to hand control back to the mouse's built-in profile. Sniper mode, lift-off distance and angle snapping aren't sent to real mice yet.
-- When a wireless device wakes up or is switched on, its receiver says so, and FreeTheInput sends it the active profile again. If a device still looks stuck, move it and click **Refresh**.
+- **Control from FreeTheInput** (off by default): turn it on under **Manage DPI** or **Map Keybinds** in a profile. The mouse leaves its built-in profile for computer control (Onboard Profiles 0x8100), and FreeTheInput sets:
+  - **DPI and polling rate** (Adjustable DPI 0x2201, Report Rate 0x8060): the active stage and polling rate.
+  - **Buttons and macros** (Mouse Button Spy 0x8110), for mice with built-in profiles like the G903. A button you change stops sending its normal click, and FreeTheInput does what you picked: a keystroke, a mouse function (including DPI up/down/cycle), a media key, a program, a macro, or nothing. Buttons left on Default keep working normally. The left button can't be changed, so you can always click. With control on, pressing a button on the mouse selects it in Map Keybinds.
+  - **Sniper mode**: hold its button for the sniper DPI.
+  - Turning control off, or closing FreeTheInput, gives the mouse its own buttons and built-in profile back. In host mode the mouse's own DPI button does nothing until you set it, for example to **DPI cycle**.
+  - Keys and clicks are sent like a real keyboard (SendInput on Windows; a virtual input device through `/dev/uinput` on Linux, which the udev rule allows). Windows doesn't let them reach programs running as administrator unless FreeTheInput also runs as administrator.
+- When a wireless device wakes up or reconnects, FreeTheInput sends it the active profile again. A mouse under control is also checked every 15 seconds. If a device still looks stuck, move it and click **Refresh**.
 - If a device is controlled directly, FreeTheInput doesn't also control it through OpenRGB.
 - **Linux:** the .deb and .rpm packages install a udev rule so this works without root. For the AppImage or portable version, copy `70-freetheinput.rules` (included in the portable archive, also in `packaging/linux/`) to `/etc/udev/rules.d/`, then run `sudo udevadm control --reload && sudo udevadm trigger`.
 
@@ -105,8 +110,11 @@ src-tauri/             The desktop app (Rust + Tauri 2)
   src/devices.rs       Device sources (Logitech, OpenRGB, demo devices): scan and apply
   src/openrgb.rs       OpenRGB SDK client (std only, with a fake-server test suite)
   src/hidpp.rs         Logitech HID++ protocol (std only, tested with a pretend device)
-  src/logitech.rs      Logitech receivers and devices over USB (hidapi), diagnostics
+  src/logitech.rs      Logitech receivers and devices over USB (hidapi): lighting, host mode, button capture, diagnostics
   src/watcher.rs       Notices devices coming and going, and wireless devices waking up
+  src/actions.rs       What captured buttons do: keystrokes, mouse functions, macros, DPI
+  src/keys.rs          Key names to Windows and Linux key codes
+  src/inject.rs        Sends keys and clicks (SendInput on Windows, uinput on Linux)
   src/portable.rs      Portable mode
   src/commands.rs      Functions the UI can call
 ```
@@ -119,10 +127,12 @@ The UI and Rust share one JSON format. `ui/js/model.js` and `src-tauri/src/model
    - ✅ lighting through the [OpenRGB](https://openrgb.org) SDK server
    - ✅ lighting for Logitech devices directly over HID++, including wireless (Color LED Effects, and RGB Effects for mice)
    - ✅ DPI and polling rate for Logitech mice
+   - ✅ button mapping, macros and sniper mode for Logitech mice with built-in profiles (G903 and similar)
+   - changing keyboard keys (Windows keyboard hook, Linux evdev)
    - Logitech keyboard RGB effects and per-key lighting
    - DPI and buttons for mice through [libratbag](https://github.com/libratbag/libratbag) on Linux
    - direct USB HID for popular models
-2. **Input remapping and macros on the computer side** for devices that can't store them on-board
+2. **Input remapping and macros on the computer side** for devices that can't store them on-board (mouse buttons ✅ for Logitech; keyboards next)
 3. **Automatic profile switching** when a linked game starts
 4. Start with the system and run quietly in the tray
 
