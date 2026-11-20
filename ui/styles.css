@@ -174,7 +174,7 @@ input[type="color"] { width: 44px; height: 44px; padding: 2px; border-radius: 50
 .stage.active { border-color: #3A4459; background: var(--raised); }
 .stage-radio { width: 44px; height: 44px; flex-shrink: 0; padding: 0; border-radius: 50%; border: 2px solid; background: transparent; display: flex; align-items: center; justify-content: center; }
 .stage-radio span { width: 18px; height: 18px; border-radius: 50%; }
-.stage-value { width: 110px; flex-shrink: 0; display: flex; flex-direction: column; gap: 2px; }
+.stage-value { width: 150px; flex-shrink: 0; display: flex; flex-direction: column; gap: 2px; }
 .stage-value b { font-size: 20px; color: #fff; }
 .test-pad { height: 140px; border-radius: 12px; border: 2px dashed var(--line-strong); background: var(--inset); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: var(--muted); font-size: 14px; text-align: center; padding: 0 16px; cursor: crosshair; user-select: none; }
 
@@ -226,3 +226,7 @@ input[type="color"] { width: 44px; height: 44px; padding: 2px; border-radius: 50
 
 .empty { padding: 32px; text-align: center; color: var(--muted); border: 2px dashed var(--line); border-radius: var(--radius); }
 .field > .seg { align-self: flex-start; }
+
+/* Typed DPI values next to the sliders */
+.dpi-num { width: 104px; min-height: 40px; padding: 0 10px; font-size: 17px; font-weight: 700; text-align: right; }
+.stage-value .dpi-num { width: 96px; }
