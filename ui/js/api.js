@@ -9,7 +9,7 @@ import { clone, defaultSettings, defaultStore } from './model.js';
 /** @typedef {import('./model.js').Device} Device */
 /** @typedef {import('./model.js').AppSettings} AppSettings */
 /** @typedef {{devices: Device[], sources: import('./model.js').SourceStatus[]}} DeviceScan */
-/** @typedef {{version: string, configPath: string, portable: boolean}} AppInfo */
+/** @typedef {{version: string, configPath: string, portable: boolean, os?: string}} AppInfo */
 
 const tauri = /** @type {any} */ (window).__TAURI__;
 
@@ -132,7 +132,7 @@ export function onMouseButton(callback) {
 /** @returns {Promise<AppInfo>} */
 export async function appInfo() {
   if (isDesktop) return invoke('app_info');
-  return { version: '0.1.0', configPath: '', portable: false };
+  return { version: '0.1.0', configPath: '', portable: false, os: '' };
 }
 
 /**

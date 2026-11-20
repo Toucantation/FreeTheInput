@@ -4,13 +4,14 @@
 //! The device side (logitech.rs) reports "button X went down/up"; this
 //! module decides what to do and sends it through an `Output`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::inject::Output;
+use crate::kbhook;
 use crate::keys::{self, Key, MouseButton};
 use crate::model::{Action, DelayMode, Macro, MacroStep, PlayMode, Profile};
 
@@ -30,12 +31,19 @@ impl Setup {
     /// `shared` are the macros shared across profiles.
     pub fn from_profile(profile: &Profile, shared: &[Macro]) -> Setup {
         let m = &profile.mouse;
+        let keyboard = profile
+            .keyboard
+            .remaps
+            .iter()
+            .filter(|b| b.action != Action::Default)
+            .map(|b| (kbhook::input_id(&b.input), b.action.clone()));
         Setup {
             bindings: m
                 .bindings
                 .iter()
                 .filter(|b| b.action != Action::Default)
                 .map(|b| (b.input.clone(), b.action.clone()))
+                .chain(keyboard)
                 .collect(),
             macros: shared
                 .iter()
@@ -51,10 +59,24 @@ impl Setup {
         }
     }
 
+    /// Keyboard keys (KeyboardEvent.code) the profile changes.
+    pub fn keyboard_codes(&self) -> HashSet<String> {
+        self.bindings
+            .keys()
+            .filter_map(|id| id.strip_prefix("kbd:"))
+            .map(str::to_string)
+            .collect()
+    }
+
     /// Buttons FreeTheInput handles itself, so the mouse should stop
     /// sending their normal click.
     pub fn captured(&self) -> Vec<String> {
-        let mut ids: Vec<String> = self.bindings.keys().cloned().collect();
+        let mut ids: Vec<String> = self
+            .bindings
+            .keys()
+            .filter(|id| !id.starts_with("kbd:"))
+            .cloned()
+            .collect();
         if let Some((button, _)) = &self.sniper {
             ids.push(button.clone());
         }
@@ -210,6 +232,18 @@ impl Engine {
             Action::MouseFunction { function } => self.mouse_function(device, button, &function),
             Action::Launch { path } => self.with_out(|o| o.launch(&path)),
             Action::Macro { id } => self.start_macro(button, &id),
+        }
+    }
+
+    /// A held key repeats (Windows sends the key again while it's held): a
+    /// key it was changed into repeats too.
+    pub fn repeat(&mut self, button: &str) {
+        let last = match self.held.get(button) {
+            Some(Held::Keys(keys)) => keys.last().copied(),
+            _ => None,
+        };
+        if let Some(k) = last {
+            self.with_out(|o| o.key(k, true));
         }
     }
 
@@ -420,6 +454,16 @@ pub fn button(device: &str, button: &str, down: bool) {
     if let Ok(mut e) = global().lock() {
         if let Some(engine) = e.as_mut() {
             engine.button(device, button, down);
+        }
+    }
+}
+
+/// A held keyboard key repeated.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn repeat(button: &str) {
+    if let Ok(mut e) = global().lock() {
+        if let Some(engine) = e.as_mut() {
+            engine.repeat(button);
         }
     }
 }
@@ -724,6 +768,31 @@ mod tests {
         rec.take();
         thread::sleep(Duration::from_millis(50));
         assert!(rec.take().is_empty(), "stopped");
+    }
+
+    #[test]
+    fn keyboard_keys_are_kept_apart_from_mouse_buttons() {
+        let (mut e, rec, _) = engine();
+        let mut p = profile_with(vec![("g6", keystroke("A", false))]);
+        p.keyboard.remaps = vec![Binding {
+            input: "CapsLock".into(),
+            action: keystroke("Ctrl", false),
+            label: None,
+        }];
+        let setup = Setup::from_profile(&p, &[]);
+        assert_eq!(setup.captured(), vec!["g6".to_string()]);
+        assert_eq!(
+            setup.keyboard_codes(),
+            HashSet::from(["CapsLock".to_string()])
+        );
+        e.configure(setup);
+        e.button("keyboard", "kbd:CapsLock", true);
+        e.repeat("kbd:CapsLock");
+        e.button("keyboard", "kbd:CapsLock", false);
+        assert_eq!(
+            rec.take(),
+            vec![Ev::Key(29, true), Ev::Key(29, true), Ev::Key(29, false)]
+        );
     }
 
     #[test]

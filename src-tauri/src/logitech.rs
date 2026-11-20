@@ -734,22 +734,28 @@ pub fn set_dpi_now(device: &str, dpi: u32) {
         let (tx, rx) = mpsc::channel::<(String, u32)>();
         thread::spawn(move || {
             while let Ok((device, dpi)) = rx.recv() {
-                let target = controlled().lock().ok().and_then(|c| {
-                    c.get(&device)
-                        .map(|e| (e.path.clone(), e.slot, e.dpi.clone()))
-                });
-                let Some((path, slot, caps)) = target else {
-                    continue;
-                };
+                // A DPI key on the keyboard changes every controlled mouse.
+                let targets: Vec<(CString, u8, DpiCaps)> = controlled()
+                    .lock()
+                    .map(|c| {
+                        let one = c.contains_key(&device);
+                        c.iter()
+                            .filter(|(k, _)| !one || **k == device)
+                            .map(|(_, e)| (e.path.clone(), e.slot, e.dpi.clone()))
+                            .collect()
+                    })
+                    .unwrap_or_default();
                 let Ok(api) = api() else { continue };
-                if let Ok(d) = api.open_path(&path) {
-                    let mut t = HidTransport(d);
-                    let mut dev = HidppDevice {
-                        transport: &mut t,
-                        index: slot,
-                        timeout: APPLY_TIMEOUT,
-                    };
-                    let _ = dev.set_dpi(caps.index, caps.range.snap(dpi));
+                for (path, slot, caps) in targets {
+                    if let Ok(d) = api.open_path(&path) {
+                        let mut t = HidTransport(d);
+                        let mut dev = HidppDevice {
+                            transport: &mut t,
+                            index: slot,
+                            timeout: APPLY_TIMEOUT,
+                        };
+                        let _ = dev.set_dpi(caps.index, caps.range.snap(dpi));
+                    }
                 }
             }
         });

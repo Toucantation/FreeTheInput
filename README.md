@@ -32,6 +32,13 @@ FreeTheInput talks to Logitech mice and keyboards itself, over USB or through th
 
 Something not working? Go to **Settings → Devices → Run Logitech diagnostics** and include the report in an issue. It only reads from your devices.
 
+## Changing keyboard keys
+
+**Map Keybinds → Keyboard** changes what a key does: another key or combination, a mouse function (including DPI up/down/cycle for a controlled mouse), a media key, a program, a macro, or nothing. Every other key works as normal.
+
+- **Windows:** works with any keyboard, in every program, while FreeTheInput is running (a low-level keyboard hook). Programs running as administrator only see the change if FreeTheInput runs as administrator too.
+- **Linux:** not yet. Changes are saved in the profile.
+
 ## Finding devices automatically
 
 FreeTheInput keeps an eye out for devices without constantly polling them. The demo mouse and keyboard hide themselves while a real mouse or keyboard is connected. It stays connected to OpenRGB and waits for OpenRGB to announce changes. It takes a quick look at which Logitech USB devices are plugged in every few seconds. It also checks again when you come back to the window. **Refresh** asks every device again and tells OpenRGB to look for hardware again, which helps when a wireless device wakes up.
@@ -115,6 +122,7 @@ src-tauri/             The desktop app (Rust + Tauri 2)
   src/actions.rs       What captured buttons do: keystrokes, mouse functions, macros, DPI
   src/keys.rs          Key names to Windows and Linux key codes
   src/inject.rs        Sends keys and clicks (SendInput on Windows, uinput on Linux)
+  src/kbhook.rs        Changed keyboard keys (low-level keyboard hook on Windows)
   src/portable.rs      Portable mode
   src/commands.rs      Functions the UI can call
 ```
@@ -128,11 +136,12 @@ The UI and Rust share one JSON format. `ui/js/model.js` and `src-tauri/src/model
    - ✅ lighting for Logitech devices directly over HID++, including wireless (Color LED Effects, and RGB Effects for mice)
    - ✅ DPI and polling rate for Logitech mice
    - ✅ button mapping, macros and sniper mode for Logitech mice with built-in profiles (G903 and similar)
-   - changing keyboard keys (Windows keyboard hook, Linux evdev)
+   - ✅ changing keyboard keys on Windows (any keyboard)
+   - changing keyboard keys on Linux (evdev)
    - Logitech keyboard RGB effects and per-key lighting
    - DPI and buttons for mice through [libratbag](https://github.com/libratbag/libratbag) on Linux
    - direct USB HID for popular models
-2. **Input remapping and macros on the computer side** for devices that can't store them on-board (mouse buttons ✅ for Logitech; keyboards next)
+2. **Input remapping and macros on the computer side** for devices that can't store them on-board (✅ Logitech mouse buttons; ✅ keyboard keys on Windows; Linux keyboards next)
 3. **Automatic profile switching** when a linked game starts
 4. Start with the system and run quietly in the tray
 

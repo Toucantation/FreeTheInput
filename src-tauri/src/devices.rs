@@ -15,6 +15,7 @@ use std::sync::Mutex;
 use serde::Serialize;
 
 use crate::actions;
+use crate::kbhook;
 use crate::logitech;
 use crate::model::{Action, AppSettings, Effect, Lighting, Macro, Profile};
 use crate::openrgb::{self, LightingRequest, Look};
@@ -231,6 +232,9 @@ pub fn apply(
     let mouse = lighting_request(&profile.mouse.lighting);
     let keyboard = lighting_request(&profile.keyboard.lighting);
 
+    let setup = actions::Setup::from_profile(profile, shared_macros);
+    let keyboard_codes = setup.keyboard_codes();
+    let mut capturing = false;
     let mut direct_models = Vec::new();
     if settings.logitech_enabled {
         let found = state.logitech.lock().map(|c| c.found()).unwrap_or_default();
@@ -245,7 +249,6 @@ pub fn apply(
             &|key, req| remember_sent(&state.sent, key, req),
         ));
         let m = &profile.mouse;
-        let setup = actions::Setup::from_profile(profile, shared_macros);
         let host = logitech::HostRequest {
             takeover: settings.logitech_dpi_takeover,
             dpi: m.dpi_stages.get(m.active_dpi_stage).copied().unwrap_or(800),
@@ -257,12 +260,18 @@ pub fn apply(
             },
         };
         log.extend(logitech::apply_host(&found, &host, &state.sent_dpi));
-        let capturing = !host.captured.is_empty() && found.iter().any(|f| f.buttons.is_some());
-        if let Some(problem) = actions::configure(setup) {
-            if capturing {
-                log.push(format!("Buttons: {problem}"));
-            }
+        capturing = !host.captured.is_empty() && found.iter().any(|f| f.buttons.is_some());
+    }
+    // What changed buttons and keys do (actions.rs), and which keyboard keys
+    // are changed (kbhook.rs).
+    let remapping = !keyboard_codes.is_empty();
+    if let Some(problem) = actions::configure(setup) {
+        if capturing || remapping {
+            log.push(format!("Buttons and keys: {problem}"));
         }
+    }
+    if let Some(note) = kbhook::set_remapped(keyboard_codes) {
+        log.push(format!("Keyboard: {note}"));
     }
     if settings.openrgb_enabled {
         match apply_openrgb(settings, mouse, keyboard, &state.sent, &direct_models) {
