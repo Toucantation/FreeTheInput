@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod actions;
+mod autostart;
 mod commands;
 mod devices;
 mod games;
@@ -13,13 +14,20 @@ mod logitech;
 mod model;
 mod openrgb;
 mod portable;
+mod single;
 mod store;
 mod switcher;
+mod tray;
 mod watcher;
 
 use tauri::{Manager, WebviewWindowBuilder};
 
 fn main() {
+    // Already running: that copy shows its window, and this one stops.
+    if !single::claim() {
+        return;
+    }
+    let minimized = std::env::args().any(|a| a == autostart::MINIMIZED_ARG);
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
@@ -32,18 +40,55 @@ fn main() {
 
             // The window is created here (not from tauri.conf.json) so that in
             // portable mode the web view's cache also stays next to the app.
-            let window_config = app
+            let mut window_config = app
                 .config()
                 .app
                 .windows
                 .first()
                 .cloned()
                 .ok_or("tauri.conf.json has no window")?;
+            if minimized {
+                // Started with the computer: stay in the tray.
+                window_config.visible = false;
+            }
             let mut window = WebviewWindowBuilder::from_config(app.handle(), &window_config)?;
             if let Some(dir) = &portable_dir {
                 window = window.data_directory(dir.join("webview"));
             }
-            window.build()?;
+            let window = window.build()?;
+
+            // The tray, and closing the window into it.
+            tray::create(app.handle());
+            let handle = app.handle().clone();
+            window.on_window_event(move |event| {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    let keep = handle
+                        .state::<store::AppState>()
+                        .store
+                        .lock()
+                        .map(|s| s.settings.close_to_tray)
+                        .unwrap_or(false);
+                    if keep && tray::available() {
+                        api.prevent_close();
+                        if let Some(w) = handle.get_webview_window("main") {
+                            let _ = w.hide();
+                        }
+                    }
+                }
+            });
+            let shower = app.handle().clone();
+            single::on_show(move || tray::show_window(&shower));
+
+            // Keep the start-up entry pointing at this copy of the app.
+            let starts = app
+                .state::<store::AppState>()
+                .store
+                .lock()
+                .map(|s| s.settings.start_with_computer)
+                .unwrap_or(false);
+            if starts {
+                let _ = autostart::set(true);
+            }
 
             // Notice devices coming and going (see watcher.rs).
             watcher::start(app.handle().clone());

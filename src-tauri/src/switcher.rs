@@ -113,8 +113,8 @@ fn run(app: AppHandle) {
 }
 
 /// Makes a profile active, saves, sends it to the devices and tells the
-/// window.
-fn set_active(app: &AppHandle, id: &str) {
+/// window and the tray.
+pub fn set_active(app: &AppHandle, id: &str) {
     let state = app.state::<AppState>();
     let (settings, profile, shared) = {
         let Ok(mut store) = state.store.lock() else {
@@ -132,6 +132,7 @@ fn set_active(app: &AppHandle, id: &str) {
         let _ = devices::apply(&settings, &profile, &shared, &state.sources);
     }
     let _ = app.emit(STORE_EVENT, ());
+    crate::tray::refresh(app);
 }
 
 /// The programs that count right now, as normalized paths: the program in

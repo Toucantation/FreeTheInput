@@ -9,7 +9,7 @@ import { clone, defaultSettings, defaultStore } from './model.js';
 /** @typedef {import('./model.js').Device} Device */
 /** @typedef {import('./model.js').AppSettings} AppSettings */
 /** @typedef {{devices: Device[], sources: import('./model.js').SourceStatus[]}} DeviceScan */
-/** @typedef {{version: string, configPath: string, portable: boolean, os?: string}} AppInfo */
+/** @typedef {{version: string, configPath: string, portable: boolean, os?: string, tray?: boolean}} AppInfo */
 
 const tauri = /** @type {any} */ (window).__TAURI__;
 

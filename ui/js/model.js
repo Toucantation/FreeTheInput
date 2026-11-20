@@ -88,6 +88,8 @@
  * @property {boolean} demoDevices
  * @property {boolean} logitechEnabled
  * @property {boolean} logitechDpiTakeover  Let FreeTheInput set DPI and polling rate on Logitech mice.
+ * @property {boolean} closeToTray  Closing the window keeps FreeTheInput running in the tray.
+ * @property {boolean} startWithComputer  Start in the tray when you log in.
  */
 
 /**
@@ -234,7 +236,7 @@ export function newMacro(name) {
 
 /** @returns {AppSettings} */
 export function defaultSettings() {
-  return { openrgbEnabled: true, openrgbHost: '127.0.0.1', openrgbPort: 6742, demoDevices: true, logitechEnabled: true, logitechDpiTakeover: false };
+  return { openrgbEnabled: true, openrgbHost: '127.0.0.1', openrgbPort: 6742, demoDevices: true, logitechEnabled: true, logitechDpiTakeover: false, closeToTray: true, startWithComputer: false };
 }
 
 /** @returns {Store} */

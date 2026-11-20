@@ -49,6 +49,12 @@ In a profile, **Link a game** and pick it from your installed **Steam games**, f
   - Linux: while the game is running (Proton games included). Wayland doesn't let programs see which window is in front.
   - A program counts as the game when it's inside the game's folder, is the linked program, or has the linked program name. FreeTheInput checks every 1.5 seconds, and only while some profile switches automatically.
 
+## Running in the background
+
+- **Tray:** closing the window keeps FreeTheInput running in the tray, so buttons, keys, lighting and game switching keep working. The tray menu switches profiles, opens the window, or quits. Quitting gives Logitech mice their own settings back. This is on by default on Windows and off on Linux, where many desktops have no tray. Change it in **Settings → Running in the background**.
+- **Start with my computer:** starts FreeTheInput in the tray when you log in. On Windows this uses the Run key; on Linux, `~/.config/autostart`.
+- **One copy at a time:** starting FreeTheInput again just shows the window of the copy already running. Two copies would fight over the devices.
+
 ## Finding devices automatically
 
 FreeTheInput keeps an eye out for devices without constantly polling them. The demo mouse and keyboard hide themselves while a real mouse or keyboard is connected. It stays connected to OpenRGB and waits for OpenRGB to announce changes. It takes a quick look at which Logitech USB devices are plugged in every few seconds. It also checks again when you come back to the window. **Refresh** asks every device again and tells OpenRGB to look for hardware again, which helps when a wireless device wakes up.
@@ -135,6 +141,9 @@ src-tauri/             The desktop app (Rust + Tauri 2)
   src/kbhook.rs        Changed keyboard keys (low-level keyboard hook on Windows)
   src/games.rs         Steam games and pictures, open programs, program icons
   src/switcher.rs      Switches to a game's profile while it's played
+  src/tray.rs          Tray icon and menu
+  src/autostart.rs     Start with the computer
+  src/single.rs        One copy at a time
   src/portable.rs      Portable mode
   src/commands.rs      Functions the UI can call
 ```
@@ -155,7 +164,7 @@ The UI and Rust share one JSON format. `ui/js/model.js` and `src-tauri/src/model
    - direct USB HID for popular models
 2. **Input remapping and macros on the computer side** for devices that can't store them on-board (✅ Logitech mouse buttons; ✅ keyboard keys on Windows; Linux keyboards next)
 3. ✅ **Automatic profile switching** when a linked game is played, with game pictures
-4. Start with the system and run quietly in the tray
+4. ✅ Start with the system and run quietly in the tray
 
 Contributions are very welcome. Device protocol knowledge is especially valuable. Please open an issue to discuss bigger changes first.
 
