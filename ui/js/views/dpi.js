@@ -54,9 +54,9 @@ export const dpiView = {
   nav: 'devices',
 
   render(ctx) {
-    const p = /** @type {import('../model.js').Profile} */ (ctx.profile());
-    // DPI is the mouse's: the other page links open on the mouse.
+    // DPI is a mouse page, so the other pages' links follow the mouse.
     rememberDevice('mouse');
+    const p = /** @type {import('../model.js').Profile} */ (ctx.profile());
     const m = p.mouse;
     const info = mouseInfo(ctx);
     const base = `#/profile/${encodeURIComponent(p.id)}`;

@@ -22,7 +22,7 @@ pub struct Store {
     pub active_profile_id: String,
     #[serde(default)]
     pub profiles: Vec<Profile>,
-    /// Macros that are available in every profile ("Share Across Profiles").
+    /// Macros shared between profiles: each is in the profiles it lists, or every profile.
     #[serde(default)]
     pub shared_macros: Vec<Macro>,
     /// App-wide settings (device sources).
@@ -67,7 +67,7 @@ impl Default for AppSettings {
             demo_devices: true,
             logitech_enabled: true,
             logitech_dpi_takeover: false,
-            keep_lights_on: false,
+            keep_lights_on: true,
             auto_add_games: true,
             // Many Linux desktops have no tray, so there it's opt-in.
             close_to_tray: cfg!(windows),
@@ -119,10 +119,31 @@ impl Store {
         if !active_exists {
             self.active_profile_id = self.profiles[0].id.clone();
         }
+        let known: Vec<String> = self.profiles.iter().map(|p| p.id.clone()).collect();
         for m in &mut self.shared_macros {
             m.normalize();
+            // Forget profiles that no longer exist.
+            if let Some(ids) = &mut m.profiles {
+                ids.retain(|id| known.contains(id));
+                ids.dedup();
+            }
         }
+        // A macro shared with no profile that still exists can't be used.
+        self.shared_macros
+            .retain(|m| m.profiles.as_ref().map_or(true, |ids| !ids.is_empty()));
         self.settings.normalize();
+    }
+
+    /// Gives a new profile the macros shared with some profiles that
+    /// `from` has, so a copy of a profile keeps its macros.
+    pub fn share_like(&mut self, from: &str, to: &str) {
+        for m in &mut self.shared_macros {
+            if let Some(ids) = &mut m.profiles {
+                if ids.iter().any(|id| id == from) && !ids.iter().any(|id| id == to) {
+                    ids.push(to.to_string());
+                }
+            }
+        }
     }
 
     /// Checks for problems that can't be repaired automatically.
@@ -382,6 +403,10 @@ pub struct Macro {
     /// this profile"); it stays shared with every other profile.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub hidden_in: Vec<String>,
+    /// Only for a shared macro: the ids of the profiles it's in.
+    /// `None` means every profile (macros saved by older versions).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub profiles: Option<Vec<String>>,
 }
 
 impl Default for Macro {
@@ -394,11 +419,21 @@ impl Default for Macro {
             play_mode: PlayMode::Once,
             steps: Vec::new(),
             hidden_in: Vec::new(),
+            profiles: None,
         }
     }
 }
 
 impl Macro {
+    /// Whether this shared macro is available in the profile.
+    pub fn shared_with(&self, profile_id: &str) -> bool {
+        !self.hidden_in.iter().any(|id| id == profile_id)
+            && self
+                .profiles
+                .as_ref()
+                .map_or(true, |ids| ids.iter().any(|id| id == profile_id))
+    }
+
     fn normalize(&mut self) {
         self.name = self.name.trim().to_string();
         if self.name.is_empty() {
@@ -646,5 +681,52 @@ mod tests {
             .profiles
             .push(Profile::new(DEFAULT_PROFILE_ID, "Copy"));
         assert!(store.validate().is_err());
+    }
+
+    #[test]
+    fn macro_shared_with_some_profiles() {
+        let mut store = Store::new_default();
+        store.profiles.push(Profile::new("p2", "Second"));
+        store.profiles.push(Profile::new("p3", "Third"));
+        store.shared_macros.push(Macro {
+            id: "m1".into(),
+            profiles: Some(vec!["default".into(), "p3".into(), "gone".into()]),
+            ..Macro::default()
+        });
+        store.shared_macros.push(Macro {
+            id: "everywhere".into(),
+            ..Macro::default()
+        });
+        store.normalize();
+
+        let m = &store.shared_macros[0];
+        assert_eq!(
+            m.profiles.as_deref(),
+            Some(&["default".to_string(), "p3".to_string()][..])
+        );
+        assert!(m.shared_with("default") && m.shared_with("p3") && !m.shared_with("p2"));
+        assert!(store.shared_macros[1].shared_with("p2"));
+
+        // Shared with every profile: no "profiles" key in the JSON, as before.
+        let json = serde_json::to_value(&store).unwrap();
+        assert!(json["sharedMacros"][1].get("profiles").is_none());
+        assert_eq!(json["sharedMacros"][0]["profiles"][1], "p3");
+
+        // A copy of a profile keeps its macros.
+        store.share_like("p3", "p4");
+        assert!(store.shared_macros[0].shared_with("p4"));
+        assert!(!store.shared_macros[0].shared_with("p2"));
+    }
+
+    #[test]
+    fn macro_shared_with_no_existing_profile_is_dropped() {
+        let mut store = Store::new_default();
+        store.shared_macros.push(Macro {
+            id: "m1".into(),
+            profiles: Some(vec!["gone".into()]),
+            ..Macro::default()
+        });
+        store.normalize();
+        assert!(store.shared_macros.is_empty());
     }
 }
