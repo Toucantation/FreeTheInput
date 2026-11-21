@@ -4,7 +4,7 @@
 import {
   DEFAULT_MOUSE_BUTTONS, allMacros, clearMacroUsage, keyName, macroUsage, newMacro, uniqueName,
 } from '../model.js';
-import { esc, icon, pageHeader, segmented, toggle, toast } from '../ui.js';
+import { esc, icon, pageHeader, profileNav, segmented, toggle, toast } from '../ui.js';
 
 /** @typedef {import('../model.js').Macro} Macro */
 /** @typedef {import('../model.js').MacroStep} MacroStep */
@@ -347,11 +347,7 @@ export const macrosView = {
         backLabel: 'Back to Edit Profile',
         eyebrow: `Edit Profile (${p.name})`,
         title: 'Manage Macros',
-        nav: `
-          <a class="btn small" href="${base}/dpi">Manage DPI</a>
-          <a class="btn small" href="${base}/keybinds?device=mouse">Map Keybinds</a>
-          <a class="btn small" href="${base}/lighting?device=mouse">Manage Lighting</a>
-          <a class="btn small primary" href="${base}">Done</a>`,
+        nav: profileNav(base, 'macros'),
       })}
       <div class="row wrap gap-24" style="align-items:flex-start">
         <section class="card" style="flex:0 1 280px;max-width:100%" aria-labelledby="lib-h">

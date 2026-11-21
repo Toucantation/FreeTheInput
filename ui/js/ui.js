@@ -72,6 +72,25 @@ export function segmented(o) {
   return `<div class="seg" role="radiogroup" ${name}>${buttons}</div>`;
 }
 
+/** The pages of a profile, for the links next to a page's title. */
+const PROFILE_PAGES = [
+  { id: 'dpi', label: 'Manage DPI', href: 'dpi' },
+  { id: 'keybinds', label: 'Map Keybinds', href: 'keybinds?device=mouse' },
+  { id: 'macros', label: 'Manage Macros', href: 'macros' },
+  { id: 'lighting', label: 'Manage Lighting', href: 'lighting?device=mouse' },
+];
+
+/**
+ * Links to a profile's other pages and Done, for pageHeader's `nav`.
+ * @param {string} base  The profile's address, e.g. "#/profile/default".
+ * @param {'dpi'|'keybinds'|'macros'|'lighting'} current  The page shown now (left out).
+ */
+export function profileNav(base, current) {
+  return `${PROFILE_PAGES.filter((p) => p.id !== current)
+    .map((p) => `<a class="btn small" href="${base}/${p.href}">${p.label}</a>`)
+    .join('')}<a class="btn small primary" href="${base}">Done</a>`;
+}
+
 /**
  * Header with a back button, small line above the title, optional links
  * right after the title (`nav`), and an optional right side.

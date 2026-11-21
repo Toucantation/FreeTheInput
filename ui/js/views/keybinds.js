@@ -7,7 +7,7 @@ import {
 } from '../model.js';
 import { onMouseButton } from '../api.js';
 import { keyboardMap } from '../keyboard-layout.js';
-import { esc, icon, pageHeader, takeoverCard } from '../ui.js';
+import { esc, icon, pageHeader, profileNav, takeoverCard } from '../ui.js';
 
 /** @typedef {import('../model.js').Profile} Profile */
 /** @typedef {import('../model.js').Action} Action */
@@ -256,6 +256,7 @@ export const keybindsView = {
         backLabel: 'Back to Edit Profile',
         eyebrow: `Edit Profile (${p.name})`,
         title: 'Map Keybinds',
+        nav: profileNav(base, 'keybinds'),
         right: `<div class="seg" role="radiogroup" aria-label="Device">
           <a role="radio" aria-checked="${device === 'mouse'}" href="${base}/keybinds?device=mouse" style="display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:9px;text-decoration:none;font-weight:600;font-size:14px;color:${device === 'mouse' ? '#fff' : 'var(--muted-2)'};background:${device === 'mouse' ? '#232B3B' : 'transparent'}">Mouse</a>
           <a role="radio" aria-checked="${device === 'keyboard'}" href="${base}/keybinds?device=keyboard" style="display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:9px;text-decoration:none;font-weight:600;font-size:14px;color:${device === 'keyboard' ? '#fff' : 'var(--muted-2)'};background:${device === 'keyboard' ? '#232B3B' : 'transparent'}">Keyboard</a>
@@ -275,7 +276,6 @@ export const keybindsView = {
       <div class="grid-2">${left}${right}</div>
       <div class="footer-bar">
         <span class="status"><span class="dot"></span>Changes to ${esc(deviceName)} save as you make them</span>
-        <a class="btn primary" href="${base}">Done</a>
       </div>`;
   },
 
