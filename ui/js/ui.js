@@ -116,7 +116,10 @@ function profilePages() {
  * @param {'dpi'|'keybinds'|'macros'|'lighting'} current  The page shown now (left out).
  */
 export function profileNav(base, current) {
-  return `${profilePages().filter((p) => p.id !== current)
+  // A keyboard has no DPI: no Manage DPI while the keyboard is picked.
+  const keyboard = lastDevice() === 'keyboard';
+  return `${profilePages()
+    .filter((p) => p.id !== current && !(keyboard && p.id === 'dpi'))
     .map((p) => `<a class="btn small" href="${base}/${p.href}">${p.label}</a>`)
     .join('')}<a class="btn small primary" href="${base}">Done</a>`;
 }

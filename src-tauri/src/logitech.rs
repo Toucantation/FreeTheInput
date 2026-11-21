@@ -553,6 +553,21 @@ fn gkey_listeners() -> &'static Mutex<HashMap<String, GkeyBoard>> {
 pub fn apply_gkeys(found: &[Found], wanted: bool) -> Vec<String> {
     let mut lines = Vec::new();
     let boards: Vec<&Found> = found.iter().filter(|f| f.gkeys.is_some()).collect();
+    if wanted && boards.is_empty() {
+        let keyboards: Vec<&str> = found
+            .iter()
+            .filter(|f| f.is_keyboard())
+            .map(|f| f.name.as_str())
+            .collect();
+        lines.push(if keyboards.is_empty() {
+            "G-keys: no Logitech keyboard found directly (USB or receiver), so G1–G5 can't be taken. Check Settings → Logitech.".to_string()
+        } else {
+            format!(
+                "G-keys: {} doesn't offer its G-keys to software (no G-key feature 0x8010). Please send the Logitech diagnostics report.",
+                keyboards.join(", ")
+            )
+        });
+    }
     for f in boards {
         let Some((index, count)) = f.gkeys else {
             continue;
@@ -591,7 +606,7 @@ pub fn apply_gkeys(found: &[Found], wanted: bool) -> Vec<String> {
                 }
                 spawn_gkey_listener(key, f.path.clone(), f.slot, index, count, stop);
                 lines.push(format!(
-                    "{} (keyboard, direct): G-keys handled by FreeTheInput",
+                    "{} (keyboard, direct): G-keys handled by FreeTheInput ({count} G-keys, feature index {index:#04x})",
                     f.name
                 ));
             }
@@ -651,6 +666,39 @@ pub fn release_gkeys() {
     }
 }
 
+/// The last G-key report seen (for diagnostics): what the keyboard really
+/// sends when a G-key is pressed.
+fn last_gkey_report() -> &'static Mutex<Option<String>> {
+    static R: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+    R.get_or_init(|| Mutex::new(None))
+}
+
+fn note_gkey_report(r: &[u8]) {
+    let hex: Vec<String> = r.iter().take(12).map(|b| format!("{b:02x}")).collect();
+    if let Ok(mut last) = last_gkey_report().lock() {
+        *last = Some(hex.join(" "));
+    }
+}
+
+/// G-key state for the diagnostics report.
+fn gkey_status() -> String {
+    let handled: Vec<String> = gkey_listeners()
+        .lock()
+        .map(|l| l.keys().cloned().collect())
+        .unwrap_or_default();
+    let last = last_gkey_report()
+        .lock()
+        .ok()
+        .and_then(|l| l.clone())
+        .unwrap_or_else(|| "none yet".into());
+    let handled = if handled.is_empty() {
+        "none".to_string()
+    } else {
+        handled.join(", ")
+    };
+    format!("G-keys handled now: {handled}; last G-key report: {last}")
+}
+
 fn spawn_gkey_listener(
     key: String,
     path: CString,
@@ -681,6 +729,11 @@ fn spawn_gkey_listener(
                 while !stop.load(Ordering::SeqCst) {
                     match t.read(Duration::from_millis(200)) {
                         Ok(Some(r)) => {
+                            // Anything from the G-key feature is noted for the
+                            // diagnostics, even in a format not expected here.
+                            if r.len() > 3 && r[1] == slot && r[2] == index {
+                                note_gkey_report(&r);
+                            }
                             if let Some(now) = hidpp::gkeys_held(&r, slot, index) {
                                 for bit in 0..count.min(32) {
                                     let mask = 1u32 << bit;
@@ -1340,6 +1393,7 @@ pub fn diagnostics() -> String {
             describe_slot(&mut out, &mut t, slot);
         }
     }
+    let _ = writeln!(out, "\n{}", gkey_status());
     out
 }
 
@@ -1468,6 +1522,13 @@ fn describe_slot(out: &mut String, t: &mut HidTransport, slot: u8) {
             Err(e) => e.to_string(),
         };
         let _ = writeln!(out, "    Profile mode: {mode}");
+    }
+    if let Ok(Some(g)) = dev.feature_index(feature::GKEYS) {
+        let n = dev
+            .gkey_count(g)
+            .map(|n| n.to_string())
+            .unwrap_or_else(|e| e.to_string());
+        let _ = writeln!(out, "    G-keys: {n} (feature index {g:#04x})");
     }
     if let Ok(Some(rgb)) = dev.feature_index(feature::RGB_EFFECTS) {
         let mode = match dev.rgb_power_mode(rgb) {
