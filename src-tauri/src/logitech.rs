@@ -129,6 +129,8 @@ pub struct Found {
     /// RGB Effects (0x8071), on any device: used to keep its lights on even
     /// when its colors come from elsewhere (OpenRGB).
     pub rgb_index: Option<u8>,
+    /// G-keys (0x8010) on keyboards: feature index and how many.
+    pub gkeys: Option<(u8, u8)>,
 }
 
 /// A mouse's button spy: its feature index and number of buttons.
@@ -342,6 +344,13 @@ fn probe_slot(
 
     let status_index = dev.feature_index(feature::WIRELESS_STATUS)?;
     let rgb_index = dev.feature_index(feature::RGB_EFFECTS)?;
+    let gkeys = match dev.feature_index(feature::GKEYS)? {
+        Some(i) if !is_mouse => match dev.gkey_count(i) {
+            Ok(n) if n > 0 => Some((i, n.min(32))),
+            _ => None,
+        },
+        _ => None,
+    };
     let dpi = match (is_mouse, dev.feature_index(feature::ADJUSTABLE_DPI)?) {
         (true, Some(index)) => {
             let range = dev.dpi_range(index)?;
@@ -377,7 +386,7 @@ fn probe_slot(
         _ => None,
     };
 
-    if lighting.is_none() && dpi.is_none() && rgb_index.is_none() {
+    if lighting.is_none() && dpi.is_none() && rgb_index.is_none() && gkeys.is_none() {
         return Ok(None);
     }
     Ok(Some(Found {
@@ -396,6 +405,7 @@ fn probe_slot(
         buttons,
         status_index,
         rgb_index,
+        gkeys,
     }))
 }
 
@@ -524,6 +534,177 @@ pub fn spawn_keep_lights_on() {
                     let _ = set_lights_on(&mut dev, rgb, true);
                 }
             }
+        });
+}
+
+/// A keyboard whose G-keys FreeTheInput handles: path, slot, G-key feature
+/// index, and its listener's stop switch.
+type GkeyBoard = (CString, u8, u8, Arc<AtomicBool>);
+
+/// Keyboards whose G-keys FreeTheInput handles, by device key.
+fn gkey_listeners() -> &'static Mutex<HashMap<String, GkeyBoard>> {
+    static L: OnceLock<Mutex<HashMap<String, GkeyBoard>>> = OnceLock::new();
+    L.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Takes over the G-keys of Logitech keyboards while the profile changes
+/// any of them (`wanted`), and gives them back otherwise. Their presses
+/// go to the action engine as "kbd:G1", "kbd:G2", ...
+pub fn apply_gkeys(found: &[Found], wanted: bool) -> Vec<String> {
+    let mut lines = Vec::new();
+    let boards: Vec<&Found> = found.iter().filter(|f| f.gkeys.is_some()).collect();
+    for f in boards {
+        let Some((index, count)) = f.gkeys else {
+            continue;
+        };
+        let key = f.key();
+        let active = gkey_listeners()
+            .lock()
+            .map(|l| {
+                l.get(&key)
+                    .is_some_and(|(_, _, _, stop)| !stop.load(Ordering::SeqCst))
+            })
+            .unwrap_or(false);
+        if active == wanted {
+            continue;
+        }
+        let result = {
+            let Ok(api) = api() else { break };
+            match api.open_path(&f.path) {
+                Ok(d) => {
+                    let mut t = HidTransport(d);
+                    let mut dev = HidppDevice {
+                        transport: &mut t,
+                        index: f.slot,
+                        timeout: APPLY_TIMEOUT,
+                    };
+                    dev.set_gkeys_to_software(index, wanted)
+                }
+                Err(e) => Err(hidpp::Error::Io(e.to_string())),
+            }
+        };
+        match result {
+            Ok(()) if wanted => {
+                let stop = Arc::new(AtomicBool::new(false));
+                if let Ok(mut l) = gkey_listeners().lock() {
+                    l.insert(key.clone(), (f.path.clone(), f.slot, index, stop.clone()));
+                }
+                spawn_gkey_listener(key, f.path.clone(), f.slot, index, count, stop);
+                lines.push(format!(
+                    "{} (keyboard, direct): G-keys handled by FreeTheInput",
+                    f.name
+                ));
+            }
+            Ok(()) => {
+                if let Ok(mut l) = gkey_listeners().lock() {
+                    if let Some((_, _, _, stop)) = l.remove(&key) {
+                        stop.store(true, Ordering::SeqCst);
+                    }
+                }
+                lines.push(format!(
+                    "{} (keyboard, direct): G-keys back to the keyboard",
+                    f.name
+                ));
+            }
+            Err(e) => lines.push(format!(
+                "{} (keyboard, direct): couldn't take the G-keys ({e})",
+                f.name
+            )),
+        }
+    }
+    lines
+}
+
+/// Forgets which keyboards' G-keys were taken, so they're taken again (after
+/// a wake: the keyboard may have reset).
+pub fn forget_gkeys() {
+    if let Ok(mut l) = gkey_listeners().lock() {
+        for (_, (_, _, _, stop)) in l.drain() {
+            stop.store(true, Ordering::SeqCst);
+        }
+    }
+}
+
+/// Gives every keyboard its G-keys back (when the app closes).
+pub fn release_gkeys() {
+    let all: Vec<(CString, u8, u8)> = match gkey_listeners().lock() {
+        Ok(mut l) => l
+            .drain()
+            .map(|(_, (path, slot, index, stop))| {
+                stop.store(true, Ordering::SeqCst);
+                (path, slot, index)
+            })
+            .collect(),
+        Err(_) => return,
+    };
+    let Ok(api) = api() else { return };
+    for (path, slot, index) in all {
+        if let Ok(d) = api.open_path(&path) {
+            let mut t = HidTransport(d);
+            let mut dev = HidppDevice {
+                transport: &mut t,
+                index: slot,
+                timeout: APPLY_TIMEOUT,
+            };
+            let _ = dev.set_gkeys_to_software(index, false);
+        }
+    }
+}
+
+fn spawn_gkey_listener(
+    key: String,
+    path: CString,
+    slot: u8,
+    index: u8,
+    count: u8,
+    stop: Arc<AtomicBool>,
+) {
+    let _ = thread::Builder::new()
+        .name("logitech-gkeys".into())
+        .spawn(move || {
+            let mut held: u32 = 0;
+            let release_all = |held: &mut u32| {
+                for bit in 0..count.min(32) {
+                    if *held & (1 << bit) != 0 {
+                        hook_button(&key, &format!("kbd:G{}", bit + 1), false);
+                    }
+                }
+                *held = 0;
+            };
+            while !stop.load(Ordering::SeqCst) {
+                let opened = api().ok().and_then(|a| a.open_path(&path).ok());
+                let Some(d) = opened else {
+                    thread::sleep(Duration::from_secs(2));
+                    continue;
+                };
+                let mut t = HidTransport(d);
+                while !stop.load(Ordering::SeqCst) {
+                    match t.read(Duration::from_millis(200)) {
+                        Ok(Some(r)) => {
+                            if let Some(now) = hidpp::gkeys_held(&r, slot, index) {
+                                for bit in 0..count.min(32) {
+                                    let mask = 1u32 << bit;
+                                    if (held ^ now) & mask != 0 {
+                                        hook_button(
+                                            &key,
+                                            &format!("kbd:G{}", bit + 1),
+                                            now & mask != 0,
+                                        );
+                                    }
+                                }
+                                held = now;
+                            }
+                        }
+                        Ok(None) => {}
+                        Err(_) => {
+                            release_all(&mut held);
+                            thread::sleep(Duration::from_secs(2));
+                            break;
+                        }
+                    }
+                }
+            }
+            release_all(&mut held);
         });
 }
 
@@ -1431,6 +1612,7 @@ mod tests {
             }),
             status_index: None,
             rgb_index: None,
+            gkeys: None,
         };
         let req = HostRequest {
             takeover: true,
@@ -1488,6 +1670,7 @@ mod tests {
             buttons: None,
             status_index: None,
             rgb_index: None,
+            gkeys: None,
         };
         assert!(f.is_mouse() && !f.is_keyboard());
         f.kind = 0;

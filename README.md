@@ -39,6 +39,7 @@ Something not working? Go to **Settings → Devices → Run Logitech diagnostics
 
 - **Windows:** works with any keyboard, in every program, while FreeTheInput is running (a low-level keyboard hook). Programs running as administrator only see the change if FreeTheInput runs as administrator too.
 - **Linux:** not yet. Changes are saved in the profile.
+- **G-keys** (G1–G5 on the G915 and similar): change them on the keyboard drawing. Once any G-key is changed, FreeTheInput takes over the keyboard's G-keys (HID++ G-keys 0x8010) and handles them, on Windows and Linux. With none changed, they're handed back to the keyboard.
 
 ## Game profiles
 

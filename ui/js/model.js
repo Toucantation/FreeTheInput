@@ -364,6 +364,9 @@ export function codeLabel(code) {
     Space: 'Space', Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']',
     Backslash: '\\', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/',
     ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Escape: 'Esc', CapsLock: 'Caps Lock',
+    NumpadAdd: 'Num +', NumpadSubtract: 'Num −', NumpadMultiply: 'Num *', NumpadDivide: 'Num /',
+    NumpadDecimal: 'Num .', NumpadEnter: 'Num Enter', NumLock: 'Num Lock', PrintScreen: 'Print Screen',
+    ScrollLock: 'Scroll Lock', PageUp: 'Page Up', PageDown: 'Page Down', ContextMenu: 'Menu', IntlBackslash: '\\ (ISO)',
   });
   return names[code] || code;
 }
