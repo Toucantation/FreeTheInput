@@ -117,6 +117,8 @@ npm run dev        # run the app with live reload
 npm run build      # make installers in src-tauri/target/release/bundle/
 ```
 
+`src-tauri/Cargo.lock` is committed, so every build uses the same Rust crate versions; CI checks with `--locked`. Dependabot opens weekly pull requests to update Rust crates, npm packages and GitHub Actions (minor and patch updates grouped together).
+
 ### Work on the UI in a browser
 
 The UI is plain HTML, CSS and JavaScript modules with no build step. You can open it in any browser, where it saves to `localStorage` and uses the same demo devices:
