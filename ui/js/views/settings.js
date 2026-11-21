@@ -120,6 +120,14 @@ export const settingsView = {
             </label>
           </div>
           <p class="muted small">Export saves every profile and macro to one file you can back up or move to another computer. Importing replaces what's here now.</p>
+          <h2 id="games-h" style="padding-top:14px;border-top:1px solid var(--line)">Games</h2>
+          <div class="setting-row">
+            <div class="stack gap-4">
+              <span class="label" id="addgames-l">Add a profile when a new Steam game starts</span>
+              <span class="muted small">A copy of the profile you're using, named after the game, with its picture. It's used while you play. A deleted game profile comes back the next time you play that game.</span>
+            </div>
+            ${toggle({ action: 'add-games', checked: s.autoAddGames, labelledBy: 'addgames-l' })}
+          </div>
           <h2 id="app-h" style="padding-top:14px;border-top:1px solid var(--line)">Running in the background</h2>
           <div class="setting-row">
             <div class="stack gap-4">
@@ -175,6 +183,10 @@ export const settingsView = {
       ctx.store.settings.openrgbEnabled = !ctx.store.settings.openrgbEnabled;
       await ctx.commit();
       await ctx.rescan();
+    },
+    async 'add-games'(_el, ctx) {
+      ctx.store.settings.autoAddGames = !ctx.store.settings.autoAddGames;
+      await ctx.commit();
     },
     async lights(_el, ctx) {
       ctx.store.settings.keepLightsOn = !ctx.store.settings.keepLightsOn;

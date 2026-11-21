@@ -218,7 +218,11 @@ for (const type of ['mousedown', 'mouseup', 'auxclick']) {
 // A game's profile was switched to (or back from) automatically.
 api.onStoreChanged(async () => {
   try {
+    const before = new Set(ctx.store.profiles.map((p) => p.id));
     ctx.store = await api.loadStore();
+    for (const p of ctx.store.profiles) {
+      if (!before.has(p.id) && p.linkedGame) toast(`Added a profile for ${p.linkedGame}.`);
+    }
     render();
   } catch {
     // Keep showing what we have.
