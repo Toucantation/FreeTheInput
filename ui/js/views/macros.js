@@ -2,9 +2,9 @@
 // Manage Macros: record, edit and share key sequences.
 
 import {
-  DEFAULT_MOUSE_BUTTONS, allMacros, deleteMacroEverywhere, deleteMacroFromProfile, keyName, macroUsage, newMacro, uniqueName,
+  DEFAULT_MOUSE_BUTTONS, allMacros, deleteMacroEverywhere, deleteMacroFromProfile, keyName, macroProfiles, macroUsage, newMacro, setMacroProfiles, uniqueName,
 } from '../model.js';
-import { esc, icon, pageHeader, profileNav, segmented, toggle, toast } from '../ui.js';
+import { esc, icon, pageHeader, profileNav, rememberDevice, segmented, toggle, toast } from '../ui.js';
 
 /** @typedef {import('../model.js').Macro} Macro */
 /** @typedef {import('../model.js').MacroStep} MacroStep */
@@ -22,6 +22,8 @@ const state = {
   /** Shows the mouse-button choices for "+ Mouse click". */
   pickingClick: false,
   confirmDelete: '',
+  /** The "Share to profiles" window: the ticked profile ids, or null while closed. */
+  sharePick: /** @type {string[] | null} */ (null),
 };
 
 const MOUSE_NAMES = /** @type {Record<string, string>} */ ({ left: 'Left button', right: 'Right button', middle: 'Middle button', back: 'Back button', forward: 'Forward button' });
@@ -244,6 +246,83 @@ function stepRows(items, mode, gap) {
     .join('');
 }
 
+/**
+ * One line saying where a macro is available.
+ * @param {import('../main.js').Ctx} ctx
+ * @param {Macro} macro
+ * @param {boolean} shared
+ * @param {import('../model.js').Profile} p
+ */
+function shareSummary(ctx, macro, shared, p) {
+  if (!shared) return `Only in this profile (${p.name})`;
+  if (!macro.profiles) return 'Available in every profile';
+  const names = ctx.store.profiles.filter((x) => macro.profiles && macro.profiles.includes(x.id)).map((x) => x.name);
+  return names.length <= 3 ? `In ${names.join(', ')}` : `In ${names.length} profiles`;
+}
+
+/**
+ * The "Share to profile" window: every profile with a tick box. The
+ * profile being edited stays ticked; to take the macro out of it, delete it
+ * here or untick it from another profile.
+ * @param {import('../main.js').Ctx} ctx
+ * @param {Macro} macro
+ * @param {import('../model.js').Profile} p
+ */
+function sharePicker(ctx, macro, p) {
+  const pick = state.sharePick || [];
+  const all = ctx.store.profiles.length === pick.length;
+  const rows = ctx.store.profiles
+    .map((x) => {
+      const here = x.id === p.id;
+      const on = here || pick.includes(x.id);
+      return `<label class="share-row ${here ? 'here' : ''}">
+          <span class="share-avatar" style="background:${esc(x.color)}">${esc((x.name.trim()[0] || '?').toUpperCase())}</span>
+          <span class="grow"><span class="title">${esc(x.name)}</span>${here ? '<span class="muted small">This profile</span>' : ''}</span>
+          <input type="checkbox" class="check" data-change="share-tick" data-value="${esc(x.id)}" ${on ? 'checked' : ''} ${here ? 'disabled' : ''}>
+        </label>`;
+    })
+    .join('');
+  return `<div class="modal-backdrop" data-action="share-cancel">
+      <div class="modal card" role="dialog" aria-modal="true" aria-labelledby="share-h" data-modal data-action="inside-modal">
+        <div class="stack gap-4">
+          <h2 id="share-h">Share to profiles</h2>
+          <span class="muted small">Pick the profiles “${esc(macro.name)}” is in. Changes to it show up in all of them.</span>
+        </div>
+        <div class="row between">
+          <span class="muted small">${pick.length} of ${ctx.store.profiles.length} profiles</span>
+          <button type="button" class="btn small" data-action="share-all">${all ? 'Only this profile' : 'Tick all'}</button>
+        </div>
+        <div class="share-list" data-keep-scroll>${rows}</div>
+        <div class="row gap-12" style="justify-content:flex-end">
+          <button type="button" class="btn" data-action="share-cancel">Cancel</button>
+          <button type="button" class="btn primary" data-action="share-save">Save</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+/**
+ * Escape closes the share window; clicks inside it don't reach the backdrop.
+ * @param {HTMLElement} root
+ * @param {import('../main.js').Ctx} ctx
+ */
+function sharePickerKeys(root, ctx) {
+  const box = root.querySelector('[data-modal]');
+  if (box instanceof HTMLElement) {
+    const first = box.querySelector('input:not([disabled]), button');
+    if (first instanceof HTMLElement && !box.contains(document.activeElement)) first.focus({ preventScroll: true });
+  }
+  /** @param {KeyboardEvent} e */
+  const onKey = (e) => {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    state.sharePick = null;
+    ctx.rerender();
+  };
+  window.addEventListener('keydown', onKey, true);
+  return () => window.removeEventListener('keydown', onKey, true);
+}
+
 /** @param {import('../main.js').Ctx} ctx */
 function current(ctx) {
   const p = /** @type {import('../model.js').Profile} */ (ctx.profile());
@@ -264,6 +343,9 @@ export const macrosView = {
   nav: 'devices',
 
   render(ctx) {
+    // Opened from a device's Actions: the other pages' links follow that device.
+    const from = ctx.query.get('device');
+    if (from === 'mouse' || from === 'keyboard') rememberDevice(from);
     const { p, all, found } = current(ctx);
     const base = `#/profile/${encodeURIComponent(p.id)}`;
     const buttons = mouseButtons(ctx);
@@ -291,6 +373,7 @@ export const macrosView = {
       </section>`;
     if (found) {
       const { macro, shared } = found;
+      const everywhere = shared && !macro.profiles;
       const uses = macroUsage(ctx.store, macro.id, buttons);
       const items = toItems(macro.steps);
       const rows = stepRows(items, macro.delayMode, macro.fixedDelayMs);
@@ -348,10 +431,11 @@ export const macrosView = {
               <div class="share-box ${shared ? 'on' : ''}">
                 <div class="stack gap-4">
                   <span id="share-l" style="font-weight:600;color:#fff">Share Across Profiles</span>
-                  <span class="muted small">${shared ? 'Available in every profile' : `Only in this profile (${esc(p.name)})`}</span>
+                  <span class="muted small">${esc(shareSummary(ctx, macro, shared, p))}</span>
                 </div>
-                ${toggle({ action: 'share', checked: shared, labelledBy: 'share-l' })}
+                ${toggle({ action: 'share', checked: everywhere, labelledBy: 'share-l' })}
               </div>
+              <button type="button" class="btn" data-action="share-pick" ${ctx.store.profiles.length < 2 ? 'disabled title="Make another profile first"' : ''}>Share to profile…</button>
               ${confirming
                 ? `<div class="row gap-8 confirm-group" role="group" aria-label="Delete this macro?">
                     <button type="button" class="btn danger confirm" data-action="delete-here">${icon('trash', 16)} Delete for profile</button>
@@ -410,7 +494,8 @@ export const macrosView = {
       </div>
       <div class="footer-bar">
         <span class="status"><span class="dot"></span>Assign a macro to a button from Map Keybinds</span>
-      </div>`;
+      </div>
+      ${found && state.sharePick ? sharePicker(ctx, found.macro, p) : ''}`;
   },
 
   // Going to another screen cancels a half-done delete.
@@ -433,6 +518,7 @@ export const macrosView = {
       if (state.recording) return;
       state.selectedId = el.dataset.id || '';
       state.confirmDelete = '';
+      state.sharePick = null;
       ctx.rerender();
     },
     async rename(el, ctx) {
@@ -445,28 +531,46 @@ export const macrosView = {
     async share(_el, ctx) {
       const { p, found } = current(ctx);
       if (!found) return;
-      const { macro, shared } = found;
-      if (shared) {
-        // Other profiles lose access, so their buttons go back to default.
-        const others = ctx.store.profiles.filter((x) => x.id !== p.id);
-        const before = JSON.stringify(others.map((x) => [x.mouse.bindings, x.keyboard.remaps]));
-        ctx.store.sharedMacros = ctx.store.sharedMacros.filter((m) => m.id !== macro.id);
-        delete macro.hiddenIn;
-        p.macros.push(macro);
-        for (const other of others) {
-          for (const list of [other.mouse.bindings, other.keyboard.remaps]) {
-            for (const b of [...list]) {
-              if (b.action.type === 'macro' && b.action.id === macro.id) b.action = { type: 'default' };
-            }
-          }
-        }
-        if (before !== JSON.stringify(others.map((x) => [x.mouse.bindings, x.keyboard.remaps]))) {
-          toast('Buttons in other profiles that used this macro were reset.');
-        }
-      } else {
-        p.macros = p.macros.filter((m) => m.id !== macro.id);
-        ctx.store.sharedMacros.push(macro);
-      }
+      const everywhere = found.shared && !found.macro.profiles;
+      // Off: back to this profile alone. On: every profile, new ones too.
+      const reset = setMacroProfiles(ctx.store, found.macro.id, everywhere ? [p.id] : 'all');
+      if (reset) toast('Buttons in other profiles that used this macro were reset.');
+      await ctx.commit();
+    },
+    'share-pick'(_el, ctx) {
+      const { found } = current(ctx);
+      if (!found || state.recording) return;
+      state.sharePick = macroProfiles(ctx.store, found.macro.id);
+      ctx.rerender();
+    },
+    'share-tick'(el, ctx) {
+      const id = el.dataset.value || '';
+      const p = ctx.profile();
+      if (!state.sharePick || !p || id === p.id) return;
+      const on = /** @type {HTMLInputElement} */ (el).checked;
+      state.sharePick = on ? [...state.sharePick.filter((x) => x !== id), id] : state.sharePick.filter((x) => x !== id);
+      ctx.rerender();
+    },
+    'share-all'(_el, ctx) {
+      if (!state.sharePick) return;
+      const p = ctx.profile();
+      const all = ctx.store.profiles.map((x) => x.id);
+      state.sharePick = state.sharePick.length === all.length && p ? [p.id] : all;
+      ctx.rerender();
+    },
+    'share-cancel'(_el, ctx) {
+      state.sharePick = null;
+      ctx.rerender();
+    },
+    async 'share-save'(_el, ctx) {
+      const { p, found } = current(ctx);
+      const pick = state.sharePick;
+      state.sharePick = null;
+      if (!found || !pick) return ctx.rerender();
+      // Ticking every profile is the same as Share Across Profiles.
+      const all = ctx.store.profiles.every((x) => pick.includes(x.id));
+      const reset = setMacroProfiles(ctx.store, found.macro.id, all ? 'all' : [...new Set([p.id, ...pick])]);
+      if (reset) toast(`${reset} button${reset === 1 ? '' : 's'} in profiles that lost this macro went back to default.`);
       await ctx.commit();
     },
     async record(_el, ctx) {
@@ -599,6 +703,7 @@ export const macrosView = {
   // While recording, key presses and clicks in the record box become steps.
   // "+ Key" also listens for one key (with any Ctrl/Shift/Alt held).
   mount(root, ctx) {
+    if (state.sharePick) return sharePickerKeys(root, ctx);
     if (state.capturingKey) return captureOneKey(ctx);
     if (state.confirmDelete && !state.recording) {
       // Esc cancels the delete.

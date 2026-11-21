@@ -38,6 +38,7 @@
  * @property {'once'|'whileHeld'|'toggle'} playMode
  * @property {MacroStep[]} steps
  * @property {string[]} [hiddenIn]  For a shared macro: profiles it was deleted from.
+ * @property {string[]} [profiles]  Only for a shared macro: the ids of the profiles it's in. Left out means every profile.
  */
 
 /**
@@ -240,7 +241,7 @@ export function newMacro(name) {
 
 /** @returns {AppSettings} */
 export function defaultSettings() {
-  return { openrgbEnabled: true, openrgbHost: '127.0.0.1', openrgbPort: 6742, demoDevices: true, logitechEnabled: true, logitechDpiTakeover: false, keepLightsOn: false, autoAddGames: true, closeToTray: true, startWithComputer: false, notifyProfileChange: true };
+  return { openrgbEnabled: true, openrgbHost: '127.0.0.1', openrgbPort: 6742, demoDevices: true, logitechEnabled: true, logitechDpiTakeover: false, keepLightsOn: true, autoAddGames: true, closeToTray: true, startWithComputer: false, notifyProfileChange: true };
 }
 
 /** @returns {Store} */
@@ -311,10 +312,95 @@ export function comboLabel(a) {
 export function allMacros(store, profile) {
   return [
     ...profile.macros.map((macro) => ({ macro, shared: false })),
-    ...store.sharedMacros
-      .filter((macro) => !(macro.hiddenIn || []).includes(profile.id))
-      .map((macro) => ({ macro, shared: true })),
+    ...store.sharedMacros.filter((macro) => sharedWith(macro, profile.id)).map((macro) => ({ macro, shared: true })),
   ];
+}
+
+/**
+ * Whether a shared macro is available in a profile.
+ * @param {Macro} macro
+ * @param {string} profileId
+ */
+export function sharedWith(macro, profileId) {
+  if ((macro.hiddenIn || []).includes(profileId)) return false;
+  return !macro.profiles || macro.profiles.includes(profileId);
+}
+
+/**
+ * The ids of the profiles a macro is in.
+ * @param {Store} store
+ * @param {string} macroId
+ * @returns {string[]}
+ */
+export function macroProfiles(store, macroId) {
+  const shared = store.sharedMacros.find((m) => m.id === macroId);
+  if (shared) return store.profiles.filter((p) => sharedWith(shared, p.id)).map((p) => p.id);
+  const owner = store.profiles.find((p) => p.macros.some((m) => m.id === macroId));
+  return owner ? [owner.id] : [];
+}
+
+/**
+ * After a profile is deleted: takes it out of the macros shared with some
+ * profiles. A macro left in one profile moves into it; one left in none goes.
+ * @param {Store} store
+ * @param {string} profileId
+ */
+export function forgetProfileInMacros(store, profileId) {
+  for (const m of [...store.sharedMacros]) {
+    if (!m.profiles || !m.profiles.includes(profileId)) continue;
+    const rest = m.profiles.filter((id) => id !== profileId && store.profiles.some((p) => p.id === id));
+    if (rest.length) setMacroProfiles(store, m.id, rest);
+    else store.sharedMacros = store.sharedMacros.filter((x) => x.id !== m.id);
+  }
+}
+
+/**
+ * Puts a macro in exactly these profiles: 'all' shares it with every
+ * profile (new ones too), one profile keeps it in that profile alone, and
+ * several share it with just those. Buttons in profiles that lose the
+ * macro go back to their default.
+ * @param {Store} store
+ * @param {string} macroId
+ * @param {string[] | 'all'} ids
+ * @returns {number} How many buttons were reset.
+ */
+export function setMacroProfiles(store, macroId, ids) {
+  /** @type {Macro | undefined} */
+  let macro = store.sharedMacros.find((m) => m.id === macroId);
+  for (const p of store.profiles) macro = macro || p.macros.find((m) => m.id === macroId);
+  if (!macro) return 0;
+  const known = store.profiles.map((p) => p.id);
+  const keep = ids === 'all' ? known : known.filter((id) => ids.includes(id));
+  if (!keep.length) return 0;
+
+  store.sharedMacros = store.sharedMacros.filter((m) => m.id !== macroId);
+  for (const p of store.profiles) p.macros = p.macros.filter((m) => m.id !== macroId);
+  // Picking profiles replaces any earlier "Delete for profile".
+  delete macro.profiles;
+  delete macro.hiddenIn;
+  if (ids === 'all') {
+    store.sharedMacros.push(macro);
+  } else if (keep.length === 1) {
+    const home = store.profiles.find((p) => p.id === keep[0]);
+    if (home) home.macros.push(macro);
+  } else {
+    macro.profiles = keep;
+    store.sharedMacros.push(macro);
+  }
+
+  let reset = 0;
+  for (const p of store.profiles) {
+    if (keep.includes(p.id)) continue;
+    for (const list of [p.mouse.bindings, p.keyboard.remaps]) {
+      for (const b of [...list]) {
+        if (b.action.type === 'macro' && b.action.id === macroId) {
+          setBinding(list, b.input, { type: 'default' });
+          reset++;
+        }
+      }
+    }
+  }
+  return reset;
 }
 
 /**
@@ -454,6 +540,13 @@ export function deleteMacroFromProfile(store, profile, macroId) {
   profile.macros = profile.macros.filter((m) => m.id !== macroId);
   const shared = store.sharedMacros.find((m) => m.id === macroId);
   if (!shared) return;
+  // Shared with chosen profiles: take this one off the list.
+  if (shared.profiles) {
+    const rest = shared.profiles.filter((id) => id !== profile.id && store.profiles.some((p) => p.id === id));
+    if (rest.length) setMacroProfiles(store, macroId, rest);
+    else store.sharedMacros = store.sharedMacros.filter((m) => m.id !== macroId);
+    return;
+  }
   const hidden = new Set(shared.hiddenIn || []);
   hidden.add(profile.id);
   // Forget profiles that no longer exist.

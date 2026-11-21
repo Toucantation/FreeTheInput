@@ -132,6 +132,10 @@ p { margin: 0; line-height: 1.5; }
 .input, select.input { min-height: 44px; padding: 0 14px; border-radius: var(--radius-sm); border: 1px solid var(--line-strong); background: var(--inset); color: #fff; font-size: 15px; width: 100%; }
 .input::placeholder { color: #6B7489; }
 .title-input { font-family: var(--font-display); font-size: 34px; font-weight: 700; letter-spacing: -0.03em; color: #fff; background: transparent; border: 1px solid transparent; border-radius: 10px; padding: 2px 8px; margin-left: -9px; min-width: 0; width: 100%; max-width: 560px; }
+/* The profile name box is always its full size, so typing a long name
+   doesn't move Active, Duplicate and Delete. It only shrinks in a narrow window. */
+.name-slot { flex: 0 1 760px; min-width: 0; }
+.title-input.name-full { max-width: none; }
 .title-input:hover { border-color: var(--line-strong); }
 .title-input:focus { border-color: var(--accent); background: var(--inset); outline: none; }
 input[type="range"] { accent-color: var(--accent); flex: 1; min-width: 0; }
@@ -265,3 +269,15 @@ input[type="color"] { width: 44px; height: 44px; padding: 2px; border-radius: 50
 .wheel-dot { position: absolute; width: 16px; height: 16px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); transform: translate(-50%, -50%); pointer-events: none; }
 .wheel-preview { width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--line-strong); flex-shrink: 0; }
 .confirm-group { flex-wrap: wrap; }
+/* Share to profiles window */
+.modal-backdrop { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(5, 6, 9, 0.72); }
+.modal { width: min(460px, 100%); max-height: calc(100vh - 48px); display: flex; flex-direction: column; gap: 16px; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.5); }
+.share-list { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; min-height: 0; }
+.share-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--inset); border: 1px solid var(--line); cursor: pointer; }
+.share-row:hover { border-color: var(--line-strong); }
+.share-row.here { cursor: default; }
+.share-row .grow { display: flex; flex-direction: column; gap: 2px; }
+.share-row .title { font-weight: 600; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.share-avatar { flex: none; width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; font-family: var(--font-display); font-weight: 700; color: #fff; }
+.check { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.check:disabled { cursor: default; opacity: 0.6; }

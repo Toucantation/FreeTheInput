@@ -2,7 +2,7 @@
 // Edit Profile: name, linked game, and the per-device actions.
 
 import * as api from '../api.js';
-import { TILE_COLORS, clone, profileArt, shrinkPicture, uid, uniqueName } from '../model.js';
+import { TILE_COLORS, clone, forgetProfileInMacros, profileArt, shrinkPicture, uid, uniqueName } from '../model.js';
 import { esc, icon, keyboardSvg, mouseSvg, toast, toggle } from '../ui.js';
 import { colorWheelHtml, hexToHsv, hsvToHex, mountColorWheel, showColor } from '../colorwheel.js';
 
@@ -114,11 +114,6 @@ function previewTile(hex) {
   });
 }
 
-/** Width for the name field, so the buttons sit right after the name. @param {string} name */
-function nameWidth(name) {
-  return `${Math.min(28, Math.max(6, name.length + 1))}ch`;
-}
-
 /** Id of the profile whose Delete button was clicked once. */
 let confirmDelete = '';
 let confirmTimer = 0;
@@ -176,9 +171,9 @@ export const profileView = {
           <div class="card">
             <h3 style="margin:0 0 8px 4px">Actions</h3>
             ${actionList(base, [
-              { title: 'Manage DPI', desc: 'Sensitivity stages and sniper mode', icon: 'dpi', href: 'dpi', works: mouse.supportsDpi },
+              { title: 'Manage DPI', desc: 'Sensitivity stages and sniper mode', icon: 'dpi', href: 'dpi?device=mouse', works: mouse.supportsDpi },
               { title: 'Map Keybinds', desc: 'Change what each mouse button does', icon: 'keys', href: 'keybinds?device=mouse', works: mouse.supportsButtons },
-              { title: 'Manage Macros', desc: 'Record and assign key sequences', icon: 'macros', href: 'macros', works: mouse.supportsMacros },
+              { title: 'Manage Macros', desc: 'Record and assign key sequences', icon: 'macros', href: 'macros?device=mouse', works: mouse.supportsMacros },
               { title: 'Manage Lighting', desc: 'Colors, effects and brightness', icon: 'light', href: 'lighting?device=mouse', works: mouse.supportsLighting },
             ])}
           </div>
@@ -196,7 +191,7 @@ export const profileView = {
             <h3 style="margin:0 0 8px 4px">Actions</h3>
             ${actionList(base, [
               { title: 'Map Keybinds', desc: 'Remap or disable any key', icon: 'keys', href: 'keybinds?device=keyboard', works: keyboard.supportsButtons },
-              { title: 'Manage Macros', desc: 'Record and assign key sequences', icon: 'macros', href: 'macros', works: keyboard.supportsMacros },
+              { title: 'Manage Macros', desc: 'Record and assign key sequences', icon: 'macros', href: 'macros?device=keyboard', works: keyboard.supportsMacros },
               { title: 'Manage Lighting', desc: 'Colors, effects and brightness', icon: 'light', href: 'lighting?device=keyboard', works: keyboard.supportsLighting },
             ])}
           </div>
@@ -208,9 +203,9 @@ export const profileView = {
         <div class="row gap-20" style="min-width:0">
           <a class="icon-btn" href="#/devices" aria-label="Back to Devices &amp; Profiles">${icon('back', 22)}</a>
           <div class="avatar" style="background:${esc(p.color)}">${profileArt(p, esc)}</div>
-          <div class="stack gap-4" style="min-width:0">
+          <div class="stack gap-4 name-slot">
             <label class="muted" for="profile-name">Edit Profile</label>
-            <input id="profile-name" class="title-input" value="${esc(p.name)}" maxlength="40" data-change="rename" data-input="name-size" autocomplete="off" style="width:${nameWidth(p.name)}">
+            <input id="profile-name" class="title-input name-full" value="${esc(p.name)}" maxlength="40" data-change="rename" autocomplete="off">
           </div>
         </div>
         <div class="row gap-12 wrap">
@@ -282,9 +277,6 @@ export const profileView = {
   },
 
   actions: {
-    'name-size'(el) {
-      if (el instanceof HTMLInputElement) el.style.width = nameWidth(el.value);
-    },
     'open-wheel'(_el, ctx) {
       const p = ctx.profile();
       if (!p) return;
@@ -441,6 +433,10 @@ export const profileView = {
       for (const m of ctx.store.sharedMacros) {
         if (m.hiddenIn && m.hiddenIn.includes(p.id)) m.hiddenIn.push(copy.id);
       }
+      // Macros shared with some profiles are shared with the copy too.
+      for (const m of ctx.store.sharedMacros) {
+        if (m.profiles && m.profiles.includes(p.id)) m.profiles.push(copy.id);
+      }
       ctx.store.profiles.push(copy);
       await ctx.commit();
       ctx.go(`#/profile/${encodeURIComponent(copy.id)}`);
@@ -463,6 +459,7 @@ export const profileView = {
       for (const m of ctx.store.sharedMacros) {
         if (m.hiddenIn) m.hiddenIn = m.hiddenIn.filter((id) => id !== p.id);
       }
+      forgetProfileInMacros(ctx.store, p.id);
       if (ctx.store.activeProfileId === p.id) ctx.store.activeProfileId = ctx.store.profiles[0].id;
       await ctx.commit();
       ctx.go('#/devices');
