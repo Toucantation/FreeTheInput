@@ -1,0 +1,634 @@
+//! Switches to a game's profile automatically.
+//!
+//! - Windows: while the game's window is in front. Switching to another
+//!   program goes back to the profile you had before.
+//! - Linux: while the game is running (Wayland doesn't let programs see
+//!   which window is in front). Proton games count by their folder.
+//!
+//! A profile matches when "Switch automatically" is on and the program is
+//! inside the linked game's folder, is the linked program, or has the
+//! linked program name. One light check every 1.5 s.
+//!
+//! When a Steam game starts that no profile is linked to, a profile is
+//! added for it (a copy of the profile in use, named after the game, with
+//! its picture), unless that's turned off. A deleted game profile comes
+//! back the next time the game starts.
+
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::devices;
+use crate::games::{self, Game};
+use crate::model::{Action, Profile, Store};
+use crate::store::AppState;
+
+pub const STORE_EVENT: &str = "store-changed";
+
+/// Lower case, forward slashes, no trailing slash, no Wine "Z:" drive.
+pub fn normalize(path: &str) -> String {
+    let mut p = path.trim().replace('\\', "/").to_lowercase();
+    if cfg!(not(windows)) && p.starts_with("z:/") {
+        p.drain(..2);
+    }
+    while p.len() > 1 && p.ends_with('/') {
+        p.pop();
+    }
+    p
+}
+
+/// Whether one of the programs in `now` (normalized paths) is this
+/// profile's game.
+pub fn matches(profile: &Profile, now: &[String]) -> bool {
+    if !profile.auto_switch {
+        return false;
+    }
+    let folder = profile
+        .game_path
+        .as_deref()
+        .map(normalize)
+        .filter(|p| p.len() > 3);
+    let name = profile
+        .linked_game
+        .as_deref()
+        .map(|n| n.trim().to_lowercase())
+        .filter(|n| !n.is_empty());
+    now.iter().any(|p| {
+        let in_folder = folder
+            .as_ref()
+            .is_some_and(|f| p == f || p.starts_with(&format!("{f}/")));
+        let same_name = name
+            .as_ref()
+            .is_some_and(|n| p.rsplit('/').next() == Some(n.as_str()));
+        in_folder || same_name
+    })
+}
+
+/// The profile to use for the programs in `now`, if any.
+pub fn pick<'a>(profiles: &'a [Profile], now: &[String]) -> Option<&'a Profile> {
+    profiles.iter().find(|p| matches(p, now))
+}
+
+pub fn start(app: AppHandle) {
+    let _ = thread::Builder::new()
+        .name("profile-switcher".into())
+        .spawn(move || run(app));
+}
+
+/// Folders of the Steam games running in `now`.
+pub fn running_games(steam: &[Game], now: &[String]) -> Vec<String> {
+    steam
+        .iter()
+        .map(|g| normalize(&g.path))
+        .filter(|folder| {
+            now.iter()
+                .any(|p| p == folder || p.starts_with(&format!("{folder}/")))
+        })
+        .collect()
+}
+
+/// A Steam game that just started (it wasn't running at the last check,
+/// `before`) and isn't linked to any profile. So a game profile deleted
+/// while the game runs comes back the next time the game starts, not
+/// straight away.
+pub fn new_game<'a>(
+    steam: &'a [Game],
+    profiles: &[Profile],
+    now: &[String],
+    before: &[String],
+) -> Option<&'a Game> {
+    let running = running_games(steam, now);
+    steam.iter().find(|g| {
+        let folder = normalize(&g.path);
+        let linked = profiles
+            .iter()
+            .any(|p| p.game_path.as_deref().map(normalize) == Some(folder.clone()));
+        running.contains(&folder) && !before.contains(&folder) && !linked
+    })
+}
+
+/// A new profile for `game`: a copy of `base` (so your usual buttons and
+/// lighting come along), named after the game, switching automatically.
+pub fn profile_for_game(
+    store: &Store,
+    base: &Profile,
+    game: &Game,
+    art: Option<String>,
+) -> Profile {
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let mut p = base.clone();
+    p.id = format!("p-game-{stamp:x}");
+    let taken: Vec<&str> = store.profiles.iter().map(|x| x.name.as_str()).collect();
+    p.name = game.name.clone();
+    let mut n = 2;
+    while taken.contains(&p.name.as_str()) {
+        p.name = format!("{} {n}", game.name);
+        n += 1;
+    }
+    p.linked_game = Some(game.name.clone());
+    p.game_path = Some(game.path.clone());
+    p.auto_switch = true;
+    p.art = art;
+    // The copy's own macros get new ids, so the two profiles don't share them.
+    for (i, m) in p.macros.iter_mut().enumerate() {
+        let fresh = format!("m-game-{stamp:x}-{i}");
+        for b in p
+            .mouse
+            .bindings
+            .iter_mut()
+            .chain(p.keyboard.remaps.iter_mut())
+        {
+            if let Action::Macro { id } = &mut b.action {
+                if *id == m.id {
+                    *id = fresh.clone();
+                }
+            }
+        }
+        m.id = fresh;
+    }
+    p
+}
+
+/// Adds a profile for a newly started Steam game. Returns whether one was
+/// added.
+fn add_game_profile(app: &AppHandle, game: &Game) -> bool {
+    let art = games::art(game.app_id.as_deref(), None);
+    let state = app.state::<AppState>();
+    {
+        let Ok(mut store) = state.store.lock() else {
+            return false;
+        };
+        let Some(base) = store.profile(&store.active_profile_id).cloned() else {
+            return false;
+        };
+        let mut profile = profile_for_game(&store, &base, game, art);
+        if profile
+            .art
+            .as_ref()
+            .is_some_and(|a| a.len() > crate::model::MAX_ART_LEN)
+        {
+            profile.art = None;
+        }
+        store.profiles.push(profile);
+        if state.persist(&store).is_err() {
+            store.profiles.pop();
+            return false;
+        }
+    }
+    let _ = app.emit(STORE_EVENT, ());
+    crate::tray::refresh(app);
+    true
+}
+
+fn run(app: AppHandle) {
+    // The profile to go back to, and the one switched to automatically.
+    let mut back_to: Option<String> = None;
+    let mut switched_to: Option<String> = None;
+    // Installed Steam games, re-read every few minutes.
+    let mut steam: Vec<Game> = Vec::new();
+    let mut steam_read: Option<Instant> = None;
+    // Steam games running at the last check.
+    let mut running_before: Vec<String> = Vec::new();
+    loop {
+        thread::sleep(Duration::from_millis(1500));
+        let state = app.state::<AppState>();
+        let (profiles, active, auto_add) = match state.store.lock() {
+            Ok(s) => (
+                s.profiles.clone(),
+                s.active_profile_id.clone(),
+                s.settings.auto_add_games,
+            ),
+            Err(_) => return,
+        };
+        if !auto_add && !profiles.iter().any(|p| p.auto_switch) && switched_to.is_none() {
+            continue;
+        }
+        // None: FreeTheInput itself is in front; change nothing.
+        let Some(now) = programs_now() else {
+            continue;
+        };
+        if auto_add && pick(&profiles, &now).is_none() {
+            let stale = match steam_read {
+                None => true,
+                Some(t) => t.elapsed() > Duration::from_secs(180),
+            };
+            if stale {
+                steam = games::steam_games();
+                steam_read = Some(Instant::now());
+            }
+            let found = new_game(&steam, &profiles, &now, &running_before).cloned();
+            running_before = running_games(&steam, &now);
+            if let Some(game) = found {
+                // Switched to on the next check.
+                add_game_profile(&app, &game);
+                continue;
+            }
+        } else if auto_add {
+            running_before = running_games(&steam, &now);
+        }
+        match pick(&profiles, &now) {
+            Some(target) if target.id != active => {
+                if switched_to.is_none() {
+                    back_to = Some(active.clone());
+                }
+                switched_to = Some(target.id.clone());
+                set_active(&app, &target.id);
+            }
+            Some(target) => switched_to = Some(target.id.clone()),
+            None => {
+                if let Some(auto) = switched_to.take() {
+                    // Only go back if you didn't pick another profile meanwhile.
+                    if let Some(previous) = back_to.take() {
+                        if auto == active && profiles.iter().any(|p| p.id == previous) {
+                            set_active(&app, &previous);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Makes a profile active, saves, sends it to the devices and tells the
+/// window and the tray.
+pub fn set_active(app: &AppHandle, id: &str) {
+    let state = app.state::<AppState>();
+    let (settings, profile, shared) = {
+        let Ok(mut store) = state.store.lock() else {
+            return;
+        };
+        store.active_profile_id = id.to_string();
+        let _ = state.persist(&store);
+        (
+            store.settings.clone(),
+            store.profile(id).cloned(),
+            store.shared_macros.clone(),
+        )
+    };
+    if let Some(profile) = profile {
+        let _ = devices::apply(&settings, &profile, &shared, &state.sources);
+    }
+    let _ = app.emit(STORE_EVENT, ());
+    crate::tray::refresh(app);
+}
+
+/// The programs that count right now, as normalized paths: the program in
+/// front (Windows), or every running program with its folders (Linux).
+fn programs_now() -> Option<Vec<String>> {
+    #[cfg(windows)]
+    {
+        let path = win::foreground_program()?;
+        let own = std::env::current_exe().ok()?;
+        if normalize(&path) == normalize(&own.to_string_lossy()) {
+            return None;
+        }
+        Some(vec![normalize(&path)])
+    }
+    #[cfg(target_os = "linux")]
+    {
+        Some(
+            linux::running()
+                .into_iter()
+                .map(|p| normalize(&p))
+                .collect(),
+        )
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        None
+    }
+}
+
+/// Programs to offer when linking a game: (full path, window title).
+pub fn running_programs() -> Vec<(String, Option<String>)> {
+    #[cfg(windows)]
+    {
+        win::windows_open()
+    }
+    #[cfg(target_os = "linux")]
+    {
+        linux::programs().into_iter().map(|p| (p, None)).collect()
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        Vec::new()
+    }
+}
+
+#[cfg(windows)]
+mod win {
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetForegroundWindow() -> isize;
+        fn GetWindowThreadProcessId(hwnd: isize, pid: *mut u32) -> u32;
+        fn EnumWindows(callback: extern "system" fn(isize, isize) -> i32, data: isize) -> i32;
+        fn IsWindowVisible(hwnd: isize) -> i32;
+        fn GetWindowTextW(hwnd: isize, text: *mut u16, max: i32) -> i32;
+    }
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> isize;
+        fn QueryFullProcessImageNameW(
+            process: isize,
+            flags: u32,
+            name: *mut u16,
+            size: *mut u32,
+        ) -> i32;
+        fn CloseHandle(handle: isize) -> i32;
+    }
+
+    fn process_path(pid: u32) -> Option<String> {
+        if pid == 0 {
+            return None;
+        }
+        // SAFETY: plain Win32 calls with buffers of the size we pass.
+        unsafe {
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if h == 0 {
+                return None;
+            }
+            let mut buf = [0u16; 1024];
+            let mut len = buf.len() as u32;
+            let ok = QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut len) != 0;
+            CloseHandle(h);
+            ok.then(|| String::from_utf16_lossy(&buf[..len as usize]))
+        }
+    }
+
+    fn window_pid(hwnd: isize) -> u32 {
+        let mut pid = 0u32;
+        // SAFETY: writes one u32.
+        unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
+        pid
+    }
+
+    /// Full path of the program whose window is in front.
+    pub fn foreground_program() -> Option<String> {
+        // SAFETY: no arguments.
+        let hwnd = unsafe { GetForegroundWindow() };
+        if hwnd == 0 {
+            return None;
+        }
+        process_path(window_pid(hwnd))
+    }
+
+    extern "system" fn collect(hwnd: isize, data: isize) -> i32 {
+        // SAFETY: `data` is the Vec passed by windows_open, alive for the call.
+        let list = unsafe { &mut *(data as *mut Vec<(isize, String)>) };
+        // SAFETY: plain Win32 calls with a buffer of the size we pass.
+        unsafe {
+            if IsWindowVisible(hwnd) != 0 {
+                let mut buf = [0u16; 256];
+                let n = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
+                if n > 0 {
+                    list.push((hwnd, String::from_utf16_lossy(&buf[..n as usize])));
+                }
+            }
+        }
+        1
+    }
+
+    /// Programs with a visible, titled window: (path, title).
+    pub fn windows_open() -> Vec<(String, Option<String>)> {
+        let mut windows: Vec<(isize, String)> = Vec::new();
+        // SAFETY: the callback only runs during this call.
+        unsafe { EnumWindows(collect, &mut windows as *mut _ as isize) };
+        windows
+            .into_iter()
+            .filter_map(|(hwnd, title)| {
+                let path = process_path(window_pid(hwnd))?;
+                let lower = path.to_ascii_lowercase();
+                // Windows' own background windows aren't games.
+                if lower.contains(r"\windows\") && !lower.contains("steamapps") {
+                    return None;
+                }
+                Some((path, Some(title)))
+            })
+            .collect()
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod linux {
+    use std::fs;
+    use std::os::unix::fs::MetadataExt;
+
+    /// Our own user's processes, as /proc/<pid> folders.
+    fn own_processes() -> Vec<std::path::PathBuf> {
+        let Ok(me) = fs::metadata("/proc/self") else {
+            return Vec::new();
+        };
+        let Ok(entries) = fs::read_dir("/proc") else {
+            return Vec::new();
+        };
+        entries
+            .flatten()
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .bytes()
+                    .all(|b| b.is_ascii_digit())
+            })
+            .filter(|e| e.metadata().map(|m| m.uid() == me.uid()).unwrap_or(false))
+            .map(|e| e.path())
+            .collect()
+    }
+
+    /// Every running program's path, folder and arguments that look like
+    /// paths (Proton games show up as "Z:\...\game.exe" or by folder).
+    pub fn running() -> Vec<String> {
+        let mut out = Vec::new();
+        for p in own_processes() {
+            if let Ok(exe) = fs::read_link(p.join("exe")) {
+                out.push(exe.to_string_lossy().into_owned());
+            }
+            if let Ok(cwd) = fs::read_link(p.join("cwd")) {
+                let cwd = cwd.to_string_lossy().into_owned();
+                if cwd.contains("steamapps") {
+                    out.push(cwd);
+                }
+            }
+            if let Ok(cmd) = fs::read(p.join("cmdline")) {
+                for arg in cmd.split(|b| *b == 0) {
+                    let arg = String::from_utf8_lossy(arg);
+                    if arg.contains('/') || arg.contains('\\') {
+                        out.push(arg.into_owned());
+                    }
+                }
+            }
+        }
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    /// Running programs worth offering as games (not system ones).
+    pub fn programs() -> Vec<String> {
+        let system = [
+            "/usr/lib",
+            "/usr/libexec",
+            "/usr/sbin",
+            "/sbin",
+            "/lib",
+            "/usr/bin/",
+        ];
+        let mut out: Vec<String> = own_processes()
+            .into_iter()
+            .filter_map(|p| fs::read_link(p.join("exe")).ok())
+            .map(|e| e.to_string_lossy().into_owned())
+            .filter(|e| !system.iter().any(|s| e.starts_with(s)))
+            .collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn game(id: &str, name: Option<&str>, path: Option<&str>) -> Profile {
+        let mut p = Profile::new(id, id);
+        p.auto_switch = true;
+        p.linked_game = name.map(str::to_string);
+        p.game_path = path.map(str::to_string);
+        p
+    }
+
+    #[test]
+    fn matches_by_folder_program_or_name() {
+        let cs = game(
+            "cs",
+            Some("Counter-Strike 2"),
+            Some(r"C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive"),
+        );
+        let in_cs = normalize(
+            r"C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive\game\bin\win64\cs2.exe",
+        );
+        assert!(matches(&cs, std::slice::from_ref(&in_cs)));
+        // A folder whose name only starts the same isn't inside it.
+        let other = normalize(
+            r"C:\Program Files (x86)\Steam\steamapps\common\Counter-Strike Global Offensive 2\x.exe",
+        );
+        assert!(!matches(&cs, &[other]));
+
+        let by_name = game("osu", Some("osu!.exe"), None);
+        assert!(matches(&by_name, &[normalize(r"D:\Games\osu!\osu!.exe")]));
+        assert!(!matches(&by_name, &[normalize(r"D:\Games\osu!\other.exe")]));
+
+        let mut off = cs.clone();
+        off.auto_switch = false;
+        assert!(!matches(&off, &[in_cs]));
+        // Nothing linked never matches anything.
+        assert!(!matches(&game("x", None, None), &[normalize("C:/a.exe")]));
+    }
+
+    #[test]
+    fn picks_the_first_matching_profile() {
+        let profiles = vec![
+            game("a", Some("a.exe"), None),
+            game("b", Some("b.exe"), None),
+        ];
+        let now = vec![normalize("/opt/b.exe")];
+        assert_eq!(pick(&profiles, &now).map(|p| p.id.as_str()), Some("b"));
+        assert!(pick(&profiles, &[normalize("/opt/c.exe")]).is_none());
+    }
+
+    fn steam_game(name: &str, path: &str) -> Game {
+        Game {
+            name: name.into(),
+            exe: None,
+            path: path.into(),
+            app_id: Some("1".into()),
+            source: "steam".into(),
+        }
+    }
+
+    #[test]
+    fn finds_a_new_steam_game_once() {
+        let steam = vec![
+            steam_game("Alpha", "C:/Steam/steamapps/common/Alpha"),
+            steam_game("Beta", "C:/Steam/steamapps/common/Beta"),
+        ];
+        let now = vec![normalize(r"C:\Steam\steamapps\common\Beta\bin\beta.exe")];
+        let mut profiles = vec![Profile::new("default", "Default")];
+        assert_eq!(
+            new_game(&steam, &profiles, &now, &[]).map(|g| g.name.as_str()),
+            Some("Beta")
+        );
+        // Not again while it has a profile (even with switching off).
+        let mut linked = Profile::new("b", "Beta");
+        linked.game_path = Some(r"C:\Steam\steamapps\common\Beta".into());
+        profiles.push(linked);
+        assert!(new_game(&steam, &profiles, &now, &[]).is_none());
+        // Its profile deleted while the game runs: not straight back...
+        let before = running_games(&steam, &now);
+        assert!(new_game(&steam, &profiles[..1], &now, &before).is_none());
+        // ...but the next time the game starts.
+        assert!(new_game(&steam, &profiles[..1], &now, &[]).is_some());
+        // Nothing running from a Steam folder: nothing to add.
+        let notepad = [normalize("C:/Windows/notepad.exe")];
+        assert!(new_game(&steam, &profiles[..1], &notepad, &[]).is_none());
+    }
+
+    #[test]
+    fn a_game_profile_copies_the_one_in_use() {
+        use crate::model::{Binding, Macro};
+        let mut store = Store::new_default();
+        let mut base = store.profiles[0].clone();
+        base.mouse.dpi_stages = vec![1200];
+        base.macros = vec![Macro {
+            id: "m1".into(),
+            ..Macro::default()
+        }];
+        base.mouse.bindings = vec![Binding {
+            input: "g6".into(),
+            action: Action::Macro { id: "m1".into() },
+            label: None,
+        }];
+        store.profiles.push({
+            let mut p = Profile::new("x", "Beta");
+            p.color = "#000000".into();
+            p
+        });
+        let game = steam_game("Beta", "C:/Steam/steamapps/common/Beta");
+        let p = profile_for_game(
+            &store,
+            &base,
+            &game,
+            Some("data:image/jpeg;base64,AA".into()),
+        );
+        assert_eq!(p.name, "Beta 2");
+        assert_eq!(p.linked_game.as_deref(), Some("Beta"));
+        assert!(p.auto_switch);
+        assert_eq!(p.mouse.dpi_stages, vec![1200]);
+        assert_ne!(p.id, base.id);
+        assert_ne!(p.macros[0].id, "m1");
+        assert_eq!(
+            p.mouse.bindings[0].action,
+            Action::Macro {
+                id: p.macros[0].id.clone()
+            }
+        );
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn proton_paths_match_linux_folders() {
+        let p = game(
+            "g",
+            None,
+            Some("/home/me/.local/share/Steam/steamapps/common/Game"),
+        );
+        let wine = normalize(r"Z:\home\me\.local\share\Steam\steamapps\common\Game\Game.exe");
+        assert!(matches(&p, &[wine]));
+    }
+}

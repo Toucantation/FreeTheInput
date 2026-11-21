@@ -1,7 +1,7 @@
 // @ts-check
 // Home screen: connected devices and the profile grid.
 
-import { TILE_COLORS, newProfile, uniqueName } from '../model.js';
+import { TILE_COLORS, newProfile, profileArt, uniqueName } from '../model.js';
 import { esc, icon, keyboardSvg, mouseSvg } from '../ui.js';
 
 /** @type {import('../main.js').View} */
@@ -45,7 +45,7 @@ export const devicesView = {
         return `
         <a class="profile-tile ${isActive ? 'active' : ''}" href="#/profile/${encodeURIComponent(p.id)}">
           <div class="art" style="background:${esc(p.color)}">
-            ${esc(p.name.charAt(0).toUpperCase())}
+            ${profileArt(p, esc)}
             ${isActive ? '<span class="badge">Active</span>' : ''}
           </div>
           <div class="meta"><b>${esc(p.name)}</b><span>${p.linkedGame ? esc(p.linkedGame) : 'No linked game'}</span></div>
@@ -55,24 +55,20 @@ export const devicesView = {
 
     return `
       <section class="stack gap-24" aria-labelledby="devices-h">
-        <div class="row between wrap gap-16">
+        <div class="row wrap gap-16">
           <h1 id="devices-h">Connected Devices</h1>
-          <div class="row gap-12">
-            <span class="muted">${devices.length} ${devices.length === 1 ? 'device' : 'devices'} detected</span>
-            <button type="button" class="btn small" data-action="rescan">Refresh</button>
-          </div>
+          <button type="button" class="btn small" data-action="rescan">Refresh</button>
+          <span class="muted">${devices.length} ${devices.length === 1 ? 'device' : 'devices'} detected</span>
         </div>
         ${banner}
         <div class="device-grid">${cards}</div>
       </section>
 
       <section class="stack gap-20" aria-labelledby="profiles-h">
-        <div class="section-head">
-          <div class="row gap-12" style="align-items:baseline">
-            <h2 id="profiles-h" style="font-size:30px">Profiles</h2>
-            <span class="muted">Active: ${esc(active.name)}</span>
-          </div>
+        <div class="section-head" style="justify-content:flex-start">
+          <h2 id="profiles-h" style="font-size:30px">Profiles</h2>
           <button type="button" class="btn primary" data-action="add-profile">${icon('plus', 18)} Add Profile</button>
+          <span class="muted">Active: ${esc(active.name)}</span>
         </div>
         <div class="profile-grid">${tiles}</div>
       </section>`;

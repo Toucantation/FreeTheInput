@@ -9,12 +9,13 @@
 //!
 //! More sources (libratbag for DPI and buttons, direct USB) will plug in here.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 use serde::Serialize;
 
 use crate::actions;
+use crate::kbhook;
 use crate::logitech;
 use crate::model::{Action, AppSettings, Effect, Lighting, Macro, Profile};
 use crate::openrgb::{self, LightingRequest, Look};
@@ -90,11 +91,19 @@ pub struct SourceState {
     pub sent_dpi: Mutex<HashMap<String, logitech::HostRequest>>,
 }
 
+/// A Logitech G-key ("G1" ... "G32"), as the keyboard tab names them.
+fn is_gkey(code: &str) -> bool {
+    code.strip_prefix('G')
+        .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+}
+
 /// Forgets everything sent to devices, so it's all sent again (used when a
 /// wireless device wakes up, or you come back after a while: sleeping
 /// devices may have turned their lights off).
 pub fn forget_all(state: &SourceState) {
     clear_sent(&state.sent);
+    logitech::forget_lights_on();
+    logitech::forget_gkeys();
     if let Ok(mut dpi) = state.sent_dpi.lock() {
         dpi.clear();
     }
@@ -136,7 +145,12 @@ pub fn scan(settings: &AppSettings, state: &SourceState, force: bool) -> DeviceS
     let mut direct_models = Vec::new();
     if settings.logitech_enabled {
         let (found, detail) = logitech::scan(&state.logitech, force);
-        for f in found.iter().filter(|f| f.is_mouse() || f.is_keyboard()) {
+        // Devices only found for "keep lights on" aren't listed.
+        for f in found
+            .iter()
+            .filter(|f| f.is_mouse() || f.is_keyboard())
+            .filter(|f| f.lighting.is_some() || f.dpi.is_some())
+        {
             if f.lighting.is_some() {
                 direct_models.extend(logitech::model_token(&f.name));
             }
@@ -230,14 +244,20 @@ pub fn apply(
     let mouse = lighting_request(&profile.mouse.lighting);
     let keyboard = lighting_request(&profile.keyboard.lighting);
 
+    let setup = actions::Setup::from_profile(profile, shared_macros);
+    let keyboard_codes = setup.keyboard_codes();
+    let mut capturing = false;
     let mut direct_models = Vec::new();
     if settings.logitech_enabled {
         let found = state.logitech.lock().map(|c| c.found()).unwrap_or_default();
         for f in found.iter().filter(|f| f.lighting.is_some()) {
             direct_models.extend(logitech::model_token(&f.name));
         }
+        // Before the lighting: it decides how the lights are taken.
+        log.extend(logitech::keep_lights_on(&found, settings.keep_lights_on));
+        let gkeys_changed = keyboard_codes.iter().any(|c| is_gkey(c));
+        log.extend(logitech::apply_gkeys(&found, gkeys_changed));
         let m = &profile.mouse;
-        let setup = actions::Setup::from_profile(profile, shared_macros);
         let host = logitech::HostRequest {
             takeover: settings.logitech_dpi_takeover,
             dpi: m.dpi_stages.get(m.active_dpi_stage).copied().unwrap_or(800),
@@ -264,12 +284,20 @@ pub fn apply(
             &|key, req| already_sent(&state.sent, key, req),
             &|key, req| remember_sent(&state.sent, key, req),
         ));
-        let capturing = !host.captured.is_empty() && found.iter().any(|f| f.buttons.is_some());
-        if let Some(problem) = actions::configure(setup) {
-            if capturing {
-                log.push(format!("Buttons: {problem}"));
-            }
+        capturing = !host.captured.is_empty() && found.iter().any(|f| f.buttons.is_some());
+    }
+    // What changed buttons and keys do (actions.rs), and which keyboard keys
+    // are changed (kbhook.rs).
+    let remapping = !keyboard_codes.is_empty();
+    if let Some(problem) = actions::configure(setup) {
+        if capturing || remapping {
+            log.push(format!("Buttons and keys: {problem}"));
         }
+    }
+    // G-keys are handled above; the keyboard hook takes the ordinary keys.
+    let ordinary: HashSet<String> = keyboard_codes.into_iter().filter(|c| !is_gkey(c)).collect();
+    if let Some(note) = kbhook::set_remapped(ordinary) {
+        log.push(format!("Keyboard: {note}"));
     }
     if settings.openrgb_enabled {
         match apply_openrgb(settings, mouse, keyboard, &state.sent, &direct_models) {
@@ -585,7 +613,7 @@ mod tests {
             openrgb_port: port,
             demo_devices: demo,
             logitech_enabled: false,
-            logitech_dpi_takeover: false,
+            ..AppSettings::default()
         }
     }
 

@@ -9,7 +9,7 @@ import { clone, defaultSettings, defaultStore } from './model.js';
 /** @typedef {import('./model.js').Device} Device */
 /** @typedef {import('./model.js').AppSettings} AppSettings */
 /** @typedef {{devices: Device[], sources: import('./model.js').SourceStatus[]}} DeviceScan */
-/** @typedef {{version: string, configPath: string, portable: boolean}} AppInfo */
+/** @typedef {{version: string, configPath: string, portable: boolean, os?: string, tray?: boolean}} AppInfo */
 
 const tauri = /** @type {any} */ (window).__TAURI__;
 
@@ -108,6 +108,16 @@ export async function logitechDiagnostics() {
 }
 
 /**
+ * Records what Logitech devices send for a number of seconds. Only listens.
+ * @param {number} seconds
+ * @returns {Promise<string>}
+ */
+export async function logitechListen(seconds) {
+  if (isDesktop) return invoke('logitech_listen', { seconds });
+  return 'Listening is only available in the desktop app.';
+}
+
+/**
  * Calls `callback` whenever the app notices devices being plugged in,
  * unplugged, or OpenRGB's device list changing.
  * @param {() => void} callback
@@ -115,6 +125,49 @@ export async function logitechDiagnostics() {
 export function onDevicesChanged(callback) {
   if (isDesktop && tauri.event && tauri.event.listen) {
     tauri.event.listen('devices-changed', () => callback());
+  }
+}
+
+/**
+ * @typedef {Object} Game
+ * @property {string} name
+ * @property {string|null} exe
+ * @property {string} path
+ * @property {string|null} appId
+ * @property {'steam'|'program'} source
+ */
+
+/** Installed Steam games. @returns {Promise<Game[]>} */
+export async function listSteamGames() {
+  if (isDesktop) return invoke('list_steam_games');
+  return [];
+}
+
+/** Programs open right now. @returns {Promise<Game[]>} */
+export async function listOpenPrograms() {
+  if (isDesktop) return invoke('list_open_programs');
+  return [];
+}
+
+/**
+ * A picture for a game (Steam art or program icon) as a data: URL.
+ * @param {string|null} appId
+ * @param {string|null} path
+ * @returns {Promise<string|null>}
+ */
+export async function gameArt(appId, path) {
+  if (isDesktop) return invoke('game_art', { appId, path });
+  return null;
+}
+
+/**
+ * Calls back when the saved data changed outside the window (e.g. a game's
+ * profile was switched to automatically).
+ * @param {() => void} callback
+ */
+export function onStoreChanged(callback) {
+  if (isDesktop && tauri.event && tauri.event.listen) {
+    tauri.event.listen('store-changed', () => callback());
   }
 }
 
@@ -132,7 +185,7 @@ export function onMouseButton(callback) {
 /** @returns {Promise<AppInfo>} */
 export async function appInfo() {
   if (isDesktop) return invoke('app_info');
-  return { version: '0.1.0', configPath: '', portable: false };
+  return { version: '0.1.0', configPath: '', portable: false, os: '' };
 }
 
 /**

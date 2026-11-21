@@ -8,6 +8,29 @@ import { esc, icon, toast, toggle } from '../ui.js';
 let confirmReset = false;
 /** Last Logitech diagnostics report, shown until the app is closed. */
 let diagnostics = '';
+/** How long "Listen" records, in seconds. */
+let listenSeconds = 20;
+/** What the Logitech tools are doing now: '', 'diagnose' or 'listen'. */
+let busy = '';
+/** Seconds left while listening. */
+let listenLeft = 0;
+
+/**
+ * Adds a section to the report (newest at the bottom), so copying always
+ * includes every run.
+ * @param {string} text
+ */
+function addToReport(text) {
+  const time = new Date().toLocaleTimeString();
+  const section = `──── ${time} ────\n${text.trimEnd()}`;
+  diagnostics = diagnostics ? `${diagnostics}\n\n${section}` : section;
+}
+
+/** Text of the Listen button. */
+function listenLabel() {
+  if (busy !== 'listen') return 'Listen';
+  return listenLeft > 0 ? `Listening… ${listenLeft} s left — press your keys now` : 'Finishing…';
+}
 
 /** @type {import('../main.js').View} */
 export const settingsView = {
@@ -37,9 +60,29 @@ export const settingsView = {
             <span class="dot" style="margin-top:6px;background:${logi && logi.connected ? 'var(--accent)' : 'var(--muted)'}"></span>
             <span>${logi ? esc(logi.detail) : 'Checking…'}</span>
           </div>
+          <div class="setting-row">
+            <div class="stack gap-4">
+              <span class="label" id="lights-l">Keep lights on</span>
+              <span class="muted small">Stops Logitech mice and keyboards from dimming and turning their lights off when you're idle. Wireless devices use more battery.</span>
+            </div>
+            ${toggle({ action: 'lights', checked: s.keepLightsOn, labelledBy: 'lights-l' })}
+          </div>
           <div class="row wrap gap-12">
-            <button type="button" class="btn" data-action="diagnose">Run Logitech diagnostics</button>
-            ${diagnostics ? '<button type="button" class="btn" data-action="copy-diag">Copy report</button>' : ''}
+            <button type="button" class="btn" data-action="diagnose"${busy ? ' disabled' : ''}>${busy === 'diagnose' ? 'Checking devices…' : 'Run Logitech diagnostics'}</button>
+            ${diagnostics ? `<button type="button" class="btn" data-action="copy-diag"${busy ? ' disabled' : ''}>Copy report</button>
+            <button type="button" class="btn" data-action="clear-diag"${busy ? ' disabled' : ''}>Clear</button>` : ''}
+          </div>
+          <div class="setting-row">
+            <div class="stack gap-4">
+              <span class="label" id="listen-l">Listen to keys</span>
+              <span class="muted small">Records everything your Logitech devices send while you press keys, for working out keys FreeTheInput can't use yet (like G1–G5 on a G915 X). It only listens and changes nothing. The result is added to the bottom of the report.</span>
+            </div>
+            <div class="row gap-8">
+              <select class="input" data-change="listen-length" aria-labelledby="listen-l" style="width:auto"${busy ? ' disabled' : ''}>
+                ${[10, 20, 60, 120].map((n) => `<option value="${n}"${n === listenSeconds ? ' selected' : ''}>${n} seconds</option>`).join('')}
+              </select>
+              <button type="button" class="btn" data-action="listen"${busy ? ' disabled' : ''}>${listenLabel()}</button>
+            </div>
           </div>
           ${diagnostics ? `<textarea id="diag" class="input" readonly spellcheck="false" style="min-height:220px;padding:12px;font-family:ui-monospace,Consolas,monospace;font-size:12px;line-height:1.5;white-space:pre">${esc(diagnostics)}</textarea>` : ''}` : ''}
 
@@ -84,7 +127,7 @@ export const settingsView = {
             </div>
             ${toggle({ action: 'demo', checked: s.demoDevices, labelledBy: 'demo-l' })}
           </div>
-          <p class="muted small">DPI, polling rate, button mapping and macros work on Logitech mice with built-in profiles (like the G903): turn on <b>Control from FreeTheInput</b> under Manage DPI or Map Keybinds in a profile. Changing keyboard keys is coming next.</p>
+          <p class="muted small">DPI, polling rate, button mapping and macros work on Logitech mice with built-in profiles (like the G903): turn on <b>Control from FreeTheInput</b> under Manage DPI or Map Keybinds in a profile. Changed keyboard keys work on any keyboard on Windows (Linux is coming).</p>
           ${ctx.lastApply.length ? `
           <details class="notice">
             <summary style="cursor:pointer;font-weight:600;color:#fff">Last sent to your devices</summary>
@@ -113,6 +156,31 @@ export const settingsView = {
             </label>
           </div>
           <p class="muted small">Export saves every profile and macro to one file you can back up or move to another computer. Importing replaces what's here now.</p>
+          <h2 id="games-h" style="padding-top:14px;border-top:1px solid var(--line)">Games</h2>
+          <div class="setting-row">
+            <div class="stack gap-4">
+              <span class="label" id="addgames-l">Add a profile when a new Steam game starts</span>
+              <span class="muted small">A copy of the profile you're using, named after the game, with its picture. It's used while you play. A deleted game profile comes back the next time you play that game.</span>
+            </div>
+            ${toggle({ action: 'add-games', checked: s.autoAddGames, labelledBy: 'addgames-l' })}
+          </div>
+          <h2 id="app-h" style="padding-top:14px;border-top:1px solid var(--line)">Running in the background</h2>
+          <div class="setting-row">
+            <div class="stack gap-4">
+              <span class="label" id="tray-l">Keep running in the tray when the window is closed</span>
+              <span class="muted small">${info.tray === false
+                ? "Your desktop has no tray, so closing the window quits FreeTheInput."
+                : 'Buttons, keys, lighting and game switching keep working. Quit from the tray icon.'}</span>
+            </div>
+            ${toggle({ action: 'tray', checked: s.closeToTray, labelledBy: 'tray-l' })}
+          </div>
+          <div class="setting-row">
+            <div class="stack gap-4">
+              <span class="label" id="boot-l">Start with my computer</span>
+              <span class="muted small">Starts in the tray when you log in.${info.portable ? ' For the portable version, keep it in the same folder.' : ''}</span>
+            </div>
+            ${toggle({ action: 'boot', checked: s.startWithComputer, labelledBy: 'boot-l' })}
+          </div>
           <div class="setting-row" style="padding-top:14px;border-top:1px solid var(--line)">
             <span class="label">Start over</span>
             <button type="button" class="btn danger ${confirmReset ? 'confirm' : ''}" data-action="reset">${confirmReset ? 'Click again to erase everything' : 'Reset all profiles'}</button>
@@ -127,14 +195,46 @@ export const settingsView = {
       await ctx.commit();
       await ctx.rescan(true);
     },
-    async diagnose(el, ctx) {
-      el.setAttribute('disabled', '');
-      el.textContent = 'Checking devices…';
+    async diagnose(_el, ctx) {
+      if (busy) return;
+      busy = 'diagnose';
+      ctx.rerender();
       try {
-        diagnostics = await api.logitechDiagnostics();
+        addToReport(await api.logitechDiagnostics());
       } catch (err) {
-        diagnostics = `Diagnostics failed: ${err}`;
+        addToReport(`Diagnostics failed: ${err}`);
       }
+      busy = '';
+      ctx.rerender();
+    },
+    'listen-length'(el) {
+      if (el instanceof HTMLSelectElement) listenSeconds = Number(el.value) || 20;
+    },
+    async listen(_el, ctx) {
+      if (busy) return;
+      busy = 'listen';
+      listenLeft = listenSeconds;
+      ctx.rerender();
+      // Updates the button in place (the page may have been redrawn).
+      const timer = setInterval(() => {
+        listenLeft = Math.max(0, listenLeft - 1);
+        const button = document.querySelector('[data-action="listen"]');
+        if (button) button.textContent = listenLabel();
+      }, 1000);
+      try {
+        addToReport(await api.logitechListen(listenSeconds));
+        toast('Listening finished. The result is at the bottom of the report.');
+      } catch (err) {
+        addToReport(`Listening failed: ${err}`);
+      }
+      clearInterval(timer);
+      busy = '';
+      ctx.rerender();
+      const area = document.getElementById('diag');
+      if (area) area.scrollTop = area.scrollHeight;
+    },
+    'clear-diag'(_el, ctx) {
+      diagnostics = '';
       ctx.rerender();
     },
     async 'copy-diag'() {
@@ -151,6 +251,26 @@ export const settingsView = {
       ctx.store.settings.openrgbEnabled = !ctx.store.settings.openrgbEnabled;
       await ctx.commit();
       await ctx.rescan();
+    },
+    async 'add-games'(_el, ctx) {
+      ctx.store.settings.autoAddGames = !ctx.store.settings.autoAddGames;
+      await ctx.commit();
+    },
+    async lights(_el, ctx) {
+      ctx.store.settings.keepLightsOn = !ctx.store.settings.keepLightsOn;
+      await ctx.commit();
+    },
+    async tray(_el, ctx) {
+      ctx.store.settings.closeToTray = !ctx.store.settings.closeToTray;
+      await ctx.commit();
+    },
+    async boot(_el, ctx) {
+      const want = !ctx.store.settings.startWithComputer;
+      ctx.store.settings.startWithComputer = want;
+      await ctx.commit();
+      if (api.isDesktop && ctx.store.settings.startWithComputer !== want) {
+        toast("Couldn't change starting with the computer.", 'error');
+      }
     },
     async demo(_el, ctx) {
       ctx.store.settings.demoDevices = !ctx.store.settings.demoDevices;

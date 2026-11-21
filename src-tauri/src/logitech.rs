@@ -2,6 +2,7 @@
 //! a wireless receiver, using HID++ (see hidpp.rs). This is what makes
 //! wireless lighting work where OpenRGB only supports a cable.
 
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::collections::HashMap;
 use std::ffi::CString;
@@ -126,6 +127,11 @@ pub struct Found {
     pub buttons: Option<ButtonCaps>,
     /// Wireless status feature (0x1D4B): says when the device reconnects.
     pub status_index: Option<u8>,
+    /// RGB Effects (0x8071), on any device: used to keep its lights on even
+    /// when its colors come from elsewhere (OpenRGB).
+    pub rgb_index: Option<u8>,
+    /// G-keys (0x8010) on keyboards: feature index and how many.
+    pub gkeys: Option<(u8, u8)>,
 }
 
 /// A mouse's button spy: its feature index and number of buttons.
@@ -338,6 +344,14 @@ fn probe_slot(
     });
 
     let status_index = dev.feature_index(feature::WIRELESS_STATUS)?;
+    let rgb_index = dev.feature_index(feature::RGB_EFFECTS)?;
+    let gkeys = match dev.feature_index(feature::GKEYS)? {
+        Some(i) if !is_mouse => match dev.gkey_count(i) {
+            Ok(n) if n > 0 => Some((i, n.min(32))),
+            _ => None,
+        },
+        _ => None,
+    };
     let dpi = match (is_mouse, dev.feature_index(feature::ADJUSTABLE_DPI)?) {
         (true, Some(index)) => {
             let range = dev.dpi_range(index)?;
@@ -373,7 +387,7 @@ fn probe_slot(
         _ => None,
     };
 
-    if lighting.is_none() && dpi.is_none() {
+    if lighting.is_none() && dpi.is_none() && rgb_index.is_none() && gkeys.is_none() {
         return Ok(None);
     }
     Ok(Some(Found {
@@ -391,7 +405,361 @@ fn probe_slot(
         dpi,
         buttons,
         status_index,
+        rgb_index,
+        gkeys,
     }))
+}
+
+/// What "keep lights on" last set on each device (key → on).
+fn lights_set() -> &'static Mutex<HashMap<String, bool>> {
+    static S: OnceLock<Mutex<HashMap<String, bool>>> = OnceLock::new();
+    S.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Devices whose lights are kept on: (path, slot, RGB Effects index).
+fn lights_targets() -> &'static Mutex<Vec<(CString, u8, u8)>> {
+    static T: OnceLock<Mutex<Vec<(CString, u8, u8)>>> = OnceLock::new();
+    T.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+/// Forgets what "keep lights on" set, so it's set again (after a wake).
+pub fn forget_lights_on() {
+    if let Ok(mut s) = lights_set().lock() {
+        s.clear();
+    }
+}
+
+/// Takes (or gives back) the power modes of a device's lights and, when
+/// taking them, sets full lighting. Keeps the other control flags as they
+/// are, so lighting set by OpenRGB isn't disturbed.
+fn set_lights_on(dev: &mut HidppDevice, rgb: u8, on: bool) -> Result<(), hidpp::Error> {
+    let (control, events) = dev.rgb_sw_control(rgb)?;
+    let want = if on {
+        control | hidpp::RGB_POWER_MODES
+    } else {
+        control & !hidpp::RGB_POWER_MODES
+    };
+    if want != control {
+        dev.set_rgb_sw_control(rgb, want, events)?;
+    }
+    if on {
+        dev.set_rgb_power_mode(rgb, hidpp::RGB_FULL)?;
+    }
+    Ok(())
+}
+
+/// "Keep lights on": stops Logitech mice and keyboards from dimming and
+/// turning their lights off when idle (or hands that back to them).
+pub fn keep_lights_on(found: &[Found], on: bool) -> Vec<String> {
+    hidpp::KEEP_LIGHTS_ON.store(on, Ordering::SeqCst);
+    let targets: Vec<&Found> = found.iter().filter(|f| f.rgb_index.is_some()).collect();
+    if let Ok(mut t) = lights_targets().lock() {
+        *t = if on {
+            targets
+                .iter()
+                .filter_map(|f| Some((f.path.clone(), f.slot, f.rgb_index?)))
+                .collect()
+        } else {
+            Vec::new()
+        };
+    }
+    let mut lines = Vec::new();
+    let todo: Vec<&Found> = targets
+        .into_iter()
+        .filter(|f| {
+            lights_set()
+                .lock()
+                .ok()
+                .and_then(|s| s.get(&f.key()).copied())
+                != Some(on)
+        })
+        .collect();
+    if todo.is_empty() {
+        return lines;
+    }
+    let Ok(api) = api() else { return lines };
+    for f in todo {
+        let Some(rgb) = f.rgb_index else { continue };
+        let Ok(d) = api.open_path(&f.path) else {
+            continue;
+        };
+        let mut t = HidTransport(d);
+        let mut dev = HidppDevice {
+            transport: &mut t,
+            index: f.slot,
+            timeout: APPLY_TIMEOUT,
+        };
+        match set_lights_on(&mut dev, rgb, on) {
+            Ok(()) => {
+                if let Ok(mut s) = lights_set().lock() {
+                    s.insert(f.key(), on);
+                }
+                if on {
+                    lines.push(format!("{}: lights kept on", f.name));
+                }
+            }
+            // Asleep: tried again at the next send.
+            Err(e) => lines.push(format!("{}: couldn't keep lights on ({e})", f.name)),
+        }
+    }
+    lines
+}
+
+/// While "keep lights on" is on, sets full lighting again every 20 s, in
+/// case a device or another program (OpenRGB) changed it.
+pub fn spawn_keep_lights_on() {
+    let _ = thread::Builder::new()
+        .name("keep-lights-on".into())
+        .spawn(|| loop {
+            thread::sleep(Duration::from_secs(20));
+            if !hidpp::KEEP_LIGHTS_ON.load(Ordering::SeqCst) {
+                continue;
+            }
+            let targets = lights_targets()
+                .lock()
+                .map(|t| t.clone())
+                .unwrap_or_default();
+            for (path, slot, rgb) in targets {
+                let Ok(api) = api() else { break };
+                let Ok(d) = api.open_path(&path) else {
+                    continue;
+                };
+                let mut t = HidTransport(d);
+                let mut dev = HidppDevice {
+                    transport: &mut t,
+                    index: slot,
+                    timeout: PROBE_TIMEOUT,
+                };
+                if dev.set_rgb_power_mode(rgb, hidpp::RGB_FULL).is_err() {
+                    // Control was lost (e.g. it reconnected): take it again.
+                    let _ = set_lights_on(&mut dev, rgb, true);
+                }
+            }
+        });
+}
+
+/// A keyboard whose G-keys FreeTheInput handles: path, slot, G-key feature
+/// index, and its listener's stop switch.
+type GkeyBoard = (CString, u8, u8, Arc<AtomicBool>);
+
+/// Keyboards whose G-keys FreeTheInput handles, by device key.
+fn gkey_listeners() -> &'static Mutex<HashMap<String, GkeyBoard>> {
+    static L: OnceLock<Mutex<HashMap<String, GkeyBoard>>> = OnceLock::new();
+    L.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Takes over the G-keys of Logitech keyboards while the profile changes
+/// any of them (`wanted`), and gives them back otherwise. Their presses
+/// go to the action engine as "kbd:G1", "kbd:G2", ...
+pub fn apply_gkeys(found: &[Found], wanted: bool) -> Vec<String> {
+    let mut lines = Vec::new();
+    let boards: Vec<&Found> = found.iter().filter(|f| f.gkeys.is_some()).collect();
+    if wanted && boards.is_empty() {
+        let keyboards: Vec<&str> = found
+            .iter()
+            .filter(|f| f.is_keyboard())
+            .map(|f| f.name.as_str())
+            .collect();
+        lines.push(if keyboards.is_empty() {
+            "G-keys: no Logitech keyboard found directly (USB or receiver), so G1–G5 can't be taken. Check Settings → Logitech.".to_string()
+        } else {
+            format!(
+                "G-keys: {} doesn't offer its G-keys to software (no G-key feature 0x8010). Please send the Logitech diagnostics report.",
+                keyboards.join(", ")
+            )
+        });
+    }
+    for f in boards {
+        let Some((index, count)) = f.gkeys else {
+            continue;
+        };
+        let key = f.key();
+        let active = gkey_listeners()
+            .lock()
+            .map(|l| {
+                l.get(&key)
+                    .is_some_and(|(_, _, _, stop)| !stop.load(Ordering::SeqCst))
+            })
+            .unwrap_or(false);
+        if active == wanted {
+            continue;
+        }
+        let result = {
+            let Ok(api) = api() else { break };
+            match api.open_path(&f.path) {
+                Ok(d) => {
+                    let mut t = HidTransport(d);
+                    let mut dev = HidppDevice {
+                        transport: &mut t,
+                        index: f.slot,
+                        timeout: APPLY_TIMEOUT,
+                    };
+                    dev.set_gkeys_to_software(index, wanted)
+                }
+                Err(e) => Err(hidpp::Error::Io(e.to_string())),
+            }
+        };
+        match result {
+            Ok(()) if wanted => {
+                let stop = Arc::new(AtomicBool::new(false));
+                if let Ok(mut l) = gkey_listeners().lock() {
+                    l.insert(key.clone(), (f.path.clone(), f.slot, index, stop.clone()));
+                }
+                spawn_gkey_listener(key, f.path.clone(), f.slot, index, count, stop);
+                lines.push(format!(
+                    "{} (keyboard, direct): G-keys handled by FreeTheInput ({count} G-keys, feature index {index:#04x})",
+                    f.name
+                ));
+            }
+            Ok(()) => {
+                if let Ok(mut l) = gkey_listeners().lock() {
+                    if let Some((_, _, _, stop)) = l.remove(&key) {
+                        stop.store(true, Ordering::SeqCst);
+                    }
+                }
+                lines.push(format!(
+                    "{} (keyboard, direct): G-keys back to the keyboard",
+                    f.name
+                ));
+            }
+            Err(e) => lines.push(format!(
+                "{} (keyboard, direct): couldn't take the G-keys ({e})",
+                f.name
+            )),
+        }
+    }
+    lines
+}
+
+/// Forgets which keyboards' G-keys were taken, so they're taken again (after
+/// a wake: the keyboard may have reset).
+pub fn forget_gkeys() {
+    if let Ok(mut l) = gkey_listeners().lock() {
+        for (_, (_, _, _, stop)) in l.drain() {
+            stop.store(true, Ordering::SeqCst);
+        }
+    }
+}
+
+/// Gives every keyboard its G-keys back (when the app closes).
+pub fn release_gkeys() {
+    let all: Vec<(CString, u8, u8)> = match gkey_listeners().lock() {
+        Ok(mut l) => l
+            .drain()
+            .map(|(_, (path, slot, index, stop))| {
+                stop.store(true, Ordering::SeqCst);
+                (path, slot, index)
+            })
+            .collect(),
+        Err(_) => return,
+    };
+    let Ok(api) = api() else { return };
+    for (path, slot, index) in all {
+        if let Ok(d) = api.open_path(&path) {
+            let mut t = HidTransport(d);
+            let mut dev = HidppDevice {
+                transport: &mut t,
+                index: slot,
+                timeout: APPLY_TIMEOUT,
+            };
+            let _ = dev.set_gkeys_to_software(index, false);
+        }
+    }
+}
+
+/// The last G-key report seen (for diagnostics): what the keyboard really
+/// sends when a G-key is pressed.
+fn last_gkey_report() -> &'static Mutex<Option<String>> {
+    static R: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+    R.get_or_init(|| Mutex::new(None))
+}
+
+fn note_gkey_report(r: &[u8]) {
+    let hex: Vec<String> = r.iter().take(12).map(|b| format!("{b:02x}")).collect();
+    if let Ok(mut last) = last_gkey_report().lock() {
+        *last = Some(hex.join(" "));
+    }
+}
+
+/// G-key state for the diagnostics report.
+fn gkey_status() -> String {
+    let handled: Vec<String> = gkey_listeners()
+        .lock()
+        .map(|l| l.keys().cloned().collect())
+        .unwrap_or_default();
+    let last = last_gkey_report()
+        .lock()
+        .ok()
+        .and_then(|l| l.clone())
+        .unwrap_or_else(|| "none yet".into());
+    let handled = if handled.is_empty() {
+        "none".to_string()
+    } else {
+        handled.join(", ")
+    };
+    format!("G-keys handled now: {handled}; last G-key report: {last}")
+}
+
+fn spawn_gkey_listener(
+    key: String,
+    path: CString,
+    slot: u8,
+    index: u8,
+    count: u8,
+    stop: Arc<AtomicBool>,
+) {
+    let _ = thread::Builder::new()
+        .name("logitech-gkeys".into())
+        .spawn(move || {
+            let mut held: u32 = 0;
+            let release_all = |held: &mut u32| {
+                for bit in 0..count.min(32) {
+                    if *held & (1 << bit) != 0 {
+                        hook_button(&key, &format!("kbd:G{}", bit + 1), false);
+                    }
+                }
+                *held = 0;
+            };
+            while !stop.load(Ordering::SeqCst) {
+                let opened = api().ok().and_then(|a| a.open_path(&path).ok());
+                let Some(d) = opened else {
+                    thread::sleep(Duration::from_secs(2));
+                    continue;
+                };
+                let mut t = HidTransport(d);
+                while !stop.load(Ordering::SeqCst) {
+                    match t.read(Duration::from_millis(200)) {
+                        Ok(Some(r)) => {
+                            // Anything from the G-key feature is noted for the
+                            // diagnostics, even in a format not expected here.
+                            if r.len() > 3 && r[1] == slot && r[2] == index {
+                                note_gkey_report(&r);
+                            }
+                            if let Some(now) = hidpp::gkeys_held(&r, slot, index) {
+                                for bit in 0..count.min(32) {
+                                    let mask = 1u32 << bit;
+                                    if (held ^ now) & mask != 0 {
+                                        hook_button(
+                                            &key,
+                                            &format!("kbd:G{}", bit + 1),
+                                            now & mask != 0,
+                                        );
+                                    }
+                                }
+                                held = now;
+                            }
+                        }
+                        Ok(None) => {}
+                        Err(_) => {
+                            release_all(&mut held);
+                            thread::sleep(Duration::from_secs(2));
+                            break;
+                        }
+                    }
+                }
+            }
+            release_all(&mut held);
+        });
 }
 
 /// Sends lighting to Logitech devices. `skip(key, request)` says whether a
@@ -741,22 +1109,28 @@ pub fn set_dpi_now(device: &str, dpi: u32) {
         let (tx, rx) = mpsc::channel::<(String, u32)>();
         thread::spawn(move || {
             while let Ok((device, dpi)) = rx.recv() {
-                let target = controlled().lock().ok().and_then(|c| {
-                    c.get(&device)
-                        .map(|e| (e.path.clone(), e.slot, e.dpi.clone()))
-                });
-                let Some((path, slot, caps)) = target else {
-                    continue;
-                };
+                // A DPI key on the keyboard changes every controlled mouse.
+                let targets: Vec<(CString, u8, DpiCaps)> = controlled()
+                    .lock()
+                    .map(|c| {
+                        let one = c.contains_key(&device);
+                        c.iter()
+                            .filter(|(k, _)| !one || **k == device)
+                            .map(|(_, e)| (e.path.clone(), e.slot, e.dpi.clone()))
+                            .collect()
+                    })
+                    .unwrap_or_default();
                 let Ok(api) = api() else { continue };
-                if let Ok(d) = api.open_path(&path) {
-                    let mut t = HidTransport(d);
-                    let mut dev = HidppDevice {
-                        transport: &mut t,
-                        index: slot,
-                        timeout: APPLY_TIMEOUT,
-                    };
-                    let _ = dev.set_dpi(caps.index, caps.range.snap(dpi));
+                for (path, slot, caps) in targets {
+                    if let Ok(d) = api.open_path(&path) {
+                        let mut t = HidTransport(d);
+                        let mut dev = HidppDevice {
+                            transport: &mut t,
+                            index: slot,
+                            timeout: APPLY_TIMEOUT,
+                        };
+                        let _ = dev.set_dpi(caps.index, caps.range.snap(dpi));
+                    }
                 }
             }
         });
@@ -1020,7 +1394,470 @@ pub fn diagnostics() -> String {
             describe_slot(&mut out, &mut t, slot);
         }
     }
+    let _ = writeln!(out, "\n{}", gkey_status());
     out
+}
+
+/// Lists the keys of the reprogrammable-keys feature (0x1B04), the raw
+/// answers of the newer one (0x1B05, whose layout isn't known) and the
+/// control list (0x1B10), plus the "about" answer (function 0) of other
+/// keyboard features nobody has documented. Only uses functions that read.
+/// For finding out how a keyboard's G-keys can be handed to software.
+fn describe_controls(out: &mut String, dev: &mut HidppDevice) {
+    if let Ok(Some(index)) = dev.feature_index(feature::REPROG_CONTROLS_V4) {
+        let count = match dev.read_raw(index, 0, &[]) {
+            Ok(p) => p[0],
+            Err(e) => {
+                let _ = writeln!(out, "    0x1B04 (index {index:#04x}): count failed ({e})");
+                0
+            }
+        };
+        let _ = writeln!(out, "    0x1B04 (index {index:#04x}): {count} keys");
+        for n in 0..count.min(160) {
+            match dev.read_raw(index, 1, &[n]) {
+                Ok(p) => {
+                    let cid = u16::from_be_bytes([p[0], p[1]]);
+                    let tid = u16::from_be_bytes([p[2], p[3]]);
+                    let _ = writeln!(
+                        out,
+                        "      #{n:<3} id {cid:#06x} task {tid:#06x} flags {:#04x} ({}) · raw {}",
+                        p[4],
+                        hidpp::control_flags(p[4]),
+                        hidpp::hex(&p[..12])
+                    );
+                }
+                Err(e) => {
+                    let _ = writeln!(out, "      #{n:<3} failed ({e})");
+                    break;
+                }
+            }
+        }
+    }
+    if let Ok(Some(index)) = dev.feature_index(feature::REPROG_CONTROLS_V5) {
+        match dev.read_raw(index, 0, &[]) {
+            Ok(p) => {
+                let _ = writeln!(
+                    out,
+                    "    0x1B05 (index {index:#04x}) fn0: {}",
+                    hidpp::hex(&p)
+                );
+                for n in 0..p[0].min(16) {
+                    match dev.read_raw(index, 1, &[n]) {
+                        Ok(q) => {
+                            let _ = writeln!(out, "      fn1({n}): {}", hidpp::hex(&q));
+                        }
+                        Err(e) => {
+                            let _ = writeln!(out, "      fn1({n}) failed ({e})");
+                            break;
+                        }
+                    }
+                }
+            }
+            Err(e) => {
+                let _ = writeln!(out, "    0x1B05 (index {index:#04x}): fn0 failed ({e})");
+            }
+        }
+    }
+    if let Ok(Some(index)) = dev.feature_index(feature::CONTROL_LIST) {
+        // Function 1 answers eight key ids at a time, from the position given.
+        match dev.read_raw(index, 0, &[]) {
+            Ok(p) => {
+                let count = p[0];
+                let mut ids = Vec::new();
+                let mut at = 0u8;
+                while at < count {
+                    match dev.read_raw(index, 1, &[at]) {
+                        Ok(q) => {
+                            for pair in q.chunks(2).take(8) {
+                                ids.push(format!("{:02x}{:02x}", pair[0], pair[1]));
+                            }
+                        }
+                        Err(e) => {
+                            ids.push(format!("(failed at {at}: {e})"));
+                            break;
+                        }
+                    }
+                    at = at.saturating_add(8);
+                    if at == u8::MAX {
+                        break;
+                    }
+                }
+                ids.truncate(count as usize + 1);
+                let _ = writeln!(
+                    out,
+                    "    0x1B10 (index {index:#04x}) fn0: {} · {count} key ids:",
+                    hidpp::hex(&p[..4])
+                );
+                for row in ids.chunks(16) {
+                    let _ = writeln!(out, "      {}", row.join(" "));
+                }
+            }
+            Err(e) => {
+                let _ = writeln!(out, "    0x1B10 (index {index:#04x}): fn0 failed ({e})");
+            }
+        }
+    }
+    for (id, name) in [
+        (0x4523u16, "0x4523"),
+        (0x8051, "0x8051"),
+        (0x8101, "0x8101"),
+    ] {
+        if let Ok(Some(index)) = dev.feature_index(id) {
+            match dev.read_raw(index, 0, &[]) {
+                Ok(p) => {
+                    let _ = writeln!(
+                        out,
+                        "    {name} (index {index:#04x}) fn0: {}",
+                        hidpp::hex(&p)
+                    );
+                }
+                Err(e) => {
+                    let _ = writeln!(out, "    {name} (index {index:#04x}) fn0 failed ({e})");
+                }
+            }
+        }
+    }
+}
+
+/// One thing heard while listening: a report, or a note such as "lost the
+/// interface" when another program (like G HUB) resets the device.
+struct Heard {
+    at: Duration,
+    source: usize,
+    what: Result<Vec<u8>, String>,
+}
+
+/// An interface to listen to, and how to find it again if it disappears.
+struct Source {
+    path: CString,
+    label: String,
+    product_id: u16,
+    interface: i32,
+    usage_page: u16,
+    usage: u16,
+}
+
+/// Feature index → feature id, per (interface, device index).
+type FeatureTables = HashMap<(usize, u8), Option<Vec<(u8, u16)>>>;
+
+/// Most reports kept while listening; more are only counted.
+const LISTEN_MAX: usize = 60_000;
+/// Answers to other programs that are exactly alike are shown this many
+/// times; the rest are only counted (G HUB sends lighting many times a
+/// second, which would bury everything else).
+const SAME_ANSWER_SHOWN: usize = 2;
+/// Answers of one kind (device, feature, function) shown at most.
+const ANSWER_KIND_SHOWN: usize = 40;
+
+/// Opens a listened-to interface: at its old path, or wherever the same
+/// interface is now (its path can change when the device restarts).
+fn reopen(source: &Source) -> Result<HidDevice, String> {
+    let mut api = api()?;
+    if let Ok(d) = api.open_path(&source.path) {
+        return Ok(d);
+    }
+    api.refresh_devices().map_err(|e| e.to_string())?;
+    let found = api
+        .device_list()
+        .find(|i| {
+            i.vendor_id() == VENDOR_ID
+                && i.product_id() == source.product_id
+                && i.interface_number() == source.interface
+                && i.usage_page() == source.usage_page
+                && i.usage() == source.usage
+        })
+        .map(|i| i.path().to_owned());
+    match found {
+        Some(path) => api.open_path(&path).map_err(|e| e.to_string()),
+        None => Err("not connected".into()),
+    }
+}
+
+/// Records every report the Logitech vendor interfaces send for a while,
+/// for finding out what an unknown key sends and what another program
+/// (such as G HUB) asks the device. Only listens: it sends nothing until
+/// the listening is over, and then only reads feature lists so the report
+/// can name the features it heard. If an interface goes away (another
+/// program restarted the device), it is opened again and listening goes on.
+pub fn listen(seconds: u64) -> String {
+    let seconds = seconds.clamp(3, 120);
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "FreeTheInput {} · listened to Logitech devices for {seconds} s",
+        env!("CARGO_PKG_VERSION")
+    );
+    let mut sources: Vec<Source> = Vec::new();
+    {
+        let mut api = match api() {
+            Ok(a) => a,
+            Err(e) => return e,
+        };
+        if let Err(e) = api.refresh_devices() {
+            return format!("Couldn't list USB devices: {e}");
+        }
+        let mut seen = BTreeSet::new();
+        for info in api.device_list() {
+            if info.vendor_id() != VENDOR_ID || info.usage_page() < 0xFF00 {
+                continue;
+            }
+            if !seen.insert(info.path().to_owned()) {
+                continue;
+            }
+            sources.push(Source {
+                path: info.path().to_owned(),
+                label: format!(
+                    "{} [{:04x}] if{} {:04x}:{:04x}",
+                    info.product_string().unwrap_or("?"),
+                    info.product_id(),
+                    info.interface_number(),
+                    info.usage_page(),
+                    info.usage()
+                ),
+                product_id: info.product_id(),
+                interface: info.interface_number(),
+                usage_page: info.usage_page(),
+                usage: info.usage(),
+            });
+        }
+    }
+    if sources.is_empty() {
+        let _ = writeln!(out, "No Logitech vendor interfaces found.");
+        return out;
+    }
+    let sources = Arc::new(sources);
+
+    let start = Instant::now();
+    let deadline = start + Duration::from_secs(seconds);
+    let heard: Arc<Mutex<Vec<Heard>>> = Arc::new(Mutex::new(Vec::new()));
+    let dropped = Arc::new(Mutex::new(0usize));
+    let mut threads = Vec::new();
+    for n in 0..sources.len() {
+        let sources = Arc::clone(&sources);
+        let heard = Arc::clone(&heard);
+        let dropped = Arc::clone(&dropped);
+        let spawned = thread::Builder::new()
+            .name("logitech-listen".into())
+            .spawn(move || {
+                let note = |what: Result<Vec<u8>, String>| {
+                    let at = start.elapsed();
+                    let Ok(mut list) = heard.lock() else {
+                        return;
+                    };
+                    if list.len() < LISTEN_MAX || what.is_err() {
+                        list.push(Heard {
+                            at,
+                            source: n,
+                            what,
+                        });
+                    } else if let Ok(mut d) = dropped.lock() {
+                        *d += 1;
+                    }
+                };
+                let source = &sources[n];
+                let mut connected = true;
+                let mut last_error = String::new();
+                while Instant::now() < deadline {
+                    let mut t = match reopen(source) {
+                        Ok(d) => {
+                            if !connected {
+                                note(Err("open again, listening".into()));
+                            }
+                            connected = true;
+                            HidTransport(d)
+                        }
+                        Err(e) => {
+                            if connected || e != last_error {
+                                note(Err(format!("can't open: {e}")));
+                            }
+                            connected = false;
+                            last_error = e;
+                            thread::sleep(Duration::from_millis(300));
+                            continue;
+                        }
+                    };
+                    while Instant::now() < deadline {
+                        match t.read(Duration::from_millis(100)) {
+                            Ok(Some(bytes)) => note(Ok(bytes)),
+                            Ok(None) => {}
+                            Err(e) => {
+                                note(Err(format!("lost it: {e}")));
+                                connected = false;
+                                last_error.clear();
+                                thread::sleep(Duration::from_millis(300));
+                                break;
+                            }
+                        }
+                    }
+                }
+            });
+        if let Ok(handle) = spawned {
+            threads.push(handle);
+        }
+    }
+    for handle in threads {
+        let _ = handle.join();
+    }
+
+    let _ = writeln!(out, "\nInterfaces:");
+    for (n, source) in sources.iter().enumerate() {
+        let _ = writeln!(out, "  [{n}] {}", source.label);
+    }
+
+    let mut heard = heard
+        .lock()
+        .map(|mut h| std::mem::take(&mut *h))
+        .unwrap_or_default();
+    heard.sort_by_key(|h| h.at);
+    let dropped = dropped.lock().map(|d| *d).unwrap_or(0);
+
+    // Names for the features heard, read now that listening is over.
+    let mut tables: FeatureTables = HashMap::new();
+    for h in &heard {
+        if let Ok(bytes) = &h.what {
+            if is_hidpp(bytes) {
+                tables.entry((h.source, bytes[1])).or_insert(None);
+            }
+        }
+    }
+    for ((source, dev_index), table) in tables.iter_mut() {
+        let Ok(d) = reopen(&sources[*source]) else {
+            continue;
+        };
+        let mut t = HidTransport(d);
+        let mut dev = HidppDevice {
+            transport: &mut t,
+            index: *dev_index,
+            timeout: PROBE_TIMEOUT,
+        };
+        if let Ok(list) = dev.features() {
+            *table = Some(list.iter().map(|f| (f.index, f.id)).collect());
+        }
+    }
+    let name_of = |source: usize, dev_index: u8, feature_index: u8| -> Option<u16> {
+        tables
+            .get(&(source, dev_index))
+            .and_then(|t| t.as_ref())
+            .and_then(|t| t.iter().find(|(i, _)| *i == feature_index))
+            .map(|(_, id)| *id)
+    };
+
+    let reports = heard.iter().filter(|h| h.what.is_ok()).count();
+    let _ = writeln!(
+        out,
+        "\nHeard: {reports} reports{}",
+        if dropped > 0 {
+            format!(" (and {dropped} more not kept)")
+        } else {
+            String::new()
+        }
+    );
+    let _ = writeln!(
+        out,
+        "Events and notes are all shown. Answers to programs (like G HUB) are \
+         shown {SAME_ANSWER_SHOWN} times when exactly alike and {ANSWER_KIND_SHOWN} \
+         times per kind; the summary counts everything."
+    );
+    let mut summary: BTreeMap<String, usize> = BTreeMap::new();
+    let mut same: HashMap<(usize, Vec<u8>), usize> = HashMap::new();
+    let mut kinds: HashMap<String, usize> = HashMap::new();
+    let mut hidden = 0usize;
+    for h in &heard {
+        match &h.what {
+            Ok(bytes) => {
+                let what = describe_heard(bytes, |dev, idx| name_of(h.source, dev, idx));
+                let kind = format!("[{}] {}", h.source, what);
+                *summary.entry(kind.clone()).or_insert(0) += 1;
+                let answer = is_hidpp(bytes) && bytes[3] & 0x0F != 0;
+                if answer {
+                    let alike = same
+                        .entry((h.source, trim_zeros(bytes).to_vec()))
+                        .or_insert(0);
+                    *alike += 1;
+                    let of_kind = kinds.entry(kind).or_insert(0);
+                    *of_kind += 1;
+                    if *alike > SAME_ANSWER_SHOWN || *of_kind > ANSWER_KIND_SHOWN {
+                        hidden += 1;
+                        continue;
+                    }
+                }
+                let _ = writeln!(
+                    out,
+                    "  +{:>6.2}s [{}] {} · {}",
+                    h.at.as_secs_f32(),
+                    h.source,
+                    what,
+                    hidpp::hex(trim_zeros(bytes))
+                );
+            }
+            Err(note) => {
+                let _ = writeln!(
+                    out,
+                    "  +{:>6.2}s [{}] -- {note}",
+                    h.at.as_secs_f32(),
+                    h.source
+                );
+            }
+        }
+    }
+    if hidden > 0 {
+        let _ = writeln!(out, "  ({hidden} repeated answers not shown)");
+    }
+    if !summary.is_empty() {
+        let _ = writeln!(out, "\nSummary:");
+        for (what, n) in summary {
+            let _ = writeln!(out, "  {n:>4} × {what}");
+        }
+    }
+    out
+}
+
+/// Whether a report is HID++ (short, long or very long).
+fn is_hidpp(r: &[u8]) -> bool {
+    r.len() >= 4 && matches!(r[0], 0x10..=0x12)
+}
+
+/// A short description of a heard report: which device and feature it
+/// came from, and whether it's an event or the answer to a request.
+fn describe_heard(r: &[u8], feature_id: impl Fn(u8, u8) -> Option<u16>) -> String {
+    if !is_hidpp(r) {
+        return format!("report {:#04x}", r.first().copied().unwrap_or(0));
+    }
+    let dev = r[1];
+    if r[2] == 0xFF || r[2] == 0x8F {
+        return format!("dev {dev:#04x} error answer");
+    }
+    if r[0] == 0x10 && (0x80..=0x83).contains(&r[2]) {
+        return format!("dev {dev:#04x} receiver register {:#04x} answer", r[3]);
+    }
+    if r[0] == 0x10 && (0x40..0x50).contains(&r[2]) {
+        return format!("dev {dev:#04x} receiver notice {:#04x}", r[2]);
+    }
+    let function = r[3] >> 4;
+    let sw = r[3] & 0x0F;
+    let feature = match feature_id(dev, r[2]) {
+        Some(id) => {
+            let name = hidpp::feature_name(id);
+            if name.is_empty() {
+                format!("{id:04x}")
+            } else {
+                format!("{id:04x} {name}")
+            }
+        }
+        None => format!("index {:#04x}", r[2]),
+    };
+    let kind = match sw {
+        0 => "event".to_string(),
+        0x0B => "answer to FreeTheInput".to_string(),
+        n => format!("answer to software id {n:#x}"),
+    };
+    format!("dev {dev:#04x} feature {feature} fn {function} {kind}")
+}
+
+/// A report without its trailing zero bytes (keeps the first four).
+fn trim_zeros(r: &[u8]) -> &[u8] {
+    let end = r.iter().rposition(|b| *b != 0).map_or(0, |i| i + 1);
+    &r[..end.max(4).min(r.len())]
 }
 
 fn describe_slot(out: &mut String, t: &mut HidTransport, slot: u8) {
@@ -1149,6 +1986,29 @@ fn describe_slot(out: &mut String, t: &mut HidTransport, slot: u8) {
         };
         let _ = writeln!(out, "    Profile mode: {mode}");
     }
+    // Keys software might be able to take (read-only: counts and details).
+    describe_controls(out, &mut dev);
+    if let Ok(Some(g)) = dev.feature_index(feature::GKEYS) {
+        let n = dev
+            .gkey_count(g)
+            .map(|n| n.to_string())
+            .unwrap_or_else(|e| e.to_string());
+        let _ = writeln!(out, "    G-keys: {n} (feature index {g:#04x})");
+    }
+    if let Ok(Some(rgb)) = dev.feature_index(feature::RGB_EFFECTS) {
+        let mode = match dev.rgb_power_mode(rgb) {
+            Ok(hidpp::RGB_FULL) => "full".to_string(),
+            Ok(hidpp::RGB_POWER_SAVE) => "power save (dimmed)".to_string(),
+            Ok(hidpp::RGB_POWER_OFF) => "off (asleep)".to_string(),
+            Ok(m) => format!("mode {m}"),
+            Err(e) => e.to_string(),
+        };
+        let control = match dev.rgb_sw_control(rgb) {
+            Ok((c, e)) => format!("software control {c:#04x}, events {e:#04x}"),
+            Err(e) => e.to_string(),
+        };
+        let _ = writeln!(out, "    Lights power: {mode}; {control}");
+    }
     if let Ok(Some(spy)) = dev.feature_index(feature::MOUSE_BUTTON_SPY) {
         let line = match dev.spy_count(spy) {
             Ok(n) => match dev.spy_mapping(spy, n) {
@@ -1211,6 +2071,36 @@ pub fn model_token(name: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn heard_reports_are_described() {
+        let names = |dev: u8, idx: u8| (dev == 0xFF && idx == 0x0E).then_some(0x8051u16);
+        let event = [0x11, 0xFF, 0x0E, 0x00, 0x01, 0, 0, 0];
+        assert_eq!(
+            describe_heard(&event, names),
+            "dev 0xff feature 8051 fn 0 event"
+        );
+        let answer = [0x11, 0xFF, 0x06, 0x5B, 0x01];
+        assert_eq!(
+            describe_heard(&answer, names),
+            "dev 0xff feature index 0x06 fn 5 answer to FreeTheInput"
+        );
+        let ghub = [0x11, 0xFF, 0x0E, 0x2C, 0x01];
+        assert!(describe_heard(&ghub, names).ends_with("fn 2 answer to software id 0xc"));
+        let notice = [0x10, 0x01, 0x41, 0x04, 0x61, 0x8a, 0x40];
+        assert_eq!(
+            describe_heard(&notice, names),
+            "dev 0x01 receiver notice 0x41"
+        );
+        let register = [0x10, 0xFF, 0x81, 0x00, 0x00, 0x01, 0x00];
+        assert_eq!(
+            describe_heard(&register, names),
+            "dev 0xff receiver register 0x00 answer"
+        );
+        assert_eq!(describe_heard(&[0x01, 0x02], names), "report 0x01");
+        assert_eq!(trim_zeros(&event), &event[..5]);
+        assert_eq!(trim_zeros(&[0x11, 0, 0, 0, 0, 0]), &[0x11, 0, 0, 0]);
+    }
 
     #[test]
     fn model_tokens_match_across_naming_styles() {
@@ -1277,6 +2167,8 @@ mod tests {
                 count: 11,
             }),
             status_index: None,
+            rgb_index: None,
+            gkeys: None,
         };
         let req = HostRequest {
             takeover: true,
@@ -1333,6 +2225,8 @@ mod tests {
             dpi: None,
             buttons: None,
             status_index: None,
+            rgb_index: None,
+            gkeys: None,
         };
         assert!(f.is_mouse() && !f.is_keyboard());
         f.kind = 0;

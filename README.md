@@ -28,9 +28,38 @@ FreeTheInput talks to Logitech mice and keyboards itself, over USB or through th
   - Keys and clicks are sent like a real keyboard (SendInput on Windows; a virtual input device through `/dev/uinput` on Linux, which the udev rule allows). Windows doesn't let them reach programs running as administrator unless FreeTheInput also runs as administrator.
 - When a wireless device wakes up or reconnects, FreeTheInput sends it the active profile again. A mouse under control is also checked every 15 seconds. If a device still looks stuck, move it and click **Refresh**.
 - If a device is controlled directly, FreeTheInput doesn't also control it through OpenRGB.
+- **Keep lights on** (Settings, off by default): Logitech mice and keyboards normally dim and then turn their lights off when you're idle. With this on, FreeTheInput takes over their lights' power modes (RGB Effects 0x8071) and keeps them at full, checking again every 20 seconds. That works even for a keyboard whose colours come from OpenRGB. Wireless devices use more battery. Turning it off gives the power modes back.
 - **Linux:** the .deb and .rpm packages install a udev rule so this works without root. For the AppImage or portable version, copy `70-freetheinput.rules` (included in the portable archive, also in `packaging/linux/`) to `/etc/udev/rules.d/`, then run `sudo udevadm control --reload && sudo udevadm trigger`.
 
 Something not working? Go to **Settings → Devices → Run Logitech diagnostics** and include the report in an issue. It only reads from your devices.
+
+## Changing keyboard keys
+
+**Map Keybinds → Keyboard** changes what a key does: another key or combination, a mouse function (including DPI up/down/cycle for a controlled mouse), a media key, a program, a macro, or nothing. Every other key works as normal.
+
+- **Windows:** works with any keyboard, in every program, while FreeTheInput is running (a low-level keyboard hook). Programs running as administrator only see the change if FreeTheInput runs as administrator too.
+- **Linux:** not yet. Changes are saved in the profile.
+- **G-keys** (G1–G5 on the G915 and similar): change them on the keyboard drawing. Once any G-key is changed, FreeTheInput takes over the keyboard's G-keys (HID++ G-keys 0x8010) and handles them, on Windows and Linux. With none changed, they're handed back to the keyboard.
+
+## Game profiles
+
+In a profile, **Link a game** and pick it from your installed **Steam games**, from the **programs open right now**, or type its program name.
+
+- **Picture:** Steam games get the picture Steam keeps on your computer (nothing is downloaded). Other programs get their icon on Windows. **Change picture** uses any image you like. The picture shows on the profile's tile.
+- **Switch automatically** (on when you link a game):
+  - Windows: the game's profile is used while the game is in front. Your previous profile comes back when you switch to something else.
+  - Linux: while the game is running (Proton games included). Wayland doesn't let programs see which window is in front.
+  - A program counts as the game when it's inside the game's folder, is the linked program, or has the linked program name. FreeTheInput checks every 1.5 seconds, and only while some profile switches automatically.
+
+### New games get a profile by themselves
+
+When a **Steam game** starts and no profile is linked to it, FreeTheInput adds one. The new profile is a copy of the profile you're using, so your buttons, DPI and lighting come along. It's named after the game, gets its picture, and is used while you play. Only Steam games are added this way, because FreeTheInput can tell they're games. Link anything else yourself. If you delete a game's profile, it comes back the next time you play that game. To stop adding profiles, use **Settings → Games**.
+
+## Running in the background
+
+- **Tray:** closing the window keeps FreeTheInput running in the tray, so buttons, keys, lighting and game switching keep working. The tray menu switches profiles, opens the window, or quits. Quitting gives Logitech mice their own settings back. This is on by default on Windows and off on Linux, where many desktops have no tray. Change it in **Settings → Running in the background**.
+- **Start with my computer:** starts FreeTheInput in the tray when you log in. On Windows this uses the Run key; on Linux, `~/.config/autostart`.
+- **One copy at a time:** starting FreeTheInput again just shows the window of the copy already running. Two copies would fight over the devices.
 
 ## Finding devices automatically
 
@@ -115,6 +144,12 @@ src-tauri/             The desktop app (Rust + Tauri 2)
   src/actions.rs       What captured buttons do: keystrokes, mouse functions, macros, DPI
   src/keys.rs          Key names to Windows and Linux key codes
   src/inject.rs        Sends keys and clicks (SendInput on Windows, uinput on Linux)
+  src/kbhook.rs        Changed keyboard keys (low-level keyboard hook on Windows)
+  src/games.rs         Steam games and pictures, open programs, program icons
+  src/switcher.rs      Switches to a game's profile while it's played
+  src/tray.rs          Tray icon and menu
+  src/autostart.rs     Start with the computer
+  src/single.rs        One copy at a time
   src/portable.rs      Portable mode
   src/commands.rs      Functions the UI can call
 ```
@@ -128,13 +163,14 @@ The UI and Rust share one JSON format. `ui/js/model.js` and `src-tauri/src/model
    - ✅ lighting for Logitech devices directly over HID++, including wireless (Color LED Effects, and RGB Effects for mice)
    - ✅ DPI and polling rate for Logitech mice
    - ✅ button mapping, macros and sniper mode for Logitech mice with built-in profiles (G903 and similar)
-   - changing keyboard keys (Windows keyboard hook, Linux evdev)
+   - ✅ changing keyboard keys on Windows (any keyboard)
+   - changing keyboard keys on Linux (evdev)
    - Logitech keyboard RGB effects and per-key lighting
    - DPI and buttons for mice through [libratbag](https://github.com/libratbag/libratbag) on Linux
    - direct USB HID for popular models
-2. **Input remapping and macros on the computer side** for devices that can't store them on-board (mouse buttons ✅ for Logitech; keyboards next)
-3. **Automatic profile switching** when a linked game starts
-4. Start with the system and run quietly in the tray
+2. **Input remapping and macros on the computer side** for devices that can't store them on-board (✅ Logitech mouse buttons; ✅ keyboard keys on Windows; Linux keyboards next)
+3. ✅ **Automatic profile switching** when a linked game is played, with game pictures
+4. ✅ Start with the system and run quietly in the tray
 
 Contributions are very welcome. Device protocol knowledge is especially valuable. Please open an issue to discuss bigger changes first.
 

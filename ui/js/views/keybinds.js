@@ -6,7 +6,8 @@ import {
   allMacros, codeLabel, describeAction, getBinding, keyName, setBinding,
 } from '../model.js';
 import { onMouseButton } from '../api.js';
-import { esc, icon, pageHeader, takeoverCard } from '../ui.js';
+import { keyboardMap } from '../keyboard-layout.js';
+import { esc, icon, lastDevice, pageHeader, profileNav, rememberDevice, takeoverCard } from '../ui.js';
 
 /** @typedef {import('../model.js').Profile} Profile */
 /** @typedef {import('../model.js').Action} Action */
@@ -49,6 +50,8 @@ onMouseButton((e) => {
 function context(ctx) {
   const p = /** @type {Profile} */ (ctx.profile());
   const device = ctx.query.get('device') === 'keyboard' ? 'keyboard' : 'mouse';
+  // "Both" (from Lighting) still covers the mouse, so it's kept.
+  if (device === 'keyboard' || lastDevice() !== 'both') rememberDevice(device);
   const mouse = ctx.devices.find((d) => d.kind === 'mouse');
   const buttons = mouse && mouse.buttons.length ? mouse.buttons : DEFAULT_MOUSE_BUTTONS;
   if (device === 'mouse' && !buttons.some((b) => b.id === state.mouseSel)) state.mouseSel = buttons[0].id;
@@ -150,6 +153,9 @@ export const keybindsView = {
       left = `
         <section class="card" aria-labelledby="keys-h">
           <div class="card-head"><h2 id="keys-h">Changed keys</h2><span class="muted small">Every other key works as normal</span></div>
+          ${ctx.info && ctx.info.os === 'linux'
+            ? '<div class="notice">Changing keys doesn\'t work on Linux yet. Changes are saved in the profile for when it does.</div>'
+            : '<p class="muted small">Works on any keyboard, in every program, while FreeTheInput is running. Programs running as administrator only see the change if FreeTheInput runs as administrator too.</p>'}
           <div class="stack gap-8" role="radiogroup" aria-labelledby="keys-h">${rows || '<div class="empty">No keys changed in this profile yet.</div>'}</div>
           <button type="button" class="capture ${listening ? 'listening' : ''}" data-action="capture-input">
             ${listening ? '<b>Press the key you want to change…</b><span class="small">Esc to cancel</span>' : `${icon('plus', 20, 'var(--accent)')}<b>Change a key</b><span class="small">Click, then press the key on your keyboard</span>`}
@@ -166,7 +172,7 @@ export const keybindsView = {
     if (logitech && input === 'left') {
       right = `<section class="card"><span class="eyebrow">Assign</span><h2>Left button</h2><p class="muted">The left button always clicks, so you can never lose it. Pick another button to change it.</p></section>`;
     } else if (!input) {
-      right = `<section class="card"><h2>Assign</h2><p class="muted">Pick a key on the left, or add one with “Change a key”.</p></section>`;
+      right = `<section class="card"><h2>Assign</h2><p class="muted">Click a key on the keyboard above, or use “Change a key” and press it.</p></section>`;
     } else {
       const cats = CATEGORIES.map(
         (c) =>
@@ -252,15 +258,26 @@ export const keybindsView = {
         backLabel: 'Back to Edit Profile',
         eyebrow: `Edit Profile (${p.name})`,
         title: 'Map Keybinds',
+        nav: profileNav(base, 'keybinds'),
         right: `<div class="seg" role="radiogroup" aria-label="Device">
           <a role="radio" aria-checked="${device === 'mouse'}" href="${base}/keybinds?device=mouse" style="display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:9px;text-decoration:none;font-weight:600;font-size:14px;color:${device === 'mouse' ? '#fff' : 'var(--muted-2)'};background:${device === 'mouse' ? '#232B3B' : 'transparent'}">Mouse</a>
           <a role="radio" aria-checked="${device === 'keyboard'}" href="${base}/keybinds?device=keyboard" style="display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:9px;text-decoration:none;font-weight:600;font-size:14px;color:${device === 'keyboard' ? '#fff' : 'var(--muted-2)'};background:${device === 'keyboard' ? '#232B3B' : 'transparent'}">Keyboard</a>
         </div>`,
       })}
+      ${device === 'keyboard' ? `
+      <section class="card" aria-labelledby="kbmap-h">
+        <div class="card-head"><h2 id="kbmap-h">Keyboard</h2><span class="muted small">Click a key to change it · <span class="kb-legend"></span> changed</span></div>
+        <p class="muted small" style="margin:0">G1–G5 work on Logitech keyboards that have them (like the G915). Once one is changed, FreeTheInput handles all of them, so set the others too.</p>
+        ${keyboardMap({
+          selected: input,
+          changed: new Set(list.filter((b) => b.action.type !== 'default').map((b) => b.input)),
+          describe: (code) => bindingText(ctx, p, getBinding(list, code)),
+          esc,
+        })}
+      </section>` : ''}
       <div class="grid-2">${left}${right}</div>
       <div class="footer-bar">
         <span class="status"><span class="dot"></span>Changes to ${esc(deviceName)} save as you make them</span>
-        <a class="btn primary" href="${base}">Done</a>
       </div>`;
   },
 
@@ -374,7 +391,18 @@ export const keybindsView = {
     // how you click around this screen).
     onPress = (e) => {
       const { device, buttons } = context(ctx);
-      if (!e.down || e.button === 'left' || device !== 'mouse' || state.capturing) return;
+      if (!e.down || state.capturing) return;
+      // A G-key on the keyboard (only reported once FreeTheInput handles them).
+      if (device === 'keyboard' && e.button.startsWith('kbd:')) {
+        const code = e.button.slice(4);
+        if (state.keySel !== code) {
+          state.keySel = code;
+          state.cat = '';
+          ctx.rerender();
+        }
+        return;
+      }
+      if (e.button === 'left' || device !== 'mouse') return;
       if (!buttons.some((b) => b.id === e.button) || state.mouseSel === e.button) return;
       state.mouseSel = e.button;
       state.cat = '';

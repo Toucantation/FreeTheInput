@@ -27,6 +27,7 @@ import { aboutView } from './views/about.js';
  * @property {Record<string, string>} params   Values from the route, e.g. {id}.
  * @property {URLSearchParams} query
  * @property {() => Promise<void>} commit       Save, then redraw.
+ * @property {() => Promise<void>} save         Save without redrawing (for a typed value the screen already shows).
  * @property {() => void} rerender             Redraw without saving.
  * @property {(hash: string) => void} go
  * @property {() => Profile|undefined} profile  The profile in the route, if any.
@@ -71,6 +72,7 @@ const ctx = {
   params: {},
   query: new URLSearchParams(),
   commit,
+  save,
   rerender: render,
   go(hash) {
     if (location.hash === hash) render();
@@ -80,6 +82,18 @@ const ctx = {
     return ctx.store.profiles.find((p) => p.id === ctx.params.id);
   },
 };
+
+/** Saves without redrawing, so typing and Tab aren't interrupted. */
+async function save() {
+  try {
+    ctx.store = await api.saveStore(ctx.store);
+  } catch (err) {
+    toast(`Couldn't save: ${err}`, 'error');
+    ctx.store = await api.loadStore();
+    render();
+  }
+  scheduleApply();
+}
 
 async function commit() {
   try {
@@ -143,11 +157,43 @@ function route() {
   return { view: devicesView, params: {}, query: new URLSearchParams() };
 }
 
+/** Scrolling boxes inside a screen whose position survives a redraw. */
+const KEEP_SCROLL = '.steps, .game-list, [data-keep-scroll]';
+
+/**
+ * Something that identifies a focused field across a redraw: its id, or
+ * its handler and row number.
+ * @param {Element | null} el
+ */
+function focusKey(el) {
+  if (!(el instanceof HTMLElement) || !viewRoot.contains(el)) return '';
+  if (el.id) return `#${el.id}`;
+  const d = el.dataset;
+  const handler = d.change || d.input || d.action;
+  return handler ? `${handler}|${d.index || ''}|${d.input || ''}|${d.value || ''}` : '';
+}
+
+/** @param {string} key */
+function findFocus(key) {
+  if (!key) return null;
+  if (key.startsWith('#')) return document.getElementById(key.slice(1));
+  for (const el of viewRoot.querySelectorAll('[data-change], [data-input], [data-action]')) {
+    if (focusKey(el) === key) return el;
+  }
+  return null;
+}
+
 function render() {
   const r = route();
-  if (r.view !== currentView || JSON.stringify(r.params) !== JSON.stringify(ctx.params)) {
+  const sameScreen = r.view === currentView && JSON.stringify(r.params) === JSON.stringify(ctx.params);
+  if (!sameScreen) {
     viewRoot.scrollTop = 0;
   }
+  // Redrawing the same screen (e.g. after a save) keeps where you were:
+  // the page's scroll, scrolling lists, and the focused field.
+  const pageScroll = [viewRoot.scrollTop, document.scrollingElement ? document.scrollingElement.scrollTop : 0];
+  const boxScroll = sameScreen ? [...viewRoot.querySelectorAll(KEEP_SCROLL)].map((b) => b.scrollTop) : [];
+  const focused = sameScreen ? focusKey(document.activeElement) : '';
   currentView = r.view;
   ctx.params = r.params;
   ctx.query = r.query;
@@ -160,6 +206,15 @@ function render() {
 
   if (unmount) unmount();
   viewRoot.innerHTML = currentView.render(ctx);
+  if (sameScreen) {
+    viewRoot.querySelectorAll(KEEP_SCROLL).forEach((b, i) => {
+      if (boxScroll[i] !== undefined) b.scrollTop = boxScroll[i];
+    });
+    viewRoot.scrollTop = pageScroll[0];
+    if (document.scrollingElement) document.scrollingElement.scrollTop = pageScroll[1];
+    const again = findFocus(focused);
+    if (again instanceof HTMLElement) again.focus({ preventScroll: true });
+  }
   unmount = currentView.mount ? currentView.mount(viewRoot, ctx) : undefined;
 
   const nav = currentView.nav || 'devices';
@@ -214,6 +269,20 @@ for (const type of ['mousedown', 'mouseup', 'auxclick']) {
     true,
   );
 }
+
+// A game's profile was switched to (or back from) automatically.
+api.onStoreChanged(async () => {
+  try {
+    const before = new Set(ctx.store.profiles.map((p) => p.id));
+    ctx.store = await api.loadStore();
+    for (const p of ctx.store.profiles) {
+      if (!before.has(p.id) && p.linkedGame) toast(`Added a profile for ${p.linkedGame}.`);
+    }
+    render();
+  } catch {
+    // Keep showing what we have.
+  }
+});
 
 api.onDevicesChanged(() => {
   window.clearTimeout(scanTimer);

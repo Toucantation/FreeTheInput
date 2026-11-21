@@ -7,6 +7,11 @@
 
 use crate::keys::{Key, MouseButton};
 
+/// Marks input sent by FreeTheInput ("FTI!"), so it can be told apart from
+/// real key presses (see kbhook.rs).
+#[cfg(windows)]
+pub const SIGNATURE: usize = 0x4654_4921;
+
 /// Where actions end up. The real one talks to the operating system; tests
 /// use a recorder.
 pub trait Output: Send {
@@ -140,7 +145,7 @@ pub fn launch(path: &str) -> Result<(), String> {
 
 #[cfg(windows)]
 mod windows {
-    use super::{Key, MouseButton};
+    use super::{Key, MouseButton, SIGNATURE};
 
     const INPUT_MOUSE: u32 = 0;
     const INPUT_KEYBOARD: u32 = 1;
@@ -159,8 +164,6 @@ mod windows {
     const MOUSEEVENTF_XUP: u32 = 0x0100;
     const MOUSEEVENTF_WHEEL: u32 = 0x0800;
     const WHEEL_DELTA: i32 = 120;
-    /// Marks input sent by FreeTheInput ("FTI!"), so it can be told apart.
-    const SIGNATURE: usize = 0x4654_4921;
 
     #[repr(C)]
     #[derive(Clone, Copy)]

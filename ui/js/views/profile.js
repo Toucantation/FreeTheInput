@@ -1,8 +1,103 @@
 // @ts-check
 // Edit Profile: name, linked game, and the per-device actions.
 
-import { TILE_COLORS, clone, uid, uniqueName } from '../model.js';
-import { esc, icon, keyboardSvg, mouseSvg, toggle } from '../ui.js';
+import * as api from '../api.js';
+import { TILE_COLORS, clone, profileArt, shrinkPicture, uid, uniqueName } from '../model.js';
+import { esc, icon, keyboardSvg, mouseSvg, toast, toggle } from '../ui.js';
+
+/** @typedef {import('../api.js').Game} Game */
+
+/** The "link a game" picker. */
+const picker = {
+  open: false,
+  /** 'steam' | 'programs' | 'type' */
+  tab: 'steam',
+  filter: '',
+  loading: false,
+  /** @type {Game[] | null} */
+  steam: null,
+  /** @type {Game[] | null} */
+  programs: null,
+};
+
+/** @param {import('../main.js').Ctx} ctx */
+async function loadTab(ctx) {
+  const tab = picker.tab;
+  if (tab === 'type' || (tab === 'steam' && picker.steam) || (tab === 'programs' && picker.programs)) return;
+  picker.loading = true;
+  ctx.rerender();
+  try {
+    if (tab === 'steam') picker.steam = await api.listSteamGames();
+    else picker.programs = await api.listOpenPrograms();
+  } catch (err) {
+    toast(`Couldn't list games: ${err}`, 'error');
+    if (tab === 'steam') picker.steam = [];
+    else picker.programs = [];
+  }
+  picker.loading = false;
+  ctx.rerender();
+}
+
+/** @param {Game[]} list */
+function gameList(list) {
+  const f = picker.filter.trim().toLowerCase();
+  const shown = list.filter((g) => !f || g.name.toLowerCase().includes(f) || (g.exe || '').toLowerCase().includes(f));
+  if (!shown.length) return '<div class="game-list"><div class="empty">Nothing found.</div></div>';
+  return `<div class="game-list" role="list">${shown
+    .slice(0, 300)
+    .map(
+      (g) => `
+      <button type="button" class="option" role="listitem" data-action="link-game" data-index="${list.indexOf(g)}" style="min-height:48px">
+        <span class="grow"><span class="title">${esc(g.name)}</span><span class="sub">${esc(g.exe && g.exe !== g.name ? g.exe : g.path)}</span></span>
+        ${icon('chevron', 16, 'var(--muted)')}
+      </button>`,
+    )
+    .join('')}</div>`;
+}
+
+/** @param {import('../main.js').Ctx} ctx */
+function pickerHtml(ctx) {
+  if (!picker.open) return '';
+  const desktop = Boolean(ctx.info && ctx.info.os);
+  const tabs = [
+    { id: 'steam', label: 'Steam games' },
+    { id: 'programs', label: 'Open programs' },
+    { id: 'type', label: 'Type a program name' },
+  ]
+    .map((t) => `<button type="button" role="radio" aria-checked="${picker.tab === t.id}" data-action="game-tab" data-value="${t.id}">${t.label}</button>`)
+    .join('');
+  let body;
+  if (picker.tab === 'type') {
+    body = `
+      <div class="row wrap gap-8" style="align-items:flex-end">
+        <div class="field" style="flex:1 1 240px">
+          <label for="game-exe">Program name</label>
+          <input id="game-exe" class="input" placeholder="e.g. game.exe" autocomplete="off" spellcheck="false">
+        </div>
+        <button type="button" class="btn primary" data-action="link-typed">Link</button>
+      </div>
+      <span class="muted small">The name of the game's program file. Any program with this name counts as the game.</span>`;
+  } else if (picker.loading) {
+    body = '<div class="empty">Looking…</div>';
+  } else {
+    const list = (picker.tab === 'steam' ? picker.steam : picker.programs) || [];
+    let none;
+    if (!desktop) none = 'This list fills in in the desktop app.';
+    else if (picker.tab === 'steam') none = 'No Steam games found.';
+    else none = 'No open programs found. Start the game, then come back here.';
+    body = list.length
+      ? `<input class="input" placeholder="Search" value="${esc(picker.filter)}" data-input="game-filter" aria-label="Search games" autocomplete="off">${gameList(list)}`
+      : `<div class="empty">${none}</div>`;
+  }
+  return `
+    <div class="stack gap-12" style="padding-top:16px;border-top:1px solid var(--line)">
+      <div class="row between wrap gap-8">
+        <div class="seg" role="radiogroup" aria-label="Where to find the game">${tabs}</div>
+        <button type="button" class="btn" data-action="close-picker">Cancel</button>
+      </div>
+      ${body}
+    </div>`;
+}
 
 /** Id of the profile whose Delete button was clicked once. */
 let confirmDelete = '';
@@ -37,6 +132,10 @@ export const profileView = {
     const keyboard = ctx.devices.find((d) => d.kind === 'keyboard');
     const onlyOne = ctx.store.profiles.length === 1;
     const confirming = confirmDelete === p.id;
+
+    let autoText = 'While the game is in front. Your previous profile comes back when you switch away.';
+    if (!p.linkedGame) autoText = 'Link a game first.';
+    else if (ctx.info && ctx.info.os === 'linux') autoText = 'While the game is running. Your previous profile comes back when it closes.';
 
     const swatches = TILE_COLORS.map(
       (c) =>
@@ -84,7 +183,7 @@ export const profileView = {
       <header class="page-header">
         <div class="row gap-20 grow">
           <a class="icon-btn" href="#/devices" aria-label="Back to Devices &amp; Profiles">${icon('back', 22)}</a>
-          <div class="avatar" style="background:${esc(p.color)}">${esc(p.name.charAt(0).toUpperCase())}</div>
+          <div class="avatar" style="background:${esc(p.color)}">${profileArt(p, esc)}</div>
           <div class="stack gap-4 grow">
             <label class="muted" for="profile-name">Edit Profile</label>
             <input id="profile-name" class="title-input" value="${esc(p.name)}" maxlength="40" data-change="rename" autocomplete="off">
@@ -98,10 +197,19 @@ export const profileView = {
       </header>
 
       <div class="card">
-        <div class="grid-2" style="gap:20px">
-          <div class="field">
-            <label for="linked-game">Linked game (program name)</label>
-            <input id="linked-game" class="input" placeholder="e.g. game.exe" value="${esc(p.linkedGame || '')}" data-change="game" autocomplete="off" spellcheck="false">
+        <div class="row wrap gap-20" style="align-items:flex-start">
+          <div class="game-art" style="background:${esc(p.color)}">${profileArt(p, esc)}</div>
+          <div class="stack gap-8 grow" style="min-width:240px">
+            <span class="eyebrow">Game</span>
+            <b style="font-size:20px;color:#fff">${p.linkedGame ? esc(p.linkedGame) : 'No game linked'}</b>
+            <span class="muted small" style="word-break:break-all">${p.gamePath ? esc(p.gamePath) : p.linkedGame ? 'Any program with this name' : 'Link a game to switch to this profile while you play it.'}</span>
+            <div class="row wrap gap-8" style="padding-top:4px">
+              <button type="button" class="btn ${p.linkedGame ? '' : 'primary'}" data-action="open-picker">${icon('plus', 16)} ${p.linkedGame ? 'Change game' : 'Link a game'}</button>
+              <label class="btn" for="art-file">Change picture</label>
+              <input id="art-file" type="file" accept="image/*" class="sr-only" data-change="art-file">
+              ${p.art ? '<button type="button" class="btn" data-action="remove-art">Remove picture</button>' : ''}
+              ${p.linkedGame ? '<button type="button" class="btn" data-action="unlink">Unlink</button>' : ''}
+            </div>
           </div>
           <div class="field">
             <span class="label" id="tile-l">Tile color</span>
@@ -110,11 +218,12 @@ export const profileView = {
         </div>
         <div class="setting-row">
           <div class="stack gap-4">
-            <span class="label" id="auto-l">Switch to this profile when the game launches</span>
-            <span class="muted small">Saved with the profile. Automatic switching is coming in a later version.</span>
+            <span class="label" id="auto-l">Switch to this profile automatically</span>
+            <span class="muted small">${autoText}</span>
           </div>
           ${toggle({ action: 'auto', checked: p.autoSwitch, labelledBy: 'auto-l' })}
         </div>
+        ${pickerHtml(ctx)}
       </div>
 
       ${mouseCol || keyboardCol ? `<div class="grid-2" style="gap:40px">${mouseCol}${keyboardCol}</div>` : '<div class="empty">No devices connected.</div>'}`;
@@ -132,12 +241,72 @@ export const profileView = {
       p.name = value;
       await ctx.commit();
     },
-    async game(el, ctx) {
+    'open-picker'(_el, ctx) {
+      picker.open = true;
+      picker.filter = '';
+      loadTab(ctx);
+      ctx.rerender();
+    },
+    'close-picker'(_el, ctx) {
+      picker.open = false;
+      ctx.rerender();
+    },
+    'game-tab'(el, ctx) {
+      picker.tab = el.dataset.value || 'steam';
+      picker.filter = '';
+      if (picker.tab === 'programs') picker.programs = null; // always fresh
+      loadTab(ctx);
+      ctx.rerender();
+    },
+    'game-filter'(el) {
+      picker.filter = /** @type {HTMLInputElement} */ (el).value;
+      // Redraw only the list, so typing isn't interrupted.
+      const list = (picker.tab === 'steam' ? picker.steam : picker.programs) || [];
+      const box = document.querySelector('.game-list');
+      if (box) box.outerHTML = gameList(list);
+    },
+    async 'link-game'(el, ctx) {
+      const list = (picker.tab === 'steam' ? picker.steam : picker.programs) || [];
+      const g = list[Number(el.dataset.index)];
+      if (g) await linkGame(ctx, g);
+    },
+    async 'link-typed'(_el, ctx) {
+      const input = /** @type {HTMLInputElement|null} */ (document.getElementById('game-exe'));
+      const name = input ? input.value.trim() : '';
+      if (!name) return toast('Type the program name, like game.exe.', 'error');
+      await linkGame(ctx, { name, exe: name, path: '', appId: null, source: 'program' });
+    },
+    async unlink(_el, ctx) {
       const p = ctx.profile();
       if (!p) return;
-      const value = /** @type {HTMLInputElement} */ (el).value.trim();
-      p.linkedGame = value || null;
+      p.linkedGame = null;
+      p.gamePath = null;
+      p.autoSwitch = false;
       await ctx.commit();
+    },
+    async 'remove-art'(_el, ctx) {
+      const p = ctx.profile();
+      if (!p) return;
+      p.art = null;
+      await ctx.commit();
+    },
+    async 'art-file'(el, ctx) {
+      const p = ctx.profile();
+      const input = /** @type {HTMLInputElement} */ (el);
+      const file = input.files && input.files[0];
+      if (!p || !file) return;
+      try {
+        const raw = await new Promise((resolve, reject) => {
+          const r = new FileReader();
+          r.onload = () => resolve(String(r.result));
+          r.onerror = () => reject(r.error);
+          r.readAsDataURL(file);
+        });
+        p.art = await shrinkPicture(/** @type {string} */ (raw));
+        await ctx.commit();
+      } catch (err) {
+        toast(`${err instanceof Error ? err.message : err}`, 'error');
+      }
     },
     async color(el, ctx) {
       const p = ctx.profile();
@@ -148,6 +317,7 @@ export const profileView = {
     async auto(_el, ctx) {
       const p = ctx.profile();
       if (!p) return;
+      if (!p.linkedGame) return toast('Link a game first.', 'error');
       p.autoSwitch = !p.autoSwitch;
       await ctx.commit();
     },
@@ -201,3 +371,40 @@ export const profileView = {
     },
   },
 };
+
+/**
+ * Links a game to the profile being edited, names the profile after it if it
+ * still has a default name, turns on automatic switching, and fetches its
+ * picture (Steam art or the program's icon).
+ * @param {import('../main.js').Ctx} ctx
+ * @param {Game} g
+ */
+async function linkGame(ctx, g) {
+  const p = ctx.profile();
+  if (!p) return;
+  picker.open = false;
+  p.linkedGame = g.source === 'steam' ? g.name : g.exe || g.name;
+  p.gamePath = g.path || null;
+  p.autoSwitch = true;
+  if (/^New profile( \d+)?$/.test(p.name)) {
+    p.name = uniqueName(
+      ctx.store.profiles.filter((x) => x.id !== p.id).map((x) => x.name),
+      g.name.replace(/\.exe$/i, ''),
+    );
+  }
+  const id = p.id;
+  await ctx.commit();
+  try {
+    const art = await api.gameArt(g.appId, g.path || null);
+    // Saving replaced the profile objects: find this one again.
+    const fresh = ctx.store.profiles.find((x) => x.id === id);
+    if (art && fresh) {
+      fresh.art = await shrinkPicture(art);
+      await ctx.commit();
+    } else if (g.source === 'steam') {
+      toast("Steam hasn't saved a picture for this game yet. Use Change picture to pick one.");
+    }
+  } catch {
+    // The game is linked; the picture is a bonus.
+  }
+}

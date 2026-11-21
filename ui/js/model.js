@@ -70,8 +70,10 @@
  * @typedef {Object} Profile
  * @property {string} id
  * @property {string} name
- * @property {string|null} linkedGame
+ * @property {string|null} linkedGame  The linked game's name, or its program name ("game.exe").
  * @property {boolean} autoSwitch
+ * @property {string|null} [gamePath]  The game's folder (Steam) or program path.
+ * @property {string|null} [art]  The profile's picture as a data: URL.
  * @property {string} color
  * @property {MouseSettings} mouse
  * @property {KeyboardSettings} keyboard
@@ -86,6 +88,10 @@
  * @property {boolean} demoDevices
  * @property {boolean} logitechEnabled
  * @property {boolean} logitechDpiTakeover  Let FreeTheInput set DPI and polling rate on Logitech mice.
+ * @property {boolean} keepLightsOn  Stop Logitech devices dimming and turning their lights off when idle.
+ * @property {boolean} autoAddGames  Add a profile when a Steam game starts that has none.
+ * @property {boolean} closeToTray  Closing the window keeps FreeTheInput running in the tray.
+ * @property {boolean} startWithComputer  Start in the tray when you log in.
  */
 
 /**
@@ -213,6 +219,8 @@ export function newProfile(name, color = TILE_COLORS[0]) {
     name,
     linkedGame: null,
     autoSwitch: false,
+    gamePath: null,
+    art: null,
     color,
     mouse: defaultMouse(),
     keyboard: defaultKeyboard(),
@@ -230,7 +238,7 @@ export function newMacro(name) {
 
 /** @returns {AppSettings} */
 export function defaultSettings() {
-  return { openrgbEnabled: true, openrgbHost: '127.0.0.1', openrgbPort: 6742, demoDevices: true, logitechEnabled: true, logitechDpiTakeover: false };
+  return { openrgbEnabled: true, openrgbHost: '127.0.0.1', openrgbPort: 6742, demoDevices: true, logitechEnabled: true, logitechDpiTakeover: false, keepLightsOn: false, autoAddGames: true, closeToTray: true, startWithComputer: false };
 }
 
 /** @returns {Store} */
@@ -356,6 +364,9 @@ export function codeLabel(code) {
     Space: 'Space', Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']',
     Backslash: '\\', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/',
     ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Escape: 'Esc', CapsLock: 'Caps Lock',
+    NumpadAdd: 'Num +', NumpadSubtract: 'Num −', NumpadMultiply: 'Num *', NumpadDivide: 'Num /',
+    NumpadDecimal: 'Num .', NumpadEnter: 'Num Enter', NumLock: 'Num Lock', PrintScreen: 'Print Screen',
+    ScrollLock: 'Scroll Lock', PageUp: 'Page Up', PageDown: 'Page Down', ContextMenu: 'Menu', IntlBackslash: '\\ (ISO)',
   });
   return names[code] || code;
 }
@@ -411,4 +422,43 @@ export function clearMacroUsage(store, macroId) {
       }
     }
   }
+}
+
+/**
+ * Shrinks a picture to fit a profile tile and returns it as a data: URL.
+ * Small pictures (program icons) are kept as they are.
+ * @param {string} src  A data: URL.
+ * @returns {Promise<string>}
+ */
+export function shrinkPicture(src, maxW = 460, maxH = 460) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const w = img.naturalWidth;
+      const h = img.naturalHeight;
+      if (w <= 128 && h <= 128) return resolve(src);
+      const scale = Math.min(1, maxW / w, maxH / h);
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(w * scale);
+      canvas.height = Math.round(h * scale);
+      const g = canvas.getContext('2d');
+      if (!g) return reject(new Error('no canvas'));
+      g.drawImage(img, 0, 0, canvas.width, canvas.height);
+      resolve(canvas.toDataURL('image/jpeg', 0.85));
+    };
+    img.onerror = () => reject(new Error("That file isn't a picture this app can show."));
+    img.src = src;
+  });
+}
+
+/**
+ * The picture for a profile tile or avatar: a cover picture fills it, a
+ * small icon sits in the middle; no picture shows the first letter.
+ * @param {Profile} p
+ * @param {(s: string) => string} esc
+ */
+export function profileArt(p, esc) {
+  if (!p.art) return esc(p.name.charAt(0).toUpperCase());
+  const icon = p.art.startsWith('data:image/png') || p.art.startsWith('data:image/x-icon');
+  return `<img class="${icon ? 'art-icon' : 'art-cover'}" src="${esc(p.art)}" alt="">`;
 }
