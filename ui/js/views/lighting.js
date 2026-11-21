@@ -136,6 +136,9 @@ export const lightingView = {
             <input id="speed" type="range" min="0" max="100" value="${l.speed}" data-input="preview" data-change="speed" data-out="speed-out" ${moving ? '' : 'disabled'}>
             <output id="speed-out">${l.speed}%</output>
           </div>
+          ${l.effect === 'reactive'
+            ? '<p class="muted small">Reactive: every key glows softly, and each key you press lights up and sends a ripple across the keyboard; Speed sets how fast the ripple spreads and fades. Works on keyboards with per-key lighting such as the G915 X (Windows). Other devices show a steady color.</p>'
+            : ''}
           <div class="setting-row" style="padding-top:14px;border-top:1px solid var(--line)">
             <span class="label" id="sleep-l">Turn lights off when the computer sleeps</span>
             ${toggle({ action: 'sleep', checked: l.offWhenSleeping, labelledBy: 'sleep-l' })}

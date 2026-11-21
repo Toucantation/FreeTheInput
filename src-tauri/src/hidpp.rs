@@ -445,6 +445,46 @@ impl Device<'_> {
         self.call(rgb_index, 8, &[0x01, mode, 0x00]).map(|_| ())
     }
 
+    /// Which per-key lighting zones exist (feature 0x8081, function 0):
+    /// three pages of 112 zones, bit i of page p = zone p*112 + i. Zones 0
+    /// and 0xFF are never real.
+    pub fn per_key_zones(&mut self, per_key_index: u8) -> Result<Vec<u8>, Error> {
+        let mut zones = Vec::new();
+        for page in 0..3u8 {
+            let p = self.call(per_key_index, 0, &[0x00, page, 0x00])?;
+            for (byte, bits) in p[2..16].iter().enumerate() {
+                for bit in 0..8 {
+                    let zone = page as usize * 112 + byte * 8 + bit;
+                    if bits & (1 << bit) != 0 && zone > 0 && zone < 0xFF {
+                        zones.push(zone as u8);
+                    }
+                }
+            }
+        }
+        Ok(zones)
+    }
+
+    /// Gives up to 13 zones one color (feature 0x8081, function 6). Shown
+    /// after [`Self::per_key_frame_end`].
+    pub fn set_per_key_zones(
+        &mut self,
+        per_key_index: u8,
+        rgb: [u8; 3],
+        zones: &[u8],
+    ) -> Result<(), Error> {
+        let mut p = [0u8; 16];
+        p[..3].copy_from_slice(&rgb);
+        let n = zones.len().min(13);
+        p[3..3 + n].copy_from_slice(&zones[..n]);
+        self.call(per_key_index, 6, &p).map(|_| ())
+    }
+
+    /// Shows the zone colors set since the last frame (0x8081 function 7),
+    /// in RAM only.
+    pub fn per_key_frame_end(&mut self, per_key_index: u8) -> Result<(), Error> {
+        self.call(per_key_index, 7, &[0, 0, 0, 0, 0]).map(|_| ())
+    }
+
     /// Plays an effect on one cluster (feature 0x8071), in RAM only.
     pub fn set_cluster_effect(
         &mut self,
