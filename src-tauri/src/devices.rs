@@ -259,11 +259,14 @@ pub fn apply(
         log.extend(logitech::apply_gkeys(&found, gkeys_changed));
         let m = &profile.mouse;
         let host = logitech::HostRequest {
-            // FreeTheInput always runs Logitech mice; closing it hands them back.
-            takeover: true,
+            takeover: settings.logitech_dpi_takeover,
             dpi: m.dpi_stages.get(m.active_dpi_stage).copied().unwrap_or(800),
             rate_hz: m.polling_rate_hz,
-            captured: setup.captured(),
+            captured: if settings.logitech_dpi_takeover {
+                setup.captured()
+            } else {
+                Vec::new()
+            },
         };
         // Mode first: switching it can clear a mouse's lights, so those mice
         // get their lighting again just below.

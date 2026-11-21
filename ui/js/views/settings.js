@@ -188,7 +188,7 @@ export const settingsView = {
             </div>
             ${toggle({ action: 'demo', checked: s.demoDevices, labelledBy: 'demo-l' })}
           </div>
-          <p class="muted small">FreeTheInput sets DPI, polling rate, buttons and macros on Logitech mice with built-in profiles (like the G903) while it's running; closing it gives the mouse its own settings back. Changed keyboard keys work on any keyboard on Windows (Linux is coming).</p>
+          <p class="muted small">FreeTheInput sets DPI, polling rate, buttons and macros on Logitech mice with built-in profiles (like the G903) while it's running; closing it gives the mouse its own settings back. To hand the mouse back for a while, turn off <b>Control from FreeTheInput</b> under Manage DPI or Map Keybinds; it's on again the next time FreeTheInput starts. Changed keyboard keys work on any keyboard on Windows (Linux is coming).</p>
           ${ctx.lastApply.length ? `
           <details class="notice">
             <summary style="cursor:pointer;font-weight:600;color:#fff">Last sent to your devices</summary>

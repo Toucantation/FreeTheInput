@@ -7,7 +7,7 @@ import {
 } from '../model.js';
 import { onMouseButton } from '../api.js';
 import { keyboardMap } from '../keyboard-layout.js';
-import { esc, icon, lastDevice, pageHeader, profileNav, rememberDevice } from '../ui.js';
+import { esc, icon, lastDevice, pageHeader, profileNav, rememberDevice, takeoverCard } from '../ui.js';
 
 /** @typedef {import('../model.js').Profile} Profile */
 /** @typedef {import('../model.js').Action} Action */
@@ -62,6 +62,7 @@ function context(ctx) {
   const logitech = device === 'mouse' && !!mouse && mouse.source === 'logitech' && mouse.supportsButtons;
   return {
     p, device, buttons, list, input, logitech,
+    takeover: ctx.store.settings.logitechDpiTakeover,
     deviceName: deviceInfo ? deviceInfo.name : device,
   };
 }
@@ -93,7 +94,7 @@ export const keybindsView = {
   nav: 'devices',
 
   render(ctx) {
-    const { p, device, buttons, list, input, deviceName, logitech } = context(ctx);
+    const { p, device, buttons, list, input, deviceName, logitech, takeover } = context(ctx);
     const base = `#/profile/${encodeURIComponent(p.id)}`;
     const binding = input ? getBinding(list, input) : undefined;
     const action = binding ? binding.action : /** @type {Action} */ ({ type: 'default' });
@@ -120,7 +121,7 @@ export const keybindsView = {
         .join('');
       left = `
         <section class="card" aria-labelledby="btns-h">
-          <div class="card-head"><h2 id="btns-h">Buttons</h2><span class="muted small">${logitech ? 'Pick a button, or press it on your mouse' : 'Pick a button to change it'}</span></div>
+          <div class="card-head"><h2 id="btns-h">Buttons</h2><span class="muted small">${logitech && takeover ? 'Pick a button, or press it on your mouse' : 'Pick a button to change it'}</span></div>
           <div class="row wrap gap-24">
             <div class="mouse-map">
               <svg aria-hidden="true" width="200" height="300" viewBox="0 0 200 300" fill="none">
@@ -160,6 +161,10 @@ export const keybindsView = {
             ${listening ? '<b>Press the key you want to change…</b><span class="small">Esc to cancel</span>' : `${icon('plus', 20, 'var(--accent)')}<b>Change a key</b><span class="small">Click, then press the key on your keyboard</span>`}
           </button>
         </section>`;
+    }
+
+    if (logitech) {
+      left = `<div class="stack gap-24">${takeoverCard(takeover, deviceName)}${left}</div>`;
     }
 
     // Right side: what the selected input does.
@@ -234,6 +239,7 @@ export const keybindsView = {
             <h2 id="assign-h">${esc(inputLabel(device, input, buttons))}</h2>
             <span class="muted">Now: ${esc(bindingText(ctx, p, binding))}</span>
           </div>
+          ${logitech && !takeover ? '<div class="notice">Saved in this profile. Turn on <b>Control from FreeTheInput</b> to use it on your mouse.</div>' : ''}
           <div class="opt-grid" style="grid-template-columns:repeat(3,minmax(0,1fr))" role="radiogroup" aria-label="Action type">${cats}</div>
           ${panel}
           <div class="field">
@@ -276,6 +282,10 @@ export const keybindsView = {
   },
 
   actions: {
+    async takeover(_el, ctx) {
+      ctx.store.settings.logitechDpiTakeover = !ctx.store.settings.logitechDpiTakeover;
+      await ctx.commit();
+    },
     select(el, ctx) {
       const { device } = context(ctx);
       const input = el.dataset.input || '';

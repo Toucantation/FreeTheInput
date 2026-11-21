@@ -42,6 +42,10 @@ pub struct AppSettings {
     pub demo_devices: bool,
     /// Talk to Logitech mice and keyboards directly (USB or receiver).
     pub logitech_enabled: bool,
+    /// Let FreeTheInput set DPI and polling rate on Logitech mice, switching
+    /// them from their built-in profile to computer control. Turned back on
+    /// every time the app starts (store.rs).
+    pub logitech_dpi_takeover: bool,
     /// Stop Logitech mice and keyboards from dimming and turning their
     /// lights off when idle.
     pub keep_lights_on: bool,
@@ -63,6 +67,7 @@ impl Default for AppSettings {
             openrgb_port: crate::openrgb::DEFAULT_PORT,
             demo_devices: true,
             logitech_enabled: true,
+            logitech_dpi_takeover: true,
             keep_lights_on: true,
             auto_add_games: true,
             // Many Linux desktops have no tray, so there it's opt-in.

@@ -25,7 +25,7 @@ impl AppState {
     /// overwritten, so nobody loses their profiles to a bad update.
     pub fn load(config_dir: PathBuf, portable: bool) -> Self {
         let path = config_dir.join(STORE_FILE);
-        let store = if path.exists() {
+        let mut store = if path.exists() {
             match read_store(&path) {
                 Ok(store) => store,
                 Err(err) => {
@@ -40,6 +40,9 @@ impl AppState {
         } else {
             Store::new_default()
         };
+        // Control of Logitech mice can be turned off for a while, but it's
+        // back on every time FreeTheInput starts.
+        store.settings.logitech_dpi_takeover = true;
         AppState {
             store: Mutex::new(store),
             path,
@@ -91,6 +94,20 @@ mod tests {
 
         let again = AppState::load(dir.clone(), false);
         assert_eq!(again.store.lock().unwrap().profiles[0].name, "Renamed");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn mouse_control_is_on_at_every_start() {
+        let dir = temp_dir("takeover");
+        let state = AppState::load(dir.clone(), false);
+        let mut store = state.store.lock().unwrap().clone();
+        assert!(store.settings.logitech_dpi_takeover);
+        store.settings.logitech_dpi_takeover = false;
+        state.persist(&store).unwrap();
+
+        let again = AppState::load(dir.clone(), false);
+        assert!(again.store.lock().unwrap().settings.logitech_dpi_takeover);
         let _ = fs::remove_dir_all(&dir);
     }
 
