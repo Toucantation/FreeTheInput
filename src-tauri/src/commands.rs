@@ -132,6 +132,14 @@ pub async fn logitech_diagnostics() -> Result<String, String> {
         .map_err(|e| e.to_string())
 }
 
+/// Runs a Logitech test recipe (Settings → Test commands).
+#[tauri::command]
+pub async fn logitech_recipe(recipe: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || logitech::run_recipe(&recipe))
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// Records what Logitech devices send for a few seconds, for working out
 /// what an unknown key sends. Only listens.
 #[tauri::command]

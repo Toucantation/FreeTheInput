@@ -1812,6 +1812,268 @@ pub fn listen(seconds: u64) -> String {
     out
 }
 
+/// One line of a test recipe.
+#[derive(Debug, Clone, PartialEq)]
+enum Step {
+    /// Use the device whose name contains this text.
+    Device(String),
+    /// Send a request: feature id, function, parameters.
+    Send(u16, u8, Vec<u8>),
+    /// Record everything the device sends for this many seconds.
+    Listen(u32),
+    /// Pause for this many milliseconds.
+    Wait(u32),
+}
+
+/// Most a recipe may listen for in total, in seconds.
+const RECIPE_MAX_SECONDS: u32 = 300;
+
+/// Reads a test recipe: one step per line, `#` starts a comment.
+/// `device <name>`, `send <feature hex> <function> [byte hex …]`,
+/// `listen <seconds>`, `wait <ms>`.
+fn parse_recipe(text: &str) -> Result<Vec<Step>, String> {
+    let mut steps = Vec::new();
+    let mut listening = 0u32;
+    for (n, raw) in text.lines().enumerate() {
+        let line = raw.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        let bad = |why: &str| format!("Line {}: {why} ({line})", n + 1);
+        let mut words = line.split_whitespace();
+        let word = words.next().unwrap_or("").to_ascii_lowercase();
+        let rest: Vec<&str> = words.collect();
+        let hex = |w: &str| u8::from_str_radix(w.trim_start_matches("0x"), 16);
+        match word.as_str() {
+            "device" => {
+                if rest.is_empty() {
+                    return Err(bad("which device?"));
+                }
+                steps.push(Step::Device(rest.join(" ")));
+            }
+            "send" => {
+                if rest.len() < 2 {
+                    return Err(bad("send needs a feature and a function"));
+                }
+                let feature = u16::from_str_radix(rest[0].trim_start_matches("0x"), 16)
+                    .map_err(|_| bad("the feature should be hex, like 8051"))?;
+                let function = rest[1]
+                    .parse::<u8>()
+                    .ok()
+                    .filter(|f| *f < 16)
+                    .ok_or_else(|| bad("the function should be 0–15"))?;
+                let params = rest[2..]
+                    .iter()
+                    .map(|w| hex(w))
+                    .collect::<Result<Vec<u8>, _>>()
+                    .map_err(|_| bad("parameters should be hex bytes, like 01 ff"))?;
+                if params.len() > 16 {
+                    return Err(bad("at most 16 parameter bytes"));
+                }
+                steps.push(Step::Send(feature, function, params));
+            }
+            "listen" => {
+                let s = rest
+                    .first()
+                    .and_then(|w| w.parse::<u32>().ok())
+                    .filter(|s| (1..=60).contains(s))
+                    .ok_or_else(|| bad("listen needs 1–60 seconds"))?;
+                listening += s;
+                steps.push(Step::Listen(s));
+            }
+            "wait" => {
+                let ms = rest
+                    .first()
+                    .and_then(|w| w.parse::<u32>().ok())
+                    .filter(|ms| *ms <= 10_000)
+                    .ok_or_else(|| bad("wait needs 0–10000 milliseconds"))?;
+                steps.push(Step::Wait(ms));
+            }
+            _ => return Err(bad("unknown step")),
+        }
+    }
+    if listening > RECIPE_MAX_SECONDS {
+        return Err(format!(
+            "The recipe listens for {listening} s in total; the most is {RECIPE_MAX_SECONDS} s."
+        ));
+    }
+    if steps.len() > 400 {
+        return Err("The recipe has more than 400 steps.".into());
+    }
+    Ok(steps)
+}
+
+/// Finds a HID++ 2.0 device: one whose name contains `wanted`, or the first
+/// keyboard. Returns its interface path, device index and name.
+fn find_device(wanted: Option<&str>) -> Result<(CString, u8, String), String> {
+    let mut api = api()?;
+    api.refresh_devices()
+        .map_err(|e| format!("Couldn't list USB devices: {e}"))?;
+    let wanted = wanted.map(|w| w.to_lowercase());
+    for iface in interfaces(&api) {
+        let Ok(d) = api.open_path(&iface.path) else {
+            continue;
+        };
+        let mut t = HidTransport(d);
+        let slots: Vec<u8> = if iface.receiver {
+            (1..=6).collect()
+        } else {
+            vec![hidpp::DIRECT]
+        };
+        for slot in slots {
+            let mut dev = HidppDevice {
+                transport: &mut t,
+                index: slot,
+                timeout: PROBE_TIMEOUT,
+            };
+            let Ok((2.., _)) = dev.protocol_version() else {
+                continue;
+            };
+            let (name, kind) = match dev.feature_index(feature::DEVICE_NAME) {
+                Ok(Some(i)) => (
+                    dev.name(i).unwrap_or_else(|_| iface.product.clone()),
+                    dev.kind(i).unwrap_or(0xFF),
+                ),
+                _ => (iface.product.clone(), 0xFF),
+            };
+            let hit = match &wanted {
+                Some(w) => name.to_lowercase().contains(w.as_str()),
+                None => kind == 0,
+            };
+            if hit {
+                return Ok((iface.path.clone(), slot, name));
+            }
+        }
+    }
+    Err(match wanted {
+        Some(w) => format!("No Logitech device named like \"{w}\" answered."),
+        None => "No Logitech keyboard answered.".into(),
+    })
+}
+
+/// Runs a test recipe (see [`parse_recipe`]) against one device and reports
+/// every answer and everything the device sent while listening. For working
+/// out undocumented features, such as how the G915 X hands its G-keys to
+/// software. Sends exactly what the recipe says, nothing else.
+pub fn run_recipe(text: &str) -> String {
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "FreeTheInput {} · test recipe",
+        env!("CARGO_PKG_VERSION")
+    );
+    let steps = match parse_recipe(text) {
+        Ok(s) => s,
+        Err(e) => {
+            let _ = writeln!(out, "Not run: {e}");
+            return out;
+        }
+    };
+    let wanted = steps.iter().find_map(|s| match s {
+        Step::Device(d) => Some(d.clone()),
+        _ => None,
+    });
+    let (path, index, name) = match find_device(wanted.as_deref()) {
+        Ok(t) => t,
+        Err(e) => {
+            let _ = writeln!(out, "Not run: {e}");
+            return out;
+        }
+    };
+    let device = match api().and_then(|a| a.open_path(&path).map_err(|e| e.to_string())) {
+        Ok(d) => d,
+        Err(e) => {
+            let _ = writeln!(out, "Not run: couldn't open {name}: {e}");
+            return out;
+        }
+    };
+    let mut t = HidTransport(device);
+    let mut dev = HidppDevice {
+        transport: &mut t,
+        index,
+        timeout: Duration::from_millis(1500),
+    };
+    let table: Vec<(u8, u16)> = dev
+        .features()
+        .map(|f| f.iter().map(|f| (f.index, f.id)).collect())
+        .unwrap_or_default();
+    let _ = writeln!(out, "Device: {name} (index {index:#04x})\n");
+    let start = Instant::now();
+    let stamp = |start: Instant| format!("+{:>6.2}s", start.elapsed().as_secs_f32());
+    let mut events_total = 0usize;
+    for (n, step) in steps.iter().enumerate() {
+        match step {
+            Step::Device(_) => {}
+            Step::Wait(ms) => thread::sleep(Duration::from_millis(u64::from(*ms))),
+            Step::Send(id, function, params) => {
+                let label = format!("send {id:04x} fn {function} [{}]", hidpp::hex(params));
+                let Some(fi) = table.iter().find(|(_, f)| f == id).map(|(i, _)| *i) else {
+                    let _ = writeln!(
+                        out,
+                        "{} {label}: the device doesn't have {id:04x}",
+                        stamp(start)
+                    );
+                    continue;
+                };
+                match dev.read_raw(fi, *function, params) {
+                    Ok(p) => {
+                        let _ = writeln!(
+                            out,
+                            "{} {label} → {}",
+                            stamp(start),
+                            hidpp::hex(trim_zeros(&p))
+                        );
+                    }
+                    Err(e) => {
+                        let _ = writeln!(out, "{} {label} → error: {e}", stamp(start));
+                    }
+                }
+            }
+            Step::Listen(seconds) => {
+                let _ = writeln!(out, "{} listen {seconds} s (step {}):", stamp(start), n + 1);
+                let until = Instant::now() + Duration::from_secs(u64::from(*seconds));
+                let mut heard = 0usize;
+                while Instant::now() < until {
+                    match dev.transport.read(Duration::from_millis(100)) {
+                        Ok(Some(r)) => {
+                            let what = describe_heard(&r, |d, i| {
+                                (d == index)
+                                    .then(|| table.iter().find(|(x, _)| *x == i).map(|(_, f)| *f))
+                                    .flatten()
+                            });
+                            let event = is_hidpp(&r) && r[3] & 0x0F == 0 && r[2] != 0xFF;
+                            if event {
+                                events_total += 1;
+                            }
+                            heard += 1;
+                            let _ = writeln!(
+                                out,
+                                "  {} {}{what} · {}",
+                                stamp(start),
+                                if event { "★ " } else { "" },
+                                hidpp::hex(trim_zeros(&r))
+                            );
+                        }
+                        Ok(None) => {}
+                        Err(e) => {
+                            let _ = writeln!(out, "  {} stopped listening: {e}", stamp(start));
+                            break;
+                        }
+                    }
+                }
+                if heard == 0 {
+                    let _ = writeln!(out, "  (nothing)");
+                }
+            }
+        }
+    }
+    let _ = writeln!(
+        out,
+        "\nDone. Events heard (marked ★): {events_total}. If the keyboard acts oddly, unplug it and plug it back in."
+    );
+    out
+}
+
 /// Whether a report is HID++ (short, long or very long).
 fn is_hidpp(r: &[u8]) -> bool {
     r.len() >= 4 && matches!(r[0], 0x10..=0x12)
@@ -2071,6 +2333,30 @@ pub fn model_token(name: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recipes_are_read() {
+        let steps = parse_recipe(
+            "# comment\ndevice G915 X\nsend 8051 1\nsend 1b05 4 01 FF # note\n\nlisten 8\nwait 200",
+        )
+        .unwrap();
+        assert_eq!(
+            steps,
+            vec![
+                Step::Device("G915 X".into()),
+                Step::Send(0x8051, 1, vec![]),
+                Step::Send(0x1B05, 4, vec![0x01, 0xFF]),
+                Step::Listen(8),
+                Step::Wait(200),
+            ]
+        );
+        assert!(parse_recipe("send 8051").is_err());
+        assert!(parse_recipe("send 8051 16").is_err());
+        assert!(parse_recipe("send 8051 1 zz").is_err());
+        assert!(parse_recipe("listen 0").is_err());
+        assert!(parse_recipe("jump 3").is_err());
+        assert!(parse_recipe(&"listen 60\n".repeat(6)).is_err());
+    }
 
     #[test]
     fn heard_reports_are_described() {

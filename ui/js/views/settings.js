@@ -26,6 +26,56 @@ function addToReport(text) {
   diagnostics = diagnostics ? `${diagnostics}\n\n${section}` : section;
 }
 
+/**
+ * First test recipe for the G915 X G-keys: tries what G HUB was seen doing
+ * when it started (0x8051 functions 3 and 1, 0x1B05 functions 1 and 4),
+ * listens for G-key events after each, then undoes it the way G HUB does
+ * when it quits (0x8051 functions 2, 3, 2).
+ */
+const G915_RECIPE = `# G915 X G-keys, round 1
+# Keep pressing G1, G2, G3, G4, G5 (slowly, over and over) until it finishes.
+device G915
+send 8101 6        # which profile is on (03 = built-in)
+send 8051 0
+listen 8           # 1) nothing changed yet
+send 8051 3        # 2) what G HUB did when it started
+send 8051 1
+send 8101 6
+send 8051 0
+listen 10
+send 1b05 1        # 3) G HUB's 1B05 calls
+send 1b05 4
+send 8101 6
+listen 10
+send 8051 2        # put it back like G HUB does when it quits
+send 8051 3
+send 8051 2
+send 8101 6
+listen 5`;
+
+/** The test recipe being edited. */
+let recipe = G915_RECIPE;
+/** Seconds left while a recipe runs. */
+let recipeLeft = 0;
+
+/** Roughly how long a recipe takes, in seconds. @param {string} text */
+function recipeSeconds(text) {
+  let total = 2;
+  for (const raw of text.split('\n')) {
+    const [word, n] = raw.split('#')[0].trim().split(/\s+/);
+    if (word === 'listen') total += Number(n) || 0;
+    else if (word === 'wait') total += (Number(n) || 0) / 1000;
+    else if (word === 'send') total += 0.2;
+  }
+  return Math.ceil(total);
+}
+
+/** Text of the Run button. */
+function recipeLabel() {
+  if (busy !== 'recipe') return 'Run test';
+  return recipeLeft > 0 ? `Running… ${recipeLeft} s — keep pressing G1–G5` : 'Finishing…';
+}
+
 /** Text of the Listen button. */
 function listenLabel() {
   if (busy !== 'listen') return 'Listen';
@@ -84,6 +134,15 @@ export const settingsView = {
               <button type="button" class="btn" data-action="listen"${busy ? ' disabled' : ''}>${listenLabel()}</button>
             </div>
           </div>
+          <details class="stack gap-8"${busy === 'recipe' ? ' open' : ''}>
+            <summary class="label" style="cursor:pointer">Test commands (advanced)</summary>
+            <p class="muted small">Sends the commands below to a Logitech device and records what it sends back, for working out features nobody has documented (like the G915 X's G-keys). Only run recipes you were given for this. If the device acts oddly afterwards, unplug it and plug it back in. The result is added to the bottom of the report.</p>
+            <textarea class="input" data-input="recipe-text" spellcheck="false" aria-label="Test recipe" style="min-height:200px;padding:12px;font-family:ui-monospace,Consolas,monospace;font-size:12px;line-height:1.5;white-space:pre"${busy ? ' disabled' : ''}>${esc(recipe)}</textarea>
+            <div class="row gap-8 wrap">
+              <button type="button" class="btn primary" data-action="run-recipe"${busy ? ' disabled' : ''}>${recipeLabel()}</button>
+              <button type="button" class="btn" data-action="reset-recipe"${busy ? ' disabled' : ''}>Back to the G915 X recipe</button>
+            </div>
+          </details>
           ${diagnostics ? `<textarea id="diag" class="input" readonly spellcheck="false" style="min-height:220px;padding:12px;font-family:ui-monospace,Consolas,monospace;font-size:12px;line-height:1.5;white-space:pre">${esc(diagnostics)}</textarea>` : ''}` : ''}
 
           <div class="setting-row" style="padding-top:14px;border-top:1px solid var(--line)">
@@ -213,6 +272,35 @@ export const settingsView = {
       }
       busy = '';
       ctx.rerender();
+    },
+    'recipe-text'(el) {
+      if (el instanceof HTMLTextAreaElement) recipe = el.value;
+    },
+    'reset-recipe'(_el, ctx) {
+      recipe = G915_RECIPE;
+      ctx.rerender();
+    },
+    async 'run-recipe'(_el, ctx) {
+      if (busy) return;
+      busy = 'recipe';
+      recipeLeft = recipeSeconds(recipe);
+      ctx.rerender();
+      const timer = setInterval(() => {
+        recipeLeft = Math.max(0, recipeLeft - 1);
+        const button = document.querySelector('[data-action="run-recipe"]');
+        if (button) button.textContent = recipeLabel();
+      }, 1000);
+      try {
+        addToReport(await api.logitechRecipe(recipe));
+        toast('Test finished. The result is at the bottom of the report.');
+      } catch (err) {
+        addToReport(`Test failed: ${err}`);
+      }
+      clearInterval(timer);
+      busy = '';
+      ctx.rerender();
+      const area = document.getElementById('diag');
+      if (area) area.scrollTop = area.scrollHeight;
     },
     'listen-length'(el) {
       if (el instanceof HTMLSelectElement) listenSeconds = Number(el.value) || 20;
