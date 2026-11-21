@@ -53,16 +53,13 @@ jobs:
         if: runner.os == 'Windows'
         run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
 
+      # --locked: build exactly the versions in Cargo.lock (Dependabot
+      # updates it); fails if Cargo.toml and Cargo.lock disagree.
       - name: Unit tests
-        run: cargo test --manifest-path src-tauri/Cargo.toml
-
-      - name: Print Cargo.lock (temporary, to commit it)
-        if: runner.os == 'Windows'
-        shell: bash
-        run: sed 's/^/LOCK|/' src-tauri/Cargo.lock
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml
 
       - name: Clippy
-        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+        run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 
   bundle:
     name: Installers (${{ matrix.os }})
