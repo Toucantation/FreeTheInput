@@ -30,7 +30,7 @@ fn main() {
     let minimized = std::env::args().any(|a| a == autostart::MINIMIZED_ARG);
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .setup(|app| {
+        .setup(move |app| {
             let portable_dir = portable::data_dir();
             let config_dir = match &portable_dir {
                 Some(dir) => dir.clone(),
