@@ -10,6 +10,27 @@ let confirmReset = false;
 let diagnostics = '';
 /** How long "Listen" records, in seconds. */
 let listenSeconds = 20;
+/** What the Logitech tools are doing now: '', 'diagnose' or 'listen'. */
+let busy = '';
+/** Seconds left while listening. */
+let listenLeft = 0;
+
+/**
+ * Adds a section to the report (newest at the bottom), so copying always
+ * includes every run.
+ * @param {string} text
+ */
+function addToReport(text) {
+  const time = new Date().toLocaleTimeString();
+  const section = `──── ${time} ────\n${text.trimEnd()}`;
+  diagnostics = diagnostics ? `${diagnostics}\n\n${section}` : section;
+}
+
+/** Text of the Listen button. */
+function listenLabel() {
+  if (busy !== 'listen') return 'Listen';
+  return listenLeft > 0 ? `Listening… ${listenLeft} s left — press your keys now` : 'Finishing…';
+}
 
 /** @type {import('../main.js').View} */
 export const settingsView = {
@@ -47,19 +68,20 @@ export const settingsView = {
             ${toggle({ action: 'lights', checked: s.keepLightsOn, labelledBy: 'lights-l' })}
           </div>
           <div class="row wrap gap-12">
-            <button type="button" class="btn" data-action="diagnose">Run Logitech diagnostics</button>
-            ${diagnostics ? '<button type="button" class="btn" data-action="copy-diag">Copy report</button>' : ''}
+            <button type="button" class="btn" data-action="diagnose"${busy ? ' disabled' : ''}>${busy === 'diagnose' ? 'Checking devices…' : 'Run Logitech diagnostics'}</button>
+            ${diagnostics ? `<button type="button" class="btn" data-action="copy-diag"${busy ? ' disabled' : ''}>Copy report</button>
+            <button type="button" class="btn" data-action="clear-diag"${busy ? ' disabled' : ''}>Clear</button>` : ''}
           </div>
           <div class="setting-row">
             <div class="stack gap-4">
               <span class="label" id="listen-l">Listen to keys</span>
-              <span class="muted small">Records everything your Logitech devices send while you press keys, for working out keys FreeTheInput can't use yet (like G1–G5 on a G915 X). It only listens and changes nothing. The result is added to the report above.</span>
+              <span class="muted small">Records everything your Logitech devices send while you press keys, for working out keys FreeTheInput can't use yet (like G1–G5 on a G915 X). It only listens and changes nothing. The result is added to the bottom of the report.</span>
             </div>
             <div class="row gap-8">
-              <select class="input" data-change="listen-length" aria-labelledby="listen-l" style="width:auto">
+              <select class="input" data-change="listen-length" aria-labelledby="listen-l" style="width:auto"${busy ? ' disabled' : ''}>
                 ${[10, 20, 60, 120].map((n) => `<option value="${n}"${n === listenSeconds ? ' selected' : ''}>${n} seconds</option>`).join('')}
               </select>
-              <button type="button" class="btn" data-action="listen">Listen</button>
+              <button type="button" class="btn" data-action="listen"${busy ? ' disabled' : ''}>${listenLabel()}</button>
             </div>
           </div>
           ${diagnostics ? `<textarea id="diag" class="input" readonly spellcheck="false" style="min-height:220px;padding:12px;font-family:ui-monospace,Consolas,monospace;font-size:12px;line-height:1.5;white-space:pre">${esc(diagnostics)}</textarea>` : ''}` : ''}
@@ -173,36 +195,46 @@ export const settingsView = {
       await ctx.commit();
       await ctx.rescan(true);
     },
-    async diagnose(el, ctx) {
-      el.setAttribute('disabled', '');
-      el.textContent = 'Checking devices…';
+    async diagnose(_el, ctx) {
+      if (busy) return;
+      busy = 'diagnose';
+      ctx.rerender();
       try {
-        diagnostics = await api.logitechDiagnostics();
+        addToReport(await api.logitechDiagnostics());
       } catch (err) {
-        diagnostics = `Diagnostics failed: ${err}`;
+        addToReport(`Diagnostics failed: ${err}`);
       }
+      busy = '';
       ctx.rerender();
     },
     'listen-length'(el) {
       if (el instanceof HTMLSelectElement) listenSeconds = Number(el.value) || 20;
     },
-    async listen(el, ctx) {
-      el.setAttribute('disabled', '');
-      let left = listenSeconds;
-      const tick = () => {
-        el.textContent = `Listening… ${left} s — press your keys now`;
-        left -= 1;
-      };
-      tick();
-      const timer = setInterval(tick, 1000);
-      let heard;
+    async listen(_el, ctx) {
+      if (busy) return;
+      busy = 'listen';
+      listenLeft = listenSeconds;
+      ctx.rerender();
+      // Updates the button in place (the page may have been redrawn).
+      const timer = setInterval(() => {
+        listenLeft = Math.max(0, listenLeft - 1);
+        const button = document.querySelector('[data-action="listen"]');
+        if (button) button.textContent = listenLabel();
+      }, 1000);
       try {
-        heard = await api.logitechListen(listenSeconds);
+        addToReport(await api.logitechListen(listenSeconds));
+        toast('Listening finished. The result is at the bottom of the report.');
       } catch (err) {
-        heard = `Listening failed: ${err}`;
+        addToReport(`Listening failed: ${err}`);
       }
       clearInterval(timer);
-      diagnostics = diagnostics ? `${diagnostics}\n\n${heard}` : heard;
+      busy = '';
+      ctx.rerender();
+      const area = document.getElementById('diag');
+      if (area) area.scrollTop = area.scrollHeight;
+    },
+    'clear-diag'(_el, ctx) {
+      diagnostics = '';
       ctx.rerender();
     },
     async 'copy-diag'() {

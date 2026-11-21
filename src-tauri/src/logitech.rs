@@ -1747,6 +1747,9 @@ fn describe_heard(r: &[u8], feature_id: impl Fn(u8, u8) -> Option<u16>) -> Strin
     if r[2] == 0xFF || r[2] == 0x8F {
         return format!("dev {dev:#04x} error answer");
     }
+    if r[0] == 0x10 && (0x80..=0x83).contains(&r[2]) {
+        return format!("dev {dev:#04x} receiver register {:#04x} answer", r[3]);
+    }
     if r[0] == 0x10 && (0x40..0x50).contains(&r[2]) {
         return format!("dev {dev:#04x} receiver notice {:#04x}", r[2]);
     }
@@ -2008,6 +2011,11 @@ mod tests {
         assert_eq!(
             describe_heard(&notice, names),
             "dev 0x01 receiver notice 0x41"
+        );
+        let register = [0x10, 0xFF, 0x81, 0x00, 0x00, 0x01, 0x00];
+        assert_eq!(
+            describe_heard(&register, names),
+            "dev 0xff receiver register 0x00 answer"
         );
         assert_eq!(describe_heard(&[0x01, 0x02], names), "report 0x01");
         assert_eq!(trim_zeros(&event), &event[..5]);
