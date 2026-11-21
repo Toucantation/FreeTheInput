@@ -1541,7 +1541,13 @@ struct Source {
 type FeatureTables = HashMap<(usize, u8), Option<Vec<(u8, u16)>>>;
 
 /// Most reports kept while listening; more are only counted.
-const LISTEN_MAX: usize = 800;
+const LISTEN_MAX: usize = 60_000;
+/// Answers to other programs that are exactly alike are shown this many
+/// times; the rest are only counted (G HUB sends lighting many times a
+/// second, which would bury everything else).
+const SAME_ANSWER_SHOWN: usize = 2;
+/// Answers of one kind (device, feature, function) shown at most.
+const ANSWER_KIND_SHOWN: usize = 40;
 
 /// Opens a listened-to interface: at its old path, or wherever the same
 /// interface is now (its path can change when the device restarts).
@@ -1746,11 +1752,35 @@ pub fn listen(seconds: u64) -> String {
             String::new()
         }
     );
+    let _ = writeln!(
+        out,
+        "Events and notes are all shown. Answers to programs (like G HUB) are \
+         shown {SAME_ANSWER_SHOWN} times when exactly alike and {ANSWER_KIND_SHOWN} \
+         times per kind; the summary counts everything."
+    );
     let mut summary: BTreeMap<String, usize> = BTreeMap::new();
+    let mut same: HashMap<(usize, Vec<u8>), usize> = HashMap::new();
+    let mut kinds: HashMap<String, usize> = HashMap::new();
+    let mut hidden = 0usize;
     for h in &heard {
         match &h.what {
             Ok(bytes) => {
                 let what = describe_heard(bytes, |dev, idx| name_of(h.source, dev, idx));
+                let kind = format!("[{}] {}", h.source, what);
+                *summary.entry(kind.clone()).or_insert(0) += 1;
+                let answer = is_hidpp(bytes) && bytes[3] & 0x0F != 0;
+                if answer {
+                    let alike = same
+                        .entry((h.source, trim_zeros(bytes).to_vec()))
+                        .or_insert(0);
+                    *alike += 1;
+                    let of_kind = kinds.entry(kind).or_insert(0);
+                    *of_kind += 1;
+                    if *alike > SAME_ANSWER_SHOWN || *of_kind > ANSWER_KIND_SHOWN {
+                        hidden += 1;
+                        continue;
+                    }
+                }
                 let _ = writeln!(
                     out,
                     "  +{:>6.2}s [{}] {} · {}",
@@ -1759,9 +1789,6 @@ pub fn listen(seconds: u64) -> String {
                     what,
                     hidpp::hex(trim_zeros(bytes))
                 );
-                *summary
-                    .entry(format!("[{}] {}", h.source, what))
-                    .or_insert(0) += 1;
             }
             Err(note) => {
                 let _ = writeln!(
@@ -1772,6 +1799,9 @@ pub fn listen(seconds: u64) -> String {
                 );
             }
         }
+    }
+    if hidden > 0 {
+        let _ = writeln!(out, "  ({hidden} repeated answers not shown)");
     }
     if !summary.is_empty() {
         let _ = writeln!(out, "\nSummary:");
