@@ -908,12 +908,20 @@ pub fn apply(
                     continue;
                 }
             }
-            reactive::stop(&key);
+            let was_drawing = reactive::stop(&key);
             let mut dev = HidppDevice {
                 transport: &mut t,
                 index: f.slot,
                 timeout: APPLY_TIMEOUT,
             };
+            if was_drawing {
+                // The keyboard was showing per-key frames: hand its lighting
+                // back for a moment, so it drops them before the new effect
+                // (apply_lighting takes control again).
+                if let LedFeature::RgbEffects { .. } = lighting.feature {
+                    let _ = dev.set_rgb_sw_control(lighting.index, 0, 0);
+                }
+            }
             match hidpp::apply_lighting(
                 &mut dev,
                 lighting.feature,
@@ -990,17 +998,33 @@ pub fn spawn_lighting_refresh() {
         .name("lighting-refresh".into())
         .spawn(|| loop {
             thread::sleep(LIGHTING_REFRESH);
-            let targets: Vec<(CString, u8, LightingCaps, LightingRequest)> = shown_lighting()
-                .lock()
-                .map(|s| {
-                    s.values()
-                        .filter(|v| matches!(v.caps.feature, LedFeature::RgbEffects { .. }))
-                        .map(|v| (v.path.clone(), v.slot, v.caps.clone(), v.req))
-                        .collect()
-                })
-                .unwrap_or_default();
-            for (path, slot, caps, req) in targets {
+            let targets: Vec<(String, CString, u8, LightingCaps, LightingRequest)> =
+                shown_lighting()
+                    .lock()
+                    .map(|s| {
+                        s.iter()
+                            .filter(|(_, v)| {
+                                matches!(v.caps.feature, LedFeature::RgbEffects { .. })
+                            })
+                            .map(|(k, v)| {
+                                (k.clone(), v.path.clone(), v.slot, v.caps.clone(), v.req)
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+            for (key, path, slot, caps, req) in targets {
+                // Holding the HID lock: lighting isn't being applied right
+                // now. Only re-send if this is still what the device should
+                // show; it may have been changed while this waited, and
+                // sending the old look would undo the new one.
                 let Ok(api) = api() else { break };
+                let current = shown_lighting()
+                    .lock()
+                    .map(|s| s.get(&key).map(|v| v.req) == Some(req))
+                    .unwrap_or(false);
+                if !current {
+                    continue;
+                }
                 let Ok(d) = api.open_path(&path) else {
                     continue;
                 };

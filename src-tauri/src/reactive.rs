@@ -278,6 +278,22 @@ struct Running {
     style: Style,
     stop: Arc<AtomicBool>,
     presses: Sender<u8>,
+    thread: Option<thread::JoinHandle<()>>,
+}
+
+/// Stops a drawing and waits (up to a second) until its thread has sent
+/// its last frame, so no frame of it lands after what comes next.
+fn finish(r: Running) {
+    r.stop.store(true, Ordering::SeqCst);
+    if let Some(handle) = r.thread {
+        let deadline = Instant::now() + Duration::from_secs(1);
+        while !handle.is_finished() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(5));
+        }
+        if handle.is_finished() {
+            let _ = handle.join();
+        }
+    }
 }
 
 /// Keyboards being drawn on, by device key.
@@ -298,21 +314,28 @@ pub fn available(anim: Anim) -> bool {
 /// Draws reactive lighting on a keyboard (restarting only if something
 /// changed). Returns a note if key presses can't be watched.
 pub fn start(key: &str, target: Target, style: Style) -> Option<String> {
+    let old = {
+        let mut all = match running().lock() {
+            Ok(r) => r,
+            Err(_) => return Some("Reactive lighting couldn't start.".into()),
+        };
+        if let Some(r) = all.get(key) {
+            if r.target == target && r.style == style && !r.stop.load(Ordering::SeqCst) {
+                return None;
+            }
+        }
+        all.remove(key)
+    };
+    if let Some(old) = old {
+        finish(old);
+    }
+    let stop = Arc::new(AtomicBool::new(false));
+    let (tx, rx) = mpsc::channel();
+    let handle = spawn(key.to_string(), target.clone(), style, stop.clone(), rx);
     let mut all = match running().lock() {
         Ok(r) => r,
         Err(_) => return Some("Reactive lighting couldn't start.".into()),
     };
-    if let Some(r) = all.get(key) {
-        if r.target == target && r.style == style && !r.stop.load(Ordering::SeqCst) {
-            return None;
-        }
-    }
-    if let Some(old) = all.remove(key) {
-        old.stop.store(true, Ordering::SeqCst);
-    }
-    let stop = Arc::new(AtomicBool::new(false));
-    let (tx, rx) = mpsc::channel();
-    spawn(key.to_string(), target.clone(), style, stop.clone(), rx);
     all.insert(
         key.to_string(),
         Running {
@@ -320,6 +343,7 @@ pub fn start(key: &str, target: Target, style: Style) -> Option<String> {
             style,
             stop,
             presses: tx,
+            thread: handle,
         },
     );
     watch_if_needed(&all)
@@ -336,26 +360,35 @@ fn watch_if_needed(all: &HashMap<String, Running>) -> Option<String> {
     note
 }
 
-/// Stops drawing on a keyboard (another look was chosen).
-pub fn stop(key: &str) {
-    let Ok(mut all) = running().lock() else {
-        return;
+/// Stops drawing on a keyboard (another look was chosen), waiting until
+/// its last frame is out. Returns whether one was running.
+pub fn stop(key: &str) -> bool {
+    let old = {
+        let Ok(mut all) = running().lock() else {
+            return false;
+        };
+        let old = all.remove(key);
+        watch_if_needed(&all);
+        old
     };
-    if let Some(old) = all.remove(key) {
-        old.stop.store(true, Ordering::SeqCst);
-        if let Ok(mut s) = statuses().lock() {
-            s.remove(key);
-        }
+    let Some(old) = old else {
+        return false;
+    };
+    finish(old);
+    if let Ok(mut s) = statuses().lock() {
+        s.remove(key);
     }
-    watch_if_needed(&all);
+    true
 }
 
 /// Stops everything (the app is closing, or devices are scanned again).
 pub fn stop_all() {
-    if let Ok(mut all) = running().lock() {
-        for (_, r) in all.drain() {
-            r.stop.store(true, Ordering::SeqCst);
-        }
+    let old: Vec<Running> = match running().lock() {
+        Ok(mut all) => all.drain().map(|(_, r)| r).collect(),
+        Err(_) => Vec::new(),
+    };
+    for r in old {
+        finish(r);
     }
     kbhook::watch_keys(false);
 }
@@ -550,8 +583,14 @@ fn write(
     dev.per_key_frame_end(target.per_key_index)
 }
 
-fn spawn(key: String, target: Target, style: Style, stop: Arc<AtomicBool>, presses: Receiver<u8>) {
-    let _ = thread::Builder::new()
+fn spawn(
+    key: String,
+    target: Target,
+    style: Style,
+    stop: Arc<AtomicBool>,
+    presses: Receiver<u8>,
+) -> Option<thread::JoinHandle<()>> {
+    thread::Builder::new()
         .name("reactive-lighting".into())
         .spawn(move || {
             let places = positions(&target.zones);
@@ -577,6 +616,11 @@ fn spawn(key: String, target: Target, style: Style, stop: Arc<AtomicBool>, press
                     thread::sleep(Duration::from_secs(2));
                     continue;
                 };
+                // Opening may have waited for other lighting being applied:
+                // don't draw over it if this drawing was stopped meanwhile.
+                if stop.load(Ordering::SeqCst) {
+                    break;
+                }
                 let mut dev = HidppDevice {
                     transport: &mut t,
                     index: target.slot,
@@ -682,7 +726,8 @@ fn spawn(key: String, target: Target, style: Style, stop: Arc<AtomicBool>, press
                     thread::sleep(Duration::from_secs(2));
                 }
             }
-        });
+        })
+        .ok()
 }
 
 #[cfg(test)]
