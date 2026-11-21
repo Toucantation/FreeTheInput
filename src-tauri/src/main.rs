@@ -6,6 +6,7 @@ mod commands;
 mod devices;
 mod hidpp;
 mod inject;
+mod kbhook;
 mod keys;
 mod logitech;
 mod model;

@@ -84,7 +84,7 @@ export const settingsView = {
             </div>
             ${toggle({ action: 'demo', checked: s.demoDevices, labelledBy: 'demo-l' })}
           </div>
-          <p class="muted small">DPI, polling rate, button mapping and macros work on Logitech mice with built-in profiles (like the G903): turn on <b>Control from FreeTheInput</b> under Manage DPI or Map Keybinds in a profile. Changing keyboard keys is coming next.</p>
+          <p class="muted small">DPI, polling rate, button mapping and macros work on Logitech mice with built-in profiles (like the G903): turn on <b>Control from FreeTheInput</b> under Manage DPI or Map Keybinds in a profile. Changed keyboard keys work on any keyboard on Windows (Linux is coming).</p>
           ${ctx.lastApply.length ? `
           <details class="notice">
             <summary style="cursor:pointer;font-weight:600;color:#fff">Last sent to your devices</summary>

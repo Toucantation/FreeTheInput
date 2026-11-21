@@ -150,6 +150,9 @@ export const keybindsView = {
       left = `
         <section class="card" aria-labelledby="keys-h">
           <div class="card-head"><h2 id="keys-h">Changed keys</h2><span class="muted small">Every other key works as normal</span></div>
+          ${ctx.info && ctx.info.os === 'linux'
+            ? '<div class="notice">Changing keys doesn\'t work on Linux yet. Changes are saved in the profile for when it does.</div>'
+            : '<p class="muted small">Works on any keyboard, in every program, while FreeTheInput is running. Programs running as administrator only see the change if FreeTheInput runs as administrator too.</p>'}
           <div class="stack gap-8" role="radiogroup" aria-labelledby="keys-h">${rows || '<div class="empty">No keys changed in this profile yet.</div>'}</div>
           <button type="button" class="capture ${listening ? 'listening' : ''}" data-action="capture-input">
             ${listening ? '<b>Press the key you want to change…</b><span class="small">Esc to cancel</span>' : `${icon('plus', 20, 'var(--accent)')}<b>Change a key</b><span class="small">Click, then press the key on your keyboard</span>`}
