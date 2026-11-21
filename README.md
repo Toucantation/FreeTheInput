@@ -9,7 +9,7 @@
 - **Devices & Profiles**: see connected devices, create, duplicate, delete and switch profiles, link a profile to a game
 - **Manage DPI**: up to 5 DPI stages, sniper mode, polling rate, lift-off distance, angle snapping, and a test area
 - **Map Keybinds**: remap any mouse button or keyboard key to a keystroke (with Ctrl/Shift/Alt), mouse function, macro, media control or program launch, or disable it
-- **Manage Macros**: record keys and clicks live, edit steps, set delay and repeat behavior, and **Share Across Profiles**
+- **Manage Macros**: record keys and clicks live, edit steps, set delay and repeat behavior, and **Share to profile** to pick which profiles a macro is in
 - **Manage Lighting**: effects, colors, brightness and speed for mouse, keyboard or both, with a live preview
 - **Settings**: export and import all profiles as one JSON file, reset everything
 

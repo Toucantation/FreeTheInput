@@ -22,7 +22,7 @@ pub struct Store {
     pub active_profile_id: String,
     #[serde(default)]
     pub profiles: Vec<Profile>,
-    /// Macros that are available in every profile ("Share Across Profiles").
+    /// Macros shared between profiles: each is in the profiles it lists, or every profile.
     #[serde(default)]
     pub shared_macros: Vec<Macro>,
     /// App-wide settings (device sources).
@@ -404,7 +404,7 @@ pub struct Macro {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub hidden_in: Vec<String>,
     /// Only for a shared macro: the ids of the profiles it's in.
-    /// `None` means every profile ("Share Across Profiles").
+    /// `None` means every profile (macros saved by older versions).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub profiles: Option<Vec<String>>,
 }

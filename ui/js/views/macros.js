@@ -4,7 +4,7 @@
 import {
   DEFAULT_MOUSE_BUTTONS, allMacros, deleteMacroEverywhere, deleteMacroFromProfile, keyName, macroProfiles, macroUsage, newMacro, setMacroProfiles, uniqueName,
 } from '../model.js';
-import { esc, icon, pageHeader, profileNav, rememberDevice, segmented, toggle, toast } from '../ui.js';
+import { esc, icon, pageHeader, profileNav, rememberDevice, segmented, toast } from '../ui.js';
 
 /** @typedef {import('../model.js').Macro} Macro */
 /** @typedef {import('../model.js').MacroStep} MacroStep */
@@ -254,9 +254,11 @@ function stepRows(items, mode, gap) {
  * @param {import('../model.js').Profile} p
  */
 function shareSummary(ctx, macro, shared, p) {
-  if (!shared) return `Only in this profile (${p.name})`;
-  if (!macro.profiles) return 'Available in every profile';
-  const names = ctx.store.profiles.filter((x) => macro.profiles && macro.profiles.includes(x.id)).map((x) => x.name);
+  if (!shared) return 'Only in this profile';
+  const ids = macroProfiles(ctx.store, macro.id);
+  if (ids.length === ctx.store.profiles.length) return 'In every profile';
+  if (ids.length <= 1) return 'Only in this profile';
+  const names = ctx.store.profiles.filter((x) => ids.includes(x.id)).map((x) => x.name);
   return names.length <= 3 ? `In ${names.join(', ')}` : `In ${names.length} profiles`;
 }
 
@@ -373,7 +375,6 @@ export const macrosView = {
       </section>`;
     if (found) {
       const { macro, shared } = found;
-      const everywhere = shared && !macro.profiles;
       const uses = macroUsage(ctx.store, macro.id, buttons);
       const items = toItems(macro.steps);
       const rows = stepRows(items, macro.delayMode, macro.fixedDelayMs);
@@ -428,14 +429,10 @@ export const macrosView = {
               <input id="macro-name" class="input" value="${esc(macro.name)}" maxlength="40" data-change="rename" autocomplete="off">
             </div>
             <div class="row gap-8" style="align-self:flex-end">
-              <div class="share-box ${shared ? 'on' : ''}">
-                <div class="stack gap-4">
-                  <span id="share-l" style="font-weight:600;color:#fff">Share Across Profiles</span>
-                  <span class="muted small">${esc(shareSummary(ctx, macro, shared, p))}</span>
-                </div>
-                ${toggle({ action: 'share', checked: everywhere, labelledBy: 'share-l' })}
-              </div>
-              <button type="button" class="btn" data-action="share-pick" ${ctx.store.profiles.length < 2 ? 'disabled title="Make another profile first"' : ''}>Share to profile…</button>
+              <button type="button" class="btn share-btn ${shared ? 'on' : ''}" data-action="share-pick" ${ctx.store.profiles.length < 2 ? 'disabled title="Make another profile first"' : ''}>
+                <span class="label">Share to profile…</span>
+                <span class="muted small">${esc(shareSummary(ctx, macro, shared, p))}</span>
+              </button>
               ${confirming
                 ? `<div class="row gap-8 confirm-group" role="group" aria-label="Delete this macro?">
                     <button type="button" class="btn danger confirm" data-action="delete-here">${icon('trash', 16)} Delete for profile</button>
@@ -528,15 +525,6 @@ export const macrosView = {
       found.macro.name = name;
       await ctx.commit();
     },
-    async share(_el, ctx) {
-      const { p, found } = current(ctx);
-      if (!found) return;
-      const everywhere = found.shared && !found.macro.profiles;
-      // Off: back to this profile alone. On: every profile, new ones too.
-      const reset = setMacroProfiles(ctx.store, found.macro.id, everywhere ? [p.id] : 'all');
-      if (reset) toast('Buttons in other profiles that used this macro were reset.');
-      await ctx.commit();
-    },
     'share-pick'(_el, ctx) {
       const { found } = current(ctx);
       if (!found || state.recording) return;
@@ -567,9 +555,9 @@ export const macrosView = {
       const pick = state.sharePick;
       state.sharePick = null;
       if (!found || !pick) return ctx.rerender();
-      // Ticking every profile is the same as Share Across Profiles.
-      const all = ctx.store.profiles.every((x) => pick.includes(x.id));
-      const reset = setMacroProfiles(ctx.store, found.macro.id, all ? 'all' : [...new Set([p.id, ...pick])]);
+      // Exactly the ticked profiles, so a profile made later doesn't get it
+      // unless it's ticked here (a duplicate keeps its original's macros).
+      const reset = setMacroProfiles(ctx.store, found.macro.id, [...new Set([p.id, ...pick])]);
       if (reset) toast(`${reset} button${reset === 1 ? '' : 's'} in profiles that lost this macro went back to default.`);
       await ctx.commit();
     },
