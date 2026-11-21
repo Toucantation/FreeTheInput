@@ -6,6 +6,7 @@ import {
   allMacros, codeLabel, describeAction, getBinding, keyName, setBinding,
 } from '../model.js';
 import { onMouseButton } from '../api.js';
+import { keyboardMap } from '../keyboard-layout.js';
 import { esc, icon, pageHeader, takeoverCard } from '../ui.js';
 
 /** @typedef {import('../model.js').Profile} Profile */
@@ -169,7 +170,7 @@ export const keybindsView = {
     if (logitech && input === 'left') {
       right = `<section class="card"><span class="eyebrow">Assign</span><h2>Left button</h2><p class="muted">The left button always clicks, so you can never lose it. Pick another button to change it.</p></section>`;
     } else if (!input) {
-      right = `<section class="card"><h2>Assign</h2><p class="muted">Pick a key on the left, or add one with “Change a key”.</p></section>`;
+      right = `<section class="card"><h2>Assign</h2><p class="muted">Click a key on the keyboard above, or use “Change a key” and press it.</p></section>`;
     } else {
       const cats = CATEGORIES.map(
         (c) =>
@@ -260,6 +261,16 @@ export const keybindsView = {
           <a role="radio" aria-checked="${device === 'keyboard'}" href="${base}/keybinds?device=keyboard" style="display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:9px;text-decoration:none;font-weight:600;font-size:14px;color:${device === 'keyboard' ? '#fff' : 'var(--muted-2)'};background:${device === 'keyboard' ? '#232B3B' : 'transparent'}">Keyboard</a>
         </div>`,
       })}
+      ${device === 'keyboard' ? `
+      <section class="card" aria-labelledby="kbmap-h">
+        <div class="card-head"><h2 id="kbmap-h">Keyboard</h2><span class="muted small">Click a key to change it · <span class="kb-legend"></span> changed</span></div>
+        ${keyboardMap({
+          selected: input,
+          changed: new Set(list.filter((b) => b.action.type !== 'default').map((b) => b.input)),
+          describe: (code) => bindingText(ctx, p, getBinding(list, code)),
+          esc,
+        })}
+      </section>` : ''}
       <div class="grid-2">${left}${right}</div>
       <div class="footer-bar">
         <span class="status"><span class="dot"></span>Changes to ${esc(deviceName)} save as you make them</span>

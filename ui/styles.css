@@ -83,6 +83,14 @@ p { margin: 0; line-height: 1.5; }
 .section-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding-bottom: 16px; border-bottom: 1px solid #1E2430; }
 .empty-box { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 28px 20px; border-radius: 14px; border: 2px dashed var(--line-strong); color: var(--muted-2); text-align: center; }
 .page-nav { align-self: center; }
+.kb-map { position: relative; width: 100%; max-width: 1100px; margin: 0 auto; }
+.kb-key { position: absolute; padding: 0; border: none; background: none; cursor: pointer; }
+.kb-key span { position: absolute; inset: 2px; display: flex; align-items: center; justify-content: center; border-radius: 6px; background: #1F2533; border: 1px solid #2A3142; border-bottom-width: 3px; color: var(--text-soft); font-size: clamp(9px, 0.9vw, 13px); font-weight: 600; overflow: hidden; white-space: nowrap; }
+.kb-key:hover span { border-color: var(--line-strong); color: #fff; }
+.kb-key.changed span { background: #2A3416; border-color: #4C6A12; color: var(--accent); }
+.kb-key.selected span { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); color: #fff; }
+.kb-key:focus-visible span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.kb-legend { display: inline-block; width: 12px; height: 12px; border-radius: 3px; background: #2A3416; border: 1px solid #4C6A12; vertical-align: -2px; }
 .footer-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding-top: 20px; border-top: 1px solid #1E2430; }
 .status { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted-2); }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }
