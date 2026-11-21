@@ -476,7 +476,10 @@ export const macrosView = {
       const ms = Math.round(Number(/** @type {HTMLInputElement} */ (el).value));
       if (!it || it.kind !== 'wait' || !Number.isFinite(ms) || ms < 0) return ctx.rerender();
       it.steps[0].ms = Math.min(ms, 60000);
-      await ctx.commit();
+      /** @type {HTMLInputElement} */ (el).value = String(it.steps[0].ms);
+      // The field already shows the number: save without redrawing, so the
+      // list doesn't move and Tab goes on to the next field.
+      await ctx.save();
     },
     async up(el, ctx) {
       await moveItem(ctx, Number(el.dataset.index), -1);
@@ -504,7 +507,8 @@ export const macrosView = {
       if (!found) return;
       const ms = Math.round(Number(/** @type {HTMLInputElement} */ (el).value));
       found.macro.fixedDelayMs = Number.isFinite(ms) ? Math.min(Math.max(ms, 0), 10000) : 30;
-      await ctx.commit();
+      /** @type {HTMLInputElement} */ (el).value = String(found.macro.fixedDelayMs);
+      await ctx.save();
     },
     async play(el, ctx) {
       const { found } = current(ctx);
