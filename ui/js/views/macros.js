@@ -774,7 +774,7 @@ export const macrosView = {
         pad.removeEventListener('contextmenu', noMenu);
       }
       // Leaving the screen mid-recording stops it and keeps what was recorded.
-      if (state.recording && !location.hash.endsWith('/macros')) stopRecording(ctx);
+      if (state.recording && !location.hash.split('?')[0].endsWith('/macros')) stopRecording(ctx);
     };
   },
 };

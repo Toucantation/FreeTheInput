@@ -217,7 +217,7 @@ export const keybindsView = {
                 return `<button type="button" class="option" style="min-height:48px" role="radio" aria-checked="${on}" data-action="choose-macro" data-value="${esc(macro.id)}"><span class="radio-dot"></span><span class="grow"><span class="title">${esc(macro.name)}</span>${shared ? '<span class="sub">Shared</span>' : ''}</span></button>`;
               })
               .join('')}</div>`
-          : `<div class="notice">No macros yet. <a href="${base}/macros">Create one in Manage Macros</a>.</div>`;
+          : `<div class="notice">No macros yet. <a href="${base}/macros?device=${device}">Create one in Manage Macros</a>.</div>`;
       } else if (cat === 'launch') {
         panel = `
           <div class="field">
