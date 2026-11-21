@@ -863,6 +863,26 @@ pub fn gkeys_held(report: &[u8], slot: u8, gkey_index: u8) -> Option<u32> {
 /// to a software action (it stores that on the keyboard).
 pub const KEY_ID_GKEYS: [u8; 5] = [0x05, 0x04, 0x06, 0x03, 0x02];
 
+/// Key numbers in a 0x1B05 event that aren't known G-keys (so they can be
+/// shown, to work out keys like G6–G9), or None if `report` isn't such an event.
+pub fn key_id_unknown_held(report: &[u8], slot: u8, index: u8) -> Option<Vec<u8>> {
+    let is_event = report.len() >= 5
+        && report[0] == REPORT_LONG
+        && report[1] == slot
+        && report[2] == index
+        && report[3] == 0x00;
+    is_event.then(|| {
+        let mut ids: Vec<u8> = report[4..report.len().min(20)]
+            .iter()
+            .copied()
+            .filter(|id| *id != 0 && !KEY_ID_GKEYS.contains(id))
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        ids
+    })
+}
+
 /// Which G-keys a 0x1B05 event says are held, as bits (G1 = bit 0), or None
 /// if `report` isn't such an event. The event lists the keys held now; an
 /// empty list means all were released.
@@ -1436,6 +1456,17 @@ mod tests {
         assert_eq!(key_id_gkeys_held(&r, 0xFF, 0x0D), None);
         r[3] = 0;
         assert_eq!(key_id_gkeys_held(&r, 0xFF, 0x0E), None);
+    }
+
+    #[test]
+    fn unknown_key_ids_are_listed() {
+        let mut r = [0u8; 20];
+        // G1 (known) with two unknown key numbers.
+        r[..7].copy_from_slice(&[0x11, 0xFF, 0x0D, 0x00, 0x05, 0x09, 0x07]);
+        assert_eq!(key_id_unknown_held(&r, 0xFF, 0x0D), Some(vec![0x07, 0x09]));
+        r[4..7].copy_from_slice(&[0x05, 0, 0]);
+        assert_eq!(key_id_unknown_held(&r, 0xFF, 0x0D), Some(vec![]));
+        assert_eq!(key_id_unknown_held(&r, 0xFF, 0x0E), None);
     }
 
     const T: Duration = Duration::from_millis(50);

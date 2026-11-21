@@ -784,13 +784,19 @@ fn spawn_gkey_listener(
         .name("logitech-gkeys".into())
         .spawn(move || {
             let mut held: u32 = 0;
-            let release_all = |held: &mut u32| {
+            // Key numbers held that aren't known G-keys ("kbd:key-0x07"), so
+            // Map Keybinds can show them (to work out keys like G6–G9).
+            let mut unknown: Vec<u8> = Vec::new();
+            let release_all = |held: &mut u32, unknown: &mut Vec<u8>| {
                 for bit in 0..count.min(32) {
                     if *held & (1 << bit) != 0 {
                         hook_button(&key, &format!("kbd:G{}", bit + 1), false);
                     }
                 }
                 *held = 0;
+                for id in unknown.drain(..) {
+                    hook_button(&key, &format!("kbd:key-{id:#04x}"), false);
+                }
             };
             while !stop.load(Ordering::SeqCst) {
                 let opened = api().ok().and_then(|a| a.open_path(&path).ok());
@@ -824,17 +830,28 @@ fn spawn_gkey_listener(
                                 }
                                 held = now;
                             }
+                            if kind == GkeyKind::KeyIds {
+                                if let Some(now) = hidpp::key_id_unknown_held(&r, slot, index) {
+                                    for id in now.iter().filter(|id| !unknown.contains(id)) {
+                                        hook_button(&key, &format!("kbd:key-{id:#04x}"), true);
+                                    }
+                                    for id in unknown.iter().filter(|id| !now.contains(id)) {
+                                        hook_button(&key, &format!("kbd:key-{id:#04x}"), false);
+                                    }
+                                    unknown = now;
+                                }
+                            }
                         }
                         Ok(None) => {}
                         Err(_) => {
-                            release_all(&mut held);
+                            release_all(&mut held, &mut unknown);
                             thread::sleep(Duration::from_secs(2));
                             break;
                         }
                     }
                 }
             }
-            release_all(&mut held);
+            release_all(&mut held, &mut unknown);
         });
 }
 

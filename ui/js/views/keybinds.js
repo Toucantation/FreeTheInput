@@ -34,7 +34,26 @@ const state = {
   cat: '',
   /** '' | 'output' (keystroke to send) | 'input' (key to remap) */
   capturing: '',
+  /** A note about the key just pressed in "Change a key" (F13–F24, or an unknown key number). */
+  heard: '',
 };
+
+/**
+ * What to say about a key pressed in "Change a key".
+ * @param {string} code
+ */
+function heardNote(code) {
+  const unknown = /^key-0x([0-9a-f]{2})$/i.exec(code);
+  if (unknown) {
+    return `Your keyboard sent a key FreeTheInput doesn't know yet (number ${unknown[1].toUpperCase()}). If it was a G-key, tell us which one and this number so it can be added.`;
+  }
+  const f = /^F(1[3-9]|2[0-4])$/.exec(code);
+  if (f) {
+    const g = Number(f[1]) - 12;
+    return `Your keyboard typed ${code}. If you pressed G${g}, your keyboard is set to type F13–F21 for its G-keys, so changing ${code} here works. To see G-keys as G-keys, set each G-key to a macro once in Logitech G HUB; the keyboard remembers it.`;
+  }
+  return '';
+}
 
 /**
  * Set while this screen is open: called when a button is pressed on a mouse
@@ -157,6 +176,7 @@ export const keybindsView = {
             ? '<div class="notice">Changing keys doesn\'t work on Linux yet. Changes are saved in the profile for when it does.</div>'
             : '<p class="muted small">Works on any keyboard, in every program, while FreeTheInput is running. Programs running as administrator only see the change if FreeTheInput runs as administrator too.</p>'}
           <div class="stack gap-8" role="radiogroup" aria-labelledby="keys-h">${rows || '<div class="empty">No keys changed in this profile yet.</div>'}</div>
+          ${state.heard ? `<div class="notice" role="status">${esc(state.heard)}</div>` : ''}
           <button type="button" class="capture ${listening ? 'listening' : ''}" data-action="capture-input">
             ${listening ? '<b>Press the key you want to change…</b><span class="small">Esc to cancel</span>' : `${icon('plus', 20, 'var(--accent)')}<b>Change a key</b><span class="small">Click, then press the key on your keyboard</span>`}
           </button>
@@ -267,7 +287,7 @@ export const keybindsView = {
       ${device === 'keyboard' ? `
       <section class="card" aria-labelledby="kbmap-h">
         <div class="card-head"><h2 id="kbmap-h">Keyboard</h2><span class="muted small">Click a key to change it · <span class="kb-legend"></span> changed</span></div>
-        <p class="muted small" style="margin:0">G1–G5 work on Logitech keyboards that have them (like the G915): press one, or click it here, to change it. On older keyboards, G-keys only report presses once one is changed, and then FreeTheInput handles all of them, so set the others too.</p>
+        <p class="muted small" style="margin:0">G-keys work on Logitech keyboards that have them (like the G915): press one, or click it here, to change it. On the G915 X, G6–G9 can be set here but don't work yet. On older keyboards, G-keys only report presses once one is changed, and then FreeTheInput handles all of them, so set the others too.</p>
         ${keyboardMap({
           selected: input,
           changed: new Set(list.filter((b) => b.action.type !== 'default').map((b) => b.input)),
@@ -292,6 +312,7 @@ export const keybindsView = {
       if (device === 'mouse') state.mouseSel = input;
       else state.keySel = input;
       state.cat = '';
+      state.heard = '';
       state.capturing = '';
       ctx.rerender();
     },
@@ -302,6 +323,7 @@ export const keybindsView = {
     },
     'capture-input'(_el, ctx) {
       state.capturing = state.capturing === 'input' ? '' : 'input';
+      state.heard = '';
       ctx.rerender();
     },
     'capture-output'(_el, ctx) {
@@ -373,6 +395,7 @@ export const keybindsView = {
       }
       if (state.capturing === 'input') {
         state.keySel = e.code || e.key;
+        state.heard = heardNote(state.keySel);
         state.cat = '';
         state.capturing = '';
         ctx.rerender();
@@ -397,8 +420,18 @@ export const keybindsView = {
       if (device === 'keyboard' && e.button.startsWith('kbd:')) {
         if (state.capturing === 'output') return;
         const code = e.button.slice(4);
+        // A key number FreeTheInput doesn't know: only said in "Change a key".
+        if (code.startsWith('key-')) {
+          if (state.capturing === 'input') {
+            state.heard = heardNote(code);
+            state.capturing = '';
+            ctx.rerender();
+          }
+          return;
+        }
         if (state.keySel !== code || state.capturing) {
           state.keySel = code;
+          state.heard = '';
           state.cat = '';
           state.capturing = '';
           ctx.rerender();

@@ -60,13 +60,19 @@ row(5.5, [
 // The two tall numpad keys.
 KEYS.push(['NumpadAdd', '+', 21.5, 2.5, 1, 2], ['NumpadEnter', 'Enter', 21.5, 4.5, 1, 2]);
 
-// Logitech G-keys down the left side (G915 and similar), the rest moved right.
+// Logitech G-keys: G1–G5 down the left side (G915 and similar), the rest
+// moved right; G6–G9 in a row above F1–F4 (G915 X), the rest moved down.
 const G_COLUMN = 1.25;
-for (const k of KEYS) k[2] += G_COLUMN;
-for (let n = 1; n <= 5; n++) KEYS.push([`G${n}`, `G${n}`, 0, 0.5 + n, 1, 1]);
+const G_ROW = 1.25;
+for (const k of KEYS) {
+  k[2] += G_COLUMN;
+  k[3] += G_ROW;
+}
+for (let n = 1; n <= 5; n++) KEYS.push([`G${n}`, `G${n}`, 0, G_ROW + 0.5 + n, 1, 1]);
+for (let n = 6; n <= 9; n++) KEYS.push([`G${n}`, `G${n}`, G_COLUMN + 2 + (n - 6), 0, 1, 1]);
 
 const WIDTH = 22.5 + G_COLUMN;
-const HEIGHT = 6.5;
+const HEIGHT = 6.5 + G_ROW;
 
 /** Every key code on the drawing. */
 export const KEY_CODES = KEYS.map((k) => k[0]);
