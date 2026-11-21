@@ -4,6 +4,7 @@
 import * as api from '../api.js';
 import { TILE_COLORS, clone, profileArt, shrinkPicture, uid, uniqueName } from '../model.js';
 import { esc, icon, keyboardSvg, mouseSvg, toast, toggle } from '../ui.js';
+import { colorWheelHtml, hexToHsv, hsvToHex, mountColorWheel, showColor } from '../colorwheel.js';
 
 /** @typedef {import('../api.js').Game} Game */
 
@@ -99,6 +100,25 @@ function pickerHtml(ctx) {
     </div>`;
 }
 
+/** The custom-color wheel. */
+const wheel = {
+  open: false,
+  /** @type {import('../colorwheel.js').Hsv} */
+  color: { h: 220, s: 0.5, v: 0.3 },
+};
+
+/** Shows a tile color on the profile's pictures while it's being picked. @param {string} hex */
+function previewTile(hex) {
+  document.querySelectorAll('.avatar, .game-art').forEach((el) => {
+    if (el instanceof HTMLElement) el.style.background = hex;
+  });
+}
+
+/** Width for the name field, so the buttons sit right after the name. @param {string} name */
+function nameWidth(name) {
+  return `${Math.min(28, Math.max(6, name.length + 1))}ch`;
+}
+
 /** Id of the profile whose Delete button was clicked once. */
 let confirmDelete = '';
 let confirmTimer = 0;
@@ -137,10 +157,14 @@ export const profileView = {
     if (!p.linkedGame) autoText = 'Link a game first.';
     else if (ctx.info && ctx.info.os === 'linux') autoText = 'While the game is running. Your previous profile comes back when it closes.';
 
-    const swatches = TILE_COLORS.map(
-      (c) =>
-        `<button type="button" class="swatch square" role="radio" aria-checked="${c === p.color}" aria-label="Tile color ${c}" data-action="color" data-value="${c}"><span style="background:${c}"></span></button>`,
-    ).join('');
+    const custom = !TILE_COLORS.includes(p.color);
+    const swatches = [...TILE_COLORS, ...(custom ? [p.color] : [])]
+      .map(
+        (c) =>
+          `<button type="button" class="swatch square" role="radio" aria-checked="${c === p.color}" aria-label="Tile color ${esc(c)}" data-action="color" data-value="${esc(c)}"><span style="background:${esc(c)}"></span></button>`,
+      )
+      .join('');
+    const addColor = `<button type="button" class="swatch square add" aria-label="Custom color" aria-expanded="${wheel.open}" data-action="open-wheel">+</button>`;
 
     const mouseCol = mouse
       ? `<section class="device-column" aria-labelledby="mouse-h">
@@ -180,13 +204,13 @@ export const profileView = {
       : '';
 
     return `
-      <header class="page-header">
-        <div class="row gap-20 grow">
+      <header class="page-header" style="justify-content:flex-start">
+        <div class="row gap-20" style="min-width:0">
           <a class="icon-btn" href="#/devices" aria-label="Back to Devices &amp; Profiles">${icon('back', 22)}</a>
           <div class="avatar" style="background:${esc(p.color)}">${profileArt(p, esc)}</div>
-          <div class="stack gap-4 grow">
+          <div class="stack gap-4" style="min-width:0">
             <label class="muted" for="profile-name">Edit Profile</label>
-            <input id="profile-name" class="title-input" value="${esc(p.name)}" maxlength="40" data-change="rename" autocomplete="off">
+            <input id="profile-name" class="title-input" value="${esc(p.name)}" maxlength="40" data-change="rename" data-input="name-size" autocomplete="off" style="width:${nameWidth(p.name)}">
           </div>
         </div>
         <div class="row gap-12 wrap">
@@ -197,39 +221,105 @@ export const profileView = {
       </header>
 
       <div class="card">
-        <div class="row wrap gap-20" style="align-items:flex-start">
-          <div class="game-art" style="background:${esc(p.color)}">${profileArt(p, esc)}</div>
-          <div class="stack gap-8 grow" style="min-width:240px">
-            <span class="eyebrow">Game</span>
-            <b style="font-size:20px;color:#fff">${p.linkedGame ? esc(p.linkedGame) : 'No game linked'}</b>
-            <span class="muted small" style="word-break:break-all">${p.gamePath ? esc(p.gamePath) : p.linkedGame ? 'Any program with this name' : 'Link a game to switch to this profile while you play it.'}</span>
-            <div class="row wrap gap-8" style="padding-top:4px">
-              <button type="button" class="btn ${p.linkedGame ? '' : 'primary'}" data-action="open-picker">${icon('plus', 16)} ${p.linkedGame ? 'Change game' : 'Link a game'}</button>
-              <label class="btn" for="art-file">Change picture</label>
-              <input id="art-file" type="file" accept="image/*" class="sr-only" data-change="art-file">
-              ${p.art ? '<button type="button" class="btn" data-action="remove-art">Remove picture</button>' : ''}
-              ${p.linkedGame ? '<button type="button" class="btn" data-action="unlink">Unlink</button>' : ''}
+        <div class="row wrap" style="align-items:flex-start;gap:20px 40px">
+          <div class="row gap-20" style="align-items:flex-start;flex:0 1 auto;min-width:0">
+            <div class="game-art" style="background:${esc(p.color)}">${profileArt(p, esc)}</div>
+            <div class="stack gap-8" style="min-width:240px;max-width:460px">
+              <span class="eyebrow">Game</span>
+              <b style="font-size:20px;color:#fff">${p.linkedGame ? esc(p.linkedGame) : 'No game linked'}</b>
+              <span class="muted small" style="word-break:break-all">${p.gamePath ? esc(p.gamePath) : p.linkedGame ? 'Any program with this name' : 'Link a game to switch to this profile while you play it.'}</span>
+              <div class="row wrap gap-8" style="padding-top:4px">
+                <button type="button" class="btn ${p.linkedGame ? '' : 'primary'}" data-action="open-picker">${icon('plus', 16)} ${p.linkedGame ? 'Change game' : 'Link a game'}</button>
+                <label class="btn" for="art-file">Change picture</label>
+                <input id="art-file" type="file" accept="image/*" class="sr-only" data-change="art-file">
+                ${p.art ? '<button type="button" class="btn" data-action="remove-art">Remove picture</button>' : ''}
+                ${p.linkedGame ? '<button type="button" class="btn" data-action="unlink">Unlink</button>' : ''}
+              </div>
             </div>
           </div>
-          <div class="field">
-            <span class="label" id="tile-l">Tile color</span>
-            <div class="swatches" role="radiogroup" aria-labelledby="tile-l">${swatches}</div>
+          <div class="stack gap-16" style="flex:0 1 auto">
+            <div class="field">
+              <span class="label" id="tile-l">Tile color</span>
+              <div class="swatches" role="radiogroup" aria-labelledby="tile-l">${swatches}${addColor}</div>
+            </div>
+            <div class="row gap-16" style="align-items:center">
+              <div class="stack gap-4" style="max-width:320px">
+                <span class="label" id="auto-l">Switch to this profile automatically</span>
+                <span class="muted small">${autoText}</span>
+              </div>
+              ${toggle({ action: 'auto', checked: p.autoSwitch, labelledBy: 'auto-l' })}
+            </div>
           </div>
         </div>
-        <div class="setting-row">
-          <div class="stack gap-4">
-            <span class="label" id="auto-l">Switch to this profile automatically</span>
-            <span class="muted small">${autoText}</span>
-          </div>
-          ${toggle({ action: 'auto', checked: p.autoSwitch, labelledBy: 'auto-l' })}
-        </div>
+        ${wheel.open ? colorWheelHtml(wheel.color, { apply: 'wheel-apply', cancel: 'wheel-cancel', value: 'wheel-value', hex: 'wheel-hex' }) : ''}
         ${pickerHtml(ctx)}
       </div>
 
       ${mouseCol || keyboardCol ? `<div class="grid-2" style="gap:40px">${mouseCol}${keyboardCol}</div>` : '<div class="empty">No devices connected.</div>'}`;
   },
 
+  // Going to another screen cancels a half-done delete and closes the wheel.
+  leave() {
+    confirmDelete = '';
+    wheel.open = false;
+  },
+
+  // The color wheel can be dragged; Esc closes it.
+  mount(root, ctx) {
+    if (!wheel.open) return;
+    const stop = mountColorWheel(root, wheel.color, (c) => previewTile(hsvToHex(c)));
+    /** @param {KeyboardEvent} e */
+    const onEsc = (e) => {
+      if (e.key !== 'Escape') return;
+      wheel.open = false;
+      ctx.rerender();
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => {
+      stop();
+      window.removeEventListener('keydown', onEsc);
+    };
+  },
+
   actions: {
+    'name-size'(el) {
+      if (el instanceof HTMLInputElement) el.style.width = nameWidth(el.value);
+    },
+    'open-wheel'(_el, ctx) {
+      const p = ctx.profile();
+      if (!p) return;
+      wheel.open = !wheel.open;
+      wheel.color = hexToHsv(p.color) || { h: 220, s: 0.5, v: 0.3 };
+      ctx.rerender();
+    },
+    'wheel-value'(el) {
+      if (!(el instanceof HTMLInputElement)) return;
+      wheel.color.v = Number(el.value) / 100;
+      const root = el.closest('.wheel-pop');
+      if (root) showColor(root, wheel.color);
+      previewTile(hsvToHex(wheel.color));
+    },
+    'wheel-hex'(el, ctx) {
+      const c = hexToHsv(/** @type {HTMLInputElement} */ (el).value);
+      if (!c) {
+        toast('Type a color like #2A3550.', 'error');
+        return ctx.rerender();
+      }
+      wheel.color = c;
+      ctx.rerender();
+      previewTile(hsvToHex(c));
+    },
+    async 'wheel-apply'(_el, ctx) {
+      const p = ctx.profile();
+      if (!p) return;
+      wheel.open = false;
+      p.color = hsvToHex(wheel.color);
+      await ctx.commit();
+    },
+    'wheel-cancel'(_el, ctx) {
+      wheel.open = false;
+      ctx.rerender();
+    },
     async rename(el, ctx) {
       const p = ctx.profile();
       const value = /** @type {HTMLInputElement} */ (el).value.trim();
@@ -312,6 +402,7 @@ export const profileView = {
       const p = ctx.profile();
       if (!p || !el.dataset.value) return;
       p.color = el.dataset.value;
+      wheel.open = false;
       await ctx.commit();
     },
     async auto(_el, ctx) {
@@ -346,6 +437,10 @@ export const profileView = {
       for (const b of [...copy.mouse.bindings, ...copy.keyboard.remaps]) {
         if (b.action.type === 'macro' && b.action.id && idMap[b.action.id]) b.action.id = idMap[b.action.id];
       }
+      // Shared macros deleted from this profile stay deleted in the copy.
+      for (const m of ctx.store.sharedMacros) {
+        if (m.hiddenIn && m.hiddenIn.includes(p.id)) m.hiddenIn.push(copy.id);
+      }
       ctx.store.profiles.push(copy);
       await ctx.commit();
       ctx.go(`#/profile/${encodeURIComponent(copy.id)}`);
@@ -365,6 +460,9 @@ export const profileView = {
       }
       confirmDelete = '';
       ctx.store.profiles = ctx.store.profiles.filter((x) => x.id !== p.id);
+      for (const m of ctx.store.sharedMacros) {
+        if (m.hiddenIn) m.hiddenIn = m.hiddenIn.filter((id) => id !== p.id);
+      }
       if (ctx.store.activeProfileId === p.id) ctx.store.activeProfileId = ctx.store.profiles[0].id;
       await ctx.commit();
       ctx.go('#/devices');

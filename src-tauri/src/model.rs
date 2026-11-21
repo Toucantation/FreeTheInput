@@ -54,6 +54,8 @@ pub struct AppSettings {
     pub close_to_tray: bool,
     /// Start FreeTheInput (in the tray) when you log in.
     pub start_with_computer: bool,
+    /// Show a notification when the active profile changes.
+    pub notify_profile_change: bool,
 }
 
 impl Default for AppSettings {
@@ -70,6 +72,7 @@ impl Default for AppSettings {
             // Many Linux desktops have no tray, so there it's opt-in.
             close_to_tray: cfg!(windows),
             start_with_computer: false,
+            notify_profile_change: true,
         }
     }
 }
@@ -375,6 +378,10 @@ pub struct Macro {
     pub fixed_delay_ms: u32,
     pub play_mode: PlayMode,
     pub steps: Vec<MacroStep>,
+    /// For a shared macro: the profiles it was deleted from ("Delete for
+    /// this profile"); it stays shared with every other profile.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub hidden_in: Vec<String>,
 }
 
 impl Default for Macro {
@@ -386,6 +393,7 @@ impl Default for Macro {
             fixed_delay_ms: 30,
             play_mode: PlayMode::Once,
             steps: Vec::new(),
+            hidden_in: Vec::new(),
         }
     }
 }

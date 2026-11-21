@@ -59,6 +59,7 @@ When a **Steam game** starts and no profile is linked to it, FreeTheInput adds o
 
 - **Tray:** closing the window keeps FreeTheInput running in the tray, so buttons, keys, lighting and game switching keep working. The tray menu switches profiles, opens the window, or quits. Quitting gives Logitech mice their own settings back. This is on by default on Windows and off on Linux, where many desktops have no tray. Change it in **Settings → Running in the background**.
 - **Start with my computer:** starts FreeTheInput in the tray when you log in. On Windows this uses the Run key; on Linux, `~/.config/autostart`.
+- **Profile notifications:** a notification like "Profile 2 profile now active" whenever the active profile changes (from the tray, a game starting, or the window). On by default; turn it off in **Settings → Running in the background**.
 - **One copy at a time:** starting FreeTheInput again just shows the window of the copy already running. Two copies would fight over the devices.
 
 ## Finding devices automatically
@@ -148,6 +149,7 @@ src-tauri/             The desktop app (Rust + Tauri 2)
   src/games.rs         Steam games and pictures, open programs, program icons
   src/switcher.rs      Switches to a game's profile while it's played
   src/tray.rs          Tray icon and menu
+  src/notify.rs        "Profile now active" notifications
   src/autostart.rs     Start with the computer
   src/single.rs        One copy at a time
   src/portable.rs      Portable mode

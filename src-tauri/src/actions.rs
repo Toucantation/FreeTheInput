@@ -659,6 +659,7 @@ mod tests {
             fixed_delay_ms: 1,
             play_mode,
             steps,
+            hidden_in: Vec::new(),
         }
     }
 

@@ -38,6 +38,7 @@ import { aboutView } from './views/about.js';
  * @property {(ctx: Ctx) => string} render
  * @property {Record<string, (el: HTMLElement, ctx: Ctx, ev: Event) => unknown>} [actions]
  * @property {(root: HTMLElement, ctx: Ctx) => (void | (() => void))} [mount]
+ * @property {() => void} [leave]  Called when going to another screen (e.g. to cancel a half-done delete).
  * @property {string} [nav]   Which sidebar item to highlight.
  */
 
@@ -188,6 +189,7 @@ function render() {
   const sameScreen = r.view === currentView && JSON.stringify(r.params) === JSON.stringify(ctx.params);
   if (!sameScreen) {
     viewRoot.scrollTop = 0;
+    if (currentView.leave) currentView.leave();
   }
   // Redrawing the same screen (e.g. after a save) keeps where you were:
   // the page's scroll, scrolling lists, and the focused field.

@@ -254,3 +254,14 @@ input[type="color"] { width: 44px; height: 44px; padding: 2px; border-radius: 50
 .dpi-num { width: 104px; min-height: 40px; padding: 0 10px; font-size: 17px; font-weight: 700; text-align: right; }
 .stage-value .dpi-num { width: 96px; }
 .setting-row > .stack { flex: 1 1 240px; min-width: 0; }
+
+/* Color wheel (custom tile color) */
+.swatch.add { border: 2px dashed var(--line-strong); color: var(--text-soft); font-size: 22px; line-height: 1; }
+.swatch.add:hover { border-color: var(--accent); color: #fff; }
+.wheel-pop { display: flex; flex-wrap: wrap; gap: 20px; align-items: center; margin-top: 12px; padding: 16px; border-radius: 14px; background: var(--inset); border: 1px solid var(--line); }
+.wheel { position: relative; width: 180px; height: 180px; flex-shrink: 0; border-radius: 50%; cursor: crosshair; touch-action: none;
+  background: radial-gradient(circle closest-side, #fff, rgba(255, 255, 255, 0)), conic-gradient(#f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
+.wheel-dark { position: absolute; inset: 0; border-radius: 50%; background: #000; pointer-events: none; }
+.wheel-dot { position: absolute; width: 16px; height: 16px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); transform: translate(-50%, -50%); pointer-events: none; }
+.wheel-preview { width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--line-strong); flex-shrink: 0; }
+.confirm-group { flex-wrap: wrap; }

@@ -181,6 +181,13 @@ export const settingsView = {
             </div>
             ${toggle({ action: 'boot', checked: s.startWithComputer, labelledBy: 'boot-l' })}
           </div>
+          <div class="setting-row">
+            <div class="stack gap-4">
+              <span class="label" id="notify-l">Notify me when the profile changes</span>
+              <span class="muted small">Shows a notification like “Profile 2 profile now active” when the active profile changes, from the tray, a game starting or this window.</span>
+            </div>
+            ${toggle({ action: 'notify', checked: s.notifyProfileChange, labelledBy: 'notify-l' })}
+          </div>
           <div class="setting-row" style="padding-top:14px;border-top:1px solid var(--line)">
             <span class="label">Start over</span>
             <button type="button" class="btn danger ${confirmReset ? 'confirm' : ''}" data-action="reset">${confirmReset ? 'Click again to erase everything' : 'Reset all profiles'}</button>
@@ -262,6 +269,10 @@ export const settingsView = {
     },
     async tray(_el, ctx) {
       ctx.store.settings.closeToTray = !ctx.store.settings.closeToTray;
+      await ctx.commit();
+    },
+    async notify(_el, ctx) {
+      ctx.store.settings.notifyProfileChange = !ctx.store.settings.notifyProfileChange;
       await ctx.commit();
     },
     async boot(_el, ctx) {

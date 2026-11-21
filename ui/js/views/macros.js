@@ -2,7 +2,7 @@
 // Manage Macros: record, edit and share key sequences.
 
 import {
-  DEFAULT_MOUSE_BUTTONS, allMacros, clearMacroUsage, keyName, macroUsage, newMacro, uniqueName,
+  DEFAULT_MOUSE_BUTTONS, allMacros, deleteMacroEverywhere, deleteMacroFromProfile, keyName, macroUsage, newMacro, uniqueName,
 } from '../model.js';
 import { esc, icon, pageHeader, profileNav, segmented, toggle, toast } from '../ui.js';
 
@@ -352,7 +352,13 @@ export const macrosView = {
                 </div>
                 ${toggle({ action: 'share', checked: shared, labelledBy: 'share-l' })}
               </div>
-              <button type="button" class="btn danger ${confirming ? 'confirm' : ''}" data-action="delete">${icon('trash', 16)} ${confirming ? 'Click again' : 'Delete'}</button>
+              ${confirming
+                ? `<div class="row gap-8 confirm-group" role="group" aria-label="Delete this macro?">
+                    <button type="button" class="btn danger confirm" data-action="delete-here">${icon('trash', 16)} Delete for profile</button>
+                    ${shared ? `<button type="button" class="btn danger confirm" data-action="delete-all">${icon('trash', 16)} Delete for all profiles</button>` : ''}
+                    <button type="button" class="btn" data-action="cancel-delete">Cancel</button>
+                  </div>`
+                : `<button type="button" class="btn danger" data-action="delete">${icon('trash', 16)} Delete</button>`}
             </div>
           </div>
           <span class="muted">Used by: <b style="color:var(--text-soft)">${uses.length ? esc(uses.join(', ')) : 'nothing yet — pick this macro for a button in Map Keybinds'}</b></span>
@@ -407,6 +413,11 @@ export const macrosView = {
       </div>`;
   },
 
+  // Going to another screen cancels a half-done delete.
+  leave() {
+    state.confirmDelete = '';
+  },
+
   actions: {
     async new(_el, ctx) {
       const p = ctx.profile();
@@ -415,6 +426,7 @@ export const macrosView = {
       const macro = newMacro(uniqueName(names, 'New macro'));
       p.macros.push(macro);
       state.selectedId = macro.id;
+      state.confirmDelete = '';
       await ctx.commit();
     },
     select(el, ctx) {
@@ -439,6 +451,7 @@ export const macrosView = {
         const others = ctx.store.profiles.filter((x) => x.id !== p.id);
         const before = JSON.stringify(others.map((x) => [x.mouse.bindings, x.keyboard.remaps]));
         ctx.store.sharedMacros = ctx.store.sharedMacros.filter((m) => m.id !== macro.id);
+        delete macro.hiddenIn;
         p.macros.push(macro);
         for (const other of others) {
           for (const list of [other.mouse.bindings, other.keyboard.remaps]) {
@@ -466,20 +479,32 @@ export const macrosView = {
     'record-more'(_el, ctx) {
       startRecording(ctx, false);
     },
-    async delete(_el, ctx) {
-      const { p, found } = current(ctx);
+    delete(_el, ctx) {
+      const { found } = current(ctx);
       if (!found) return;
-      const id = found.macro.id;
-      if (state.confirmDelete !== id) {
-        state.confirmDelete = id;
-        ctx.rerender();
-        return;
-      }
+      state.confirmDelete = found.macro.id;
+      ctx.rerender();
+    },
+    'cancel-delete'(_el, ctx) {
       state.confirmDelete = '';
-      clearMacroUsage(ctx.store, id);
-      p.macros = p.macros.filter((m) => m.id !== id);
-      ctx.store.sharedMacros = ctx.store.sharedMacros.filter((m) => m.id !== id);
+      ctx.rerender();
+    },
+    async 'delete-here'(_el, ctx) {
+      const { p, found } = current(ctx);
+      if (!found || state.confirmDelete !== found.macro.id) return;
+      state.confirmDelete = '';
+      deleteMacroFromProfile(ctx.store, p, found.macro.id);
       state.selectedId = '';
+      if (found.shared) toast(`Deleted from ${p.name}. Other profiles still have it.`);
+      await ctx.commit();
+    },
+    async 'delete-all'(_el, ctx) {
+      const { found } = current(ctx);
+      if (!found || state.confirmDelete !== found.macro.id) return;
+      state.confirmDelete = '';
+      deleteMacroEverywhere(ctx.store, found.macro.id);
+      state.selectedId = '';
+      toast('Deleted from every profile.');
       await ctx.commit();
     },
     'add-key'(_el, ctx) {
@@ -575,6 +600,17 @@ export const macrosView = {
   // "+ Key" also listens for one key (with any Ctrl/Shift/Alt held).
   mount(root, ctx) {
     if (state.capturingKey) return captureOneKey(ctx);
+    if (state.confirmDelete && !state.recording) {
+      // Esc cancels the delete.
+      /** @param {KeyboardEvent} e */
+      const onEsc = (e) => {
+        if (e.key !== 'Escape') return;
+        state.confirmDelete = '';
+        ctx.rerender();
+      };
+      window.addEventListener('keydown', onEsc);
+      return () => window.removeEventListener('keydown', onEsc);
+    }
     if (!state.recording) return;
     /** @param {MacroStep} step */
     const add = (step) => {

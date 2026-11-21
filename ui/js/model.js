@@ -37,6 +37,7 @@
  * @property {number} fixedDelayMs
  * @property {'once'|'whileHeld'|'toggle'} playMode
  * @property {MacroStep[]} steps
+ * @property {string[]} [hiddenIn]  For a shared macro: profiles it was deleted from.
  */
 
 /**
@@ -92,6 +93,7 @@
  * @property {boolean} autoAddGames  Add a profile when a Steam game starts that has none.
  * @property {boolean} closeToTray  Closing the window keeps FreeTheInput running in the tray.
  * @property {boolean} startWithComputer  Start in the tray when you log in.
+ * @property {boolean} notifyProfileChange  Show a notification when the active profile changes.
  */
 
 /**
@@ -238,7 +240,7 @@ export function newMacro(name) {
 
 /** @returns {AppSettings} */
 export function defaultSettings() {
-  return { openrgbEnabled: true, openrgbHost: '127.0.0.1', openrgbPort: 6742, demoDevices: true, logitechEnabled: true, logitechDpiTakeover: false, keepLightsOn: false, autoAddGames: true, closeToTray: true, startWithComputer: false };
+  return { openrgbEnabled: true, openrgbHost: '127.0.0.1', openrgbPort: 6742, demoDevices: true, logitechEnabled: true, logitechDpiTakeover: false, keepLightsOn: false, autoAddGames: true, closeToTray: true, startWithComputer: false, notifyProfileChange: true };
 }
 
 /** @returns {Store} */
@@ -309,7 +311,9 @@ export function comboLabel(a) {
 export function allMacros(store, profile) {
   return [
     ...profile.macros.map((macro) => ({ macro, shared: false })),
-    ...store.sharedMacros.map((macro) => ({ macro, shared: true })),
+    ...store.sharedMacros
+      .filter((macro) => !(macro.hiddenIn || []).includes(profile.id))
+      .map((macro) => ({ macro, shared: true })),
   ];
 }
 
@@ -422,6 +426,52 @@ export function clearMacroUsage(store, macroId) {
       }
     }
   }
+}
+
+/**
+ * Resets the buttons of one profile that ran this macro back to default.
+ * @param {Profile} profile
+ * @param {string} macroId
+ */
+export function clearMacroUsageIn(profile, macroId) {
+  for (const list of [profile.mouse.bindings, profile.keyboard.remaps]) {
+    for (const b of [...list]) {
+      if (b.action.type === 'macro' && b.action.id === macroId) setBinding(list, b.input, { type: 'default' });
+    }
+  }
+}
+
+/**
+ * Deletes a macro from one profile. A profile's own macro is removed; a
+ * shared macro stays shared with the other profiles (and is removed
+ * completely once no profile has it any more).
+ * @param {Store} store
+ * @param {Profile} profile
+ * @param {string} macroId
+ */
+export function deleteMacroFromProfile(store, profile, macroId) {
+  clearMacroUsageIn(profile, macroId);
+  profile.macros = profile.macros.filter((m) => m.id !== macroId);
+  const shared = store.sharedMacros.find((m) => m.id === macroId);
+  if (!shared) return;
+  const hidden = new Set(shared.hiddenIn || []);
+  hidden.add(profile.id);
+  // Forget profiles that no longer exist.
+  shared.hiddenIn = store.profiles.map((p) => p.id).filter((id) => hidden.has(id));
+  if (store.profiles.every((p) => hidden.has(p.id))) {
+    store.sharedMacros = store.sharedMacros.filter((m) => m.id !== macroId);
+  }
+}
+
+/**
+ * Deletes a macro everywhere: from every profile and from the shared list.
+ * @param {Store} store
+ * @param {string} macroId
+ */
+export function deleteMacroEverywhere(store, macroId) {
+  clearMacroUsage(store, macroId);
+  for (const p of store.profiles) p.macros = p.macros.filter((m) => m.id !== macroId);
+  store.sharedMacros = store.sharedMacros.filter((m) => m.id !== macroId);
 }
 
 /**
