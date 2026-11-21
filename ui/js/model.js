@@ -90,7 +90,6 @@
  * @property {boolean} logitechDpiTakeover  Let FreeTheInput set DPI and polling rate on Logitech mice.
  * @property {boolean} keepLightsOn  Stop Logitech devices dimming and turning their lights off when idle.
  * @property {boolean} autoAddGames  Add a profile when a Steam game starts that has none.
- * @property {string[]} ignoredGames  Game folders whose added profile was deleted.
  * @property {boolean} closeToTray  Closing the window keeps FreeTheInput running in the tray.
  * @property {boolean} startWithComputer  Start in the tray when you log in.
  */
@@ -239,7 +238,7 @@ export function newMacro(name) {
 
 /** @returns {AppSettings} */
 export function defaultSettings() {
-  return { openrgbEnabled: true, openrgbHost: '127.0.0.1', openrgbPort: 6742, demoDevices: true, logitechEnabled: true, logitechDpiTakeover: false, keepLightsOn: false, autoAddGames: true, ignoredGames: [], closeToTray: true, startWithComputer: false };
+  return { openrgbEnabled: true, openrgbHost: '127.0.0.1', openrgbPort: 6742, demoDevices: true, logitechEnabled: true, logitechDpiTakeover: false, keepLightsOn: false, autoAddGames: true, closeToTray: true, startWithComputer: false };
 }
 
 /** @returns {Store} */

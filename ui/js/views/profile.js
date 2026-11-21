@@ -364,10 +364,6 @@ export const profileView = {
         return;
       }
       confirmDelete = '';
-      // Don't add this game's profile again by itself.
-      const ignored = ctx.store.settings.ignoredGames || [];
-      if (p.gamePath && !ignored.includes(p.gamePath)) ignored.push(p.gamePath);
-      ctx.store.settings.ignoredGames = ignored;
       ctx.store.profiles = ctx.store.profiles.filter((x) => x.id !== p.id);
       if (ctx.store.activeProfileId === p.id) ctx.store.activeProfileId = ctx.store.profiles[0].id;
       await ctx.commit();

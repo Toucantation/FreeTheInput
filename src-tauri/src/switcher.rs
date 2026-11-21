@@ -11,8 +11,8 @@
 //!
 //! When a Steam game starts that no profile is linked to, a profile is
 //! added for it (a copy of the profile in use, named after the game, with
-//! its picture), unless that's turned off or you deleted that game's
-//! profile before.
+//! its picture), unless that's turned off. A deleted game profile comes
+//! back the next time the game starts.
 
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -76,24 +76,35 @@ pub fn start(app: AppHandle) {
         .spawn(move || run(app));
 }
 
-/// The Steam game a running program belongs to, if it isn't linked to any
-/// profile yet and wasn't turned down before (`ignored` folders).
+/// Folders of the Steam games running in `now`.
+pub fn running_games(steam: &[Game], now: &[String]) -> Vec<String> {
+    steam
+        .iter()
+        .map(|g| normalize(&g.path))
+        .filter(|folder| {
+            now.iter()
+                .any(|p| p == folder || p.starts_with(&format!("{folder}/")))
+        })
+        .collect()
+}
+
+/// A Steam game that just started (it wasn't running at the last check,
+/// `before`) and isn't linked to any profile. So a game profile deleted
+/// while the game runs comes back the next time the game starts, not
+/// straight away.
 pub fn new_game<'a>(
     steam: &'a [Game],
     profiles: &[Profile],
-    ignored: &[String],
     now: &[String],
+    before: &[String],
 ) -> Option<&'a Game> {
+    let running = running_games(steam, now);
     steam.iter().find(|g| {
         let folder = normalize(&g.path);
-        let running = now
-            .iter()
-            .any(|p| p == &folder || p.starts_with(&format!("{folder}/")));
         let linked = profiles
             .iter()
             .any(|p| p.game_path.as_deref().map(normalize) == Some(folder.clone()));
-        let turned_down = ignored.iter().any(|i| normalize(i) == folder);
-        running && !linked && !turned_down
+        running.contains(&folder) && !before.contains(&folder) && !linked
     })
 }
 
@@ -180,15 +191,16 @@ fn run(app: AppHandle) {
     // Installed Steam games, re-read every few minutes.
     let mut steam: Vec<Game> = Vec::new();
     let mut steam_read: Option<Instant> = None;
+    // Steam games running at the last check.
+    let mut running_before: Vec<String> = Vec::new();
     loop {
         thread::sleep(Duration::from_millis(1500));
         let state = app.state::<AppState>();
-        let (profiles, active, auto_add, ignored) = match state.store.lock() {
+        let (profiles, active, auto_add) = match state.store.lock() {
             Ok(s) => (
                 s.profiles.clone(),
                 s.active_profile_id.clone(),
                 s.settings.auto_add_games,
-                s.settings.ignored_games.clone(),
             ),
             Err(_) => return,
         };
@@ -208,11 +220,15 @@ fn run(app: AppHandle) {
                 steam = games::steam_games();
                 steam_read = Some(Instant::now());
             }
-            if let Some(game) = new_game(&steam, &profiles, &ignored, &now).cloned() {
+            let found = new_game(&steam, &profiles, &now, &running_before).cloned();
+            running_before = running_games(&steam, &now);
+            if let Some(game) = found {
                 // Switched to on the next check.
                 add_game_profile(&app, &game);
                 continue;
             }
+        } else if auto_add {
+            running_before = running_games(&steam, &now);
         }
         match pick(&profiles, &now) {
             Some(target) if target.id != active => {
@@ -545,25 +561,22 @@ mod tests {
         let now = vec![normalize(r"C:\Steam\steamapps\common\Beta\bin\beta.exe")];
         let mut profiles = vec![Profile::new("default", "Default")];
         assert_eq!(
-            new_game(&steam, &profiles, &[], &now).map(|g| g.name.as_str()),
+            new_game(&steam, &profiles, &now, &[]).map(|g| g.name.as_str()),
             Some("Beta")
         );
-        // Not again once it has a profile (even with switching off)...
+        // Not again while it has a profile (even with switching off).
         let mut linked = Profile::new("b", "Beta");
         linked.game_path = Some(r"C:\Steam\steamapps\common\Beta".into());
         profiles.push(linked);
-        assert!(new_game(&steam, &profiles, &[], &now).is_none());
-        // ...or after you deleted its profile.
-        let ignored = vec!["C:/Steam/steamapps/common/Beta/".to_string()];
-        assert!(new_game(&steam, &profiles[..1], &ignored, &now).is_none());
+        assert!(new_game(&steam, &profiles, &now, &[]).is_none());
+        // Its profile deleted while the game runs: not straight back...
+        let before = running_games(&steam, &now);
+        assert!(new_game(&steam, &profiles[..1], &now, &before).is_none());
+        // ...but the next time the game starts.
+        assert!(new_game(&steam, &profiles[..1], &now, &[]).is_some());
         // Nothing running from a Steam folder: nothing to add.
-        assert!(new_game(
-            &steam,
-            &profiles[..1],
-            &[],
-            &[normalize("C:/Windows/notepad.exe")]
-        )
-        .is_none());
+        let notepad = [normalize("C:/Windows/notepad.exe")];
+        assert!(new_game(&steam, &profiles[..1], &notepad, &[]).is_none());
     }
 
     #[test]

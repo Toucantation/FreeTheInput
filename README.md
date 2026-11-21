@@ -52,7 +52,7 @@ In a profile, **Link a game** and pick it from your installed **Steam games**, f
 
 ### New games get a profile by themselves
 
-When a **Steam game** starts and no profile is linked to it, FreeTheInput adds one. The new profile is a copy of the profile you're using, so your buttons, DPI and lighting come along. It's named after the game, gets its picture, and is used while you play. Only Steam games are added this way, because FreeTheInput can tell they're games. Link anything else yourself. If you delete an added profile, that game isn't added again. **Settings → Games** turns this off and lets deleted games be added again.
+When a **Steam game** starts and no profile is linked to it, FreeTheInput adds one. The new profile is a copy of the profile you're using, so your buttons, DPI and lighting come along. It's named after the game, gets its picture, and is used while you play. Only Steam games are added this way, because FreeTheInput can tell they're games. Link anything else yourself. If you delete a game's profile, it comes back the next time you play that game. To stop adding profiles, use **Settings → Games**.
 
 ## Running in the background
 
