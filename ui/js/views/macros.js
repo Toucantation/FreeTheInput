@@ -161,45 +161,87 @@ function summary(items) {
   return out.length > 12 ? `${out.slice(0, 12).join(', ')}, …` : out.join(', ');
 }
 
+/** Shortest hold the player uses (actions.rs MIN_HOLD), in ms. */
+const MIN_HOLD_MS = 30;
+
 /**
- * @param {Item} it
- * @param {number} i
- * @param {number} count
- * @param {boolean} waitsUsed
+ * "held 120 ms", or for a shorter time "held 30 ms (shortest games notice)".
+ * @param {number} held  How long it's held when played.
+ * @param {number} asked  How long the macro asks for.
  */
-function itemRow(it, i, count, waitsUsed) {
+function heldLabel(held, asked) {
+  return asked < MIN_HOLD_MS ? `held ${held} ms (shortest games notice)` : `held ${held} ms`;
+}
+
+/**
+ * One row of the step list.
+ * @param {Item} it
+ * @param {number} i  Its place among all rows (hidden waits included).
+ * @param {boolean} first  No visible row above it.
+ * @param {boolean} last  No visible row below it.
+ * @param {'recorded'|'fixed'|'none'} mode  The macro's timing.
+ * @param {number} gap  The "same gap", in ms.
+ */
+function itemRow(it, i, first, last, mode, gap) {
   const s = it.steps[0];
   const moves = `
-    <button type="button" class="icon-btn small" aria-label="Move up" data-action="up" data-index="${i}" ${i === 0 ? 'disabled' : ''}>${icon('up', 16)}</button>
-    <button type="button" class="icon-btn small" aria-label="Move down" data-action="down" data-index="${i}" ${i === count - 1 ? 'disabled' : ''}>${icon('down', 16)}</button>
+    <button type="button" class="icon-btn small" aria-label="Move up" data-action="up" data-index="${i}" ${first ? 'disabled' : ''}>${icon('up', 16)}</button>
+    <button type="button" class="icon-btn small" aria-label="Move down" data-action="down" data-index="${i}" ${last ? 'disabled' : ''}>${icon('down', 16)}</button>
     <button type="button" class="icon-btn small" aria-label="Delete" data-action="del-step" data-index="${i}">${icon('close', 16)}</button>`;
   if (it.kind === 'wait') {
     return `
-      <div class="step wait ${waitsUsed ? '' : 'skipped'}">
+      <div class="step wait">
         <span class="what">Wait</span>
         <input class="input ms" type="number" min="0" max="60000" value="${s.ms ?? 0}" aria-label="Wait in milliseconds" data-change="wait-ms" data-index="${i}">
-        <span class="muted small grow">ms${waitsUsed ? '' : ' · skipped with this timing'}</span>
+        <span class="muted small grow">ms</span>
         ${moves}
       </div>`;
   }
+  // How long a press or click is held when played, with this timing.
+  const recordedHold = it.steps.length === 3 ? it.steps[1].ms || 0 : 0;
+  let held = 0;
+  if (mode === 'recorded') held = recordedHold ? Math.max(recordedHold, MIN_HOLD_MS) : 0;
+  else if (mode === 'fixed') held = Math.max(gap, MIN_HOLD_MS);
+  const heldText = held
+    ? `<span class="muted small${mode === 'fixed' ? ' held-gap' : ''}">${heldLabel(held, mode === 'fixed' ? gap : recordedHold)}</span>`
+    : '';
   let body = '';
   if (it.kind === 'press') {
     const keys = it.keys || [s.key || ''];
-    const hold = keys.length === 1 && it.steps.length === 3 ? it.steps[1].ms || 0 : 0;
     const caps = keys.map((k) => `<span class="keycap small">${esc(k)}</span>`).join('<span class="plus">+</span>');
-    body = `<span class="what">Press</span><span class="row gap-8">${caps}</span>${hold && waitsUsed ? `<span class="muted small">held ${hold} ms</span>` : ''}`;
+    body = `<span class="what">Press</span><span class="row gap-8">${caps}</span>${heldText}`;
   } else if (it.kind === 'down') {
     body = `<span class="what">Hold down</span><span class="keycap small">${esc(s.key || '')}</span><span class="muted small">until it's let go below</span>`;
   } else if (it.kind === 'up') {
     body = `<span class="what">Let go of</span><span class="keycap small">${esc(s.key || '')}</span>`;
   } else {
     const name = esc(MOUSE_NAMES[s.button || ''] || s.button || '');
-    const hold = it.steps.length === 3 ? it.steps[1].ms || 0 : 0;
     if (it.kind === 'mdown') body = `<span class="what">Hold down</span><span class="value">${name}</span><span class="muted small">until it's let go below</span>`;
     else if (it.kind === 'mup') body = `<span class="what">Let go of</span><span class="value">${name}</span>`;
-    else body = `<span class="what">Click</span><span class="value" style="flex:0 1 auto">${name}</span>${hold && waitsUsed ? `<span class="muted small">held ${hold} ms</span>` : ''}`;
+    else body = `<span class="what">Click</span><span class="value" style="flex:0 1 auto">${name}</span>${heldText}`;
   }
   return `<div class="step"><span class="row gap-12 grow">${body}</span>${moves}</div>`;
+}
+
+/**
+ * The step list as it will play: with "As recorded" the wait rows (which
+ * you can edit); with "Same gap" the recorded waits are hidden and the gap
+ * shows between steps; with "As fast as possible" no waits at all.
+ * @param {Item[]} items
+ * @param {'recorded'|'fixed'|'none'} mode
+ * @param {number} gap
+ */
+function stepRows(items, mode, gap) {
+  const shown = items.map((it, i) => ({ it, i })).filter(({ it }) => mode === 'recorded' || it.kind !== 'wait');
+  return shown
+    .map(({ it, i }, k) => {
+      const row = itemRow(it, i, k === 0, k === shown.length - 1, mode, gap);
+      const between = mode === 'fixed' && k < shown.length - 1
+        ? `<div class="step wait gap-row"><span class="what">Wait</span><span class="value gap-ms" style="flex:0 1 auto">${gap} ms</span><span class="muted small grow">same gap · change it in 3. Timing</span></div>`
+        : '';
+      return row + between;
+    })
+    .join('');
 }
 
 /** @param {import('../main.js').Ctx} ctx */
@@ -251,8 +293,8 @@ export const macrosView = {
       const { macro, shared } = found;
       const uses = macroUsage(ctx.store, macro.id, buttons);
       const items = toItems(macro.steps);
-      const waitsUsed = macro.delayMode === 'recorded';
-      const rows = items.map((it, i) => itemRow(it, i, items.length, waitsUsed)).join('');
+      const rows = stepRows(items, macro.delayMode, macro.fixedDelayMs);
+      const hiddenWaits = macro.delayMode !== 'recorded' && items.some((it) => it.kind === 'wait');
       const recorded = state.recording ? summary(toItems(macro.steps.slice(state.recordFrom))) : '';
       const confirming = state.confirmDelete === macro.id;
       const types = summary(items);
@@ -322,6 +364,7 @@ export const macrosView = {
             </div>
             ${recorder}
             ${rows ? `<div class="steps" aria-label="Steps">${rows}</div>` : ''}
+            ${hiddenWaits ? '<span class="muted small">The pauses you recorded are hidden with this timing, and come back with “As recorded”.</span>' : ''}
             ${state.recording ? '' : `<div class="stack gap-8"><span class="muted small">Or add steps by hand:</span>${adding}</div>`}
           </div>
 
@@ -506,8 +549,17 @@ export const macrosView = {
       const { found } = current(ctx);
       if (!found) return;
       const ms = Math.round(Number(/** @type {HTMLInputElement} */ (el).value));
-      found.macro.fixedDelayMs = Number.isFinite(ms) ? Math.min(Math.max(ms, 0), 10000) : 30;
-      /** @type {HTMLInputElement} */ (el).value = String(found.macro.fixedDelayMs);
+      const gap = Number.isFinite(ms) ? Math.min(Math.max(ms, 0), 10000) : 30;
+      found.macro.fixedDelayMs = gap;
+      /** @type {HTMLInputElement} */ (el).value = String(gap);
+      // Update the gap shown in the step list in place (no redraw, so Tab
+      // goes on to the next field and nothing moves).
+      document.querySelectorAll('.steps .gap-ms').forEach((e) => {
+        e.textContent = `${gap} ms`;
+      });
+      document.querySelectorAll('.steps .held-gap').forEach((e) => {
+        e.textContent = heldLabel(Math.max(gap, MIN_HOLD_MS), gap);
+      });
       await ctx.save();
     },
     async play(el, ctx) {
@@ -646,9 +698,14 @@ async function moveItem(ctx, index, by) {
   const { found } = current(ctx);
   if (!found) return;
   const items = toItems(found.macro.steps);
-  const to = index + by;
+  // Hidden waits (other timings) are stepped over, so a row moves past the
+  // next row you can see.
+  const hidden = (/** @type {number} */ j) => found.macro.delayMode !== 'recorded' && items[j].kind === 'wait';
+  let to = index + by;
+  while (to >= 0 && to < items.length && hidden(to)) to += by;
   if (to < 0 || to >= items.length) return;
-  [items[index], items[to]] = [items[to], items[index]];
+  const [moving] = items.splice(index, 1);
+  items.splice(to, 0, moving);
   found.macro.steps = toSteps(items);
   await ctx.commit();
 }
