@@ -445,6 +445,50 @@ impl Device<'_> {
         self.call(rgb_index, 8, &[0x01, mode, 0x00]).map(|_| ())
     }
 
+    /// Sends several requests to one feature without waiting for each
+    /// answer before the next: up to `window` wait at a time, which is much
+    /// faster for a stream of lighting frames. Returns Ok(true) if every one
+    /// was answered without error, Ok(false) if any was refused or went
+    /// unanswered (the caller can redo them one by one to find out which),
+    /// and an error only if the connection was lost.
+    pub fn send_pipelined(
+        &mut self,
+        feature_index: u8,
+        requests: &[(u8, [u8; 16])],
+        window: usize,
+    ) -> Result<bool, Error> {
+        let window = window.max(1);
+        let (mut sent, mut answered, mut all_ok) = (0usize, 0usize, true);
+        while answered < requests.len() {
+            while sent < requests.len() && sent - answered < window {
+                let (function, params) = &requests[sent];
+                let mut msg = [0u8; LONG_LEN];
+                msg[0] = REPORT_LONG;
+                msg[1] = self.index;
+                msg[2] = feature_index;
+                msg[3] = (function << 4) | SW_ID;
+                msg[4..].copy_from_slice(params);
+                self.transport.write(&msg).map_err(Error::Io)?;
+                sent += 1;
+            }
+            let Some(r) = self.transport.read(self.timeout).map_err(Error::Io)? else {
+                // Something went unanswered.
+                return Ok(false);
+            };
+            if r.len() < 7 || r[0] != REPORT_LONG || r[1] != self.index {
+                continue;
+            }
+            let ours = |b: u8| b & 0x0F == SW_ID && requests.iter().any(|(f, _)| b >> 4 == *f);
+            if r[2] == 0xFF && r[3] == feature_index && ours(r[4]) {
+                all_ok = false;
+                answered += 1;
+            } else if r[2] == feature_index && ours(r[3]) {
+                answered += 1;
+            }
+        }
+        Ok(all_ok)
+    }
+
     /// Which per-key lighting zones exist (feature 0x8081, function 0):
     /// three pages of 112 zones, bit i of page p = zone p*112 + i. Zones 0
     /// and 0xFF are never real.
@@ -1314,6 +1358,66 @@ pub(crate) mod testing {
 mod tests {
     use super::testing::FakeDevice;
     use super::*;
+
+    /// Answers every request by echoing it (refusing function 6 zone 0xAA),
+    /// and records how many were waiting at most.
+    struct Echo {
+        queue: std::collections::VecDeque<Vec<u8>>,
+        waiting: usize,
+        most_waiting: usize,
+    }
+
+    impl Transport for Echo {
+        fn write(&mut self, report: &[u8]) -> Result<(), String> {
+            let mut r = report.to_vec();
+            if report[3] >> 4 == 6 && report[7] == 0xAA {
+                r = vec![0x11, report[1], 0xFF, report[2], report[3], 2, 0, 0];
+                r.resize(20, 0);
+            }
+            self.queue.push_back(r);
+            self.waiting += 1;
+            self.most_waiting = self.most_waiting.max(self.waiting);
+            Ok(())
+        }
+        fn read(&mut self, _timeout: Duration) -> Result<Option<Vec<u8>>, String> {
+            let r = self.queue.pop_front();
+            if r.is_some() {
+                self.waiting -= 1;
+            }
+            Ok(r)
+        }
+    }
+
+    #[test]
+    fn pipelined_writes_wait_for_every_answer() {
+        let mut t = Echo {
+            queue: Default::default(),
+            waiting: 0,
+            most_waiting: 0,
+        };
+        let mut zones = [0u8; 16];
+        zones[3] = 0x01;
+        let requests: Vec<(u8, [u8; 16])> = vec![(6, zones); 10];
+        let mut dev = Device {
+            transport: &mut t,
+            index: 0xFF,
+            timeout: Duration::from_millis(10),
+        };
+        assert_eq!(dev.send_pipelined(0x07, &requests, 4), Ok(true));
+        assert!(t.most_waiting <= 4);
+        // A refused write is reported, so the caller can go one by one.
+        let mut bad = zones;
+        bad[3] = 0xAA;
+        let mut dev = Device {
+            transport: &mut t,
+            index: 0xFF,
+            timeout: Duration::from_millis(10),
+        };
+        assert_eq!(
+            dev.send_pipelined(0x07, &[(6, zones), (6, bad), (7, [0; 16])], 4),
+            Ok(false)
+        );
+    }
 
     #[test]
     fn key_id_gkeys_are_read() {

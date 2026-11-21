@@ -261,14 +261,17 @@ fn shade(style: &Style, v: f32) -> [u8; 3] {
     ]
 }
 
-/// How often frames go out (about 25 a second).
-const TICK: Duration = Duration::from_millis(40);
+/// How often frames go out (about 30 a second), counted from the start of
+/// one frame to the next, so the time spent sending doesn't slow it down.
+const TICK: Duration = Duration::from_millis(33);
 /// How often the whole keyboard is drawn again, in case it reset.
 const REPAINT: Duration = Duration::from_secs(30);
 /// Ripple colors are rounded to this many steps, so fewer writes are sent.
 const STEPS: u32 = 8;
 /// Most zones one write can color.
 const PER_WRITE: usize = 13;
+/// Writes sent ahead without waiting for their answers.
+const PIPELINE: usize = 6;
 
 struct Running {
     target: Target,
@@ -473,6 +476,21 @@ fn write(
         .filter(|(z, _)| !bad.contains(z))
         .map(|(z, c)| (*z, *c))
         .collect();
+    // Fast way first: every write sent without waiting for each answer.
+    let mut requests: Vec<(u8, [u8; 16])> = Vec::new();
+    for (rgb, zones) in by_color(&usable) {
+        for chunk in zones.chunks(PER_WRITE) {
+            let mut p = [0u8; 16];
+            p[..3].copy_from_slice(&rgb);
+            p[3..3 + chunk.len()].copy_from_slice(chunk);
+            requests.push((6, p));
+        }
+    }
+    requests.push((7, [0u8; 16]));
+    if dev.send_pipelined(target.per_key_index, &requests, PIPELINE)? {
+        return Ok(());
+    }
+    // Something was refused or lost: again one by one, to find out which.
     for (rgb, zones) in by_color(&usable) {
         for chunk in zones.chunks(PER_WRITE) {
             match dev.set_per_key_zones(target.per_key_index, rgb, chunk) {
@@ -615,7 +633,10 @@ fn spawn(key: String, target: Target, style: Style, stop: Arc<AtomicBool>, press
                             }
                         }
                     }
-                    thread::sleep(TICK);
+                    // Sleep only what's left of this frame's time.
+                    if let Some(left) = TICK.checked_sub(now.elapsed()) {
+                        thread::sleep(left);
+                    }
                 }
                 if failed {
                     thread::sleep(Duration::from_secs(2));
