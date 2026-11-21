@@ -45,8 +45,8 @@ pub struct Style {
 }
 
 impl Style {
-    /// The style for a lighting request: the color at its brightness, a dim
-    /// background of the same color, and a fade from 2 s (speed 0) to
+    /// The style for a lighting request: the color at its brightness, a
+    /// background of the same color at 30% of it, and a fade from 2 s (speed 0) to
     /// 0.15 s (speed 100).
     pub fn from_request(req: &LightingRequest) -> Self {
         let scale = |rgb: [u8; 3], pct: u32| rgb.map(|c| ((c as u32 * pct + 50) / 100) as u8);
@@ -54,7 +54,7 @@ impl Style {
         let fade_ms = 2000 - u64::from(req.speed.min(100)) * 1850 / 100;
         Style {
             color: scale(req.rgb, brightness),
-            background: scale(req.rgb, brightness * 12 / 100),
+            background: scale(req.rgb, brightness * 30 / 100),
             fade: Duration::from_millis(fade_ms),
         }
     }
@@ -117,7 +117,11 @@ pub fn start(key: &str, target: Target, style: Style) -> Option<String> {
             presses: tx,
         },
     );
-    kbhook::watch_keys(true)
+    let note = kbhook::watch_keys(true);
+    if let Ok(mut n) = watch_note().lock() {
+        n.clone_from(&note);
+    }
+    note
 }
 
 /// Stops drawing on a keyboard (another look was chosen).
@@ -156,7 +160,9 @@ fn key(code: &'static str, down: bool) {
     };
     if let Ok(all) = running().lock() {
         for r in all.values() {
-            let _ = r.presses.send(zone);
+            if r.presses.send(zone).is_ok() {
+                PRESSES_SENT.fetch_add(1, Ordering::Relaxed);
+            }
         }
     }
 }
@@ -203,17 +209,34 @@ fn set_status(key: &str, text: String) {
     }
 }
 
+/// The note from the last time key watching was switched on, if any.
+fn watch_note() -> &'static Mutex<Option<String>> {
+    static N: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+    N.get_or_init(|| Mutex::new(None))
+}
+
+/// Key presses handed to drawings (for the diagnostics).
+static PRESSES_SENT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 /// Reactive lighting state for the diagnostics report.
 pub fn status() -> String {
     let all = statuses().lock().map(|s| s.clone()).unwrap_or_default();
+    let note = watch_note().lock().ok().and_then(|n| n.clone());
+    let keys = format!(
+        "Reactive lighting keys: {}; {} presses handed to drawings{}",
+        kbhook::watch_status(),
+        PRESSES_SENT.load(Ordering::SeqCst),
+        note.map(|n| format!("; note: {n}")).unwrap_or_default()
+    );
     if all.is_empty() {
-        return "Reactive lighting: not running".into();
+        return format!("Reactive lighting: not running\n{keys}");
     }
     let mut lines: Vec<String> = all
         .into_iter()
         .map(|(k, v)| format!("Reactive lighting ({k}): {v}"))
         .collect();
     lines.sort();
+    lines.push(keys);
     lines.join("\n")
 }
 
@@ -378,7 +401,7 @@ mod tests {
     fn style_follows_the_request() {
         let s = style();
         assert_eq!(s.color, [200, 100, 0]);
-        assert_eq!(s.background, [24, 12, 0]);
+        assert_eq!(s.background, [60, 30, 0]);
         assert_eq!(s.fade, Duration::from_millis(1075));
     }
 

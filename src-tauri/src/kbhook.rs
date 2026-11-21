@@ -9,7 +9,7 @@
 //! Linux: not yet (it needs exclusive access to the keyboard device).
 
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{OnceLock, RwLock};
 
 /// Told about every physical key press and release (KeyboardEvent.code,
@@ -18,6 +18,25 @@ pub type KeyListener = Box<dyn Fn(&'static str, bool) + Send + Sync>;
 
 static LISTENER: OnceLock<KeyListener> = OnceLock::new();
 static WATCHING: AtomicBool = AtomicBool::new(false);
+/// Key events the hook has seen, and how many went to the listener (for
+/// the diagnostics).
+static HOOK_EVENTS: AtomicUsize = AtomicUsize::new(0);
+static HEARD: AtomicUsize = AtomicUsize::new(0);
+
+/// Whether keys are being watched, how many key events the hook has seen,
+/// and how many reached the listener (for the diagnostics).
+pub fn watch_status() -> String {
+    format!(
+        "watching keys: {}; hook saw {} key events; {} went to reactive lighting",
+        if WATCHING.load(Ordering::SeqCst) {
+            "yes"
+        } else {
+            "no"
+        },
+        HOOK_EVENTS.load(Ordering::SeqCst),
+        HEARD.load(Ordering::SeqCst)
+    )
+}
 
 /// Sets who hears about key presses (once, at start-up).
 pub fn set_key_listener(listener: KeyListener) {
@@ -86,7 +105,7 @@ mod win {
     use std::sync::{Mutex, OnceLock};
     use std::thread;
 
-    use super::{input_id, remapped, LISTENER, WATCHING};
+    use super::{input_id, remapped, HEARD, HOOK_EVENTS, LISTENER, WATCHING};
     use crate::actions;
     use crate::inject::SIGNATURE;
     use crate::keys;
@@ -159,6 +178,7 @@ mod win {
             thread::spawn(move || {
                 while let Ok((code, down)) = rx.recv() {
                     if let Some(listener) = LISTENER.get() {
+                        HEARD.fetch_add(1, Ordering::Relaxed);
                         listener(code, down);
                     }
                 }
@@ -171,6 +191,7 @@ mod win {
         if code == HC_ACTION && lparam != 0 {
             // SAFETY: for WH_KEYBOARD_LL, lparam points at a KBDLLHOOKSTRUCT.
             let info = unsafe { &*(lparam as *const KbdLlHook) };
+            HOOK_EVENTS.fetch_add(1, Ordering::Relaxed);
             let ours = info.flags & LLKHF_INJECTED != 0 && info.extra_info == SIGNATURE;
             if !ours {
                 let extended = info.flags & LLKHF_EXTENDED != 0;
