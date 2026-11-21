@@ -1505,7 +1505,11 @@ fn describe_controls(out: &mut String, dev: &mut HidppDevice) {
         if let Ok(Some(index)) = dev.feature_index(id) {
             match dev.read_raw(index, 0, &[]) {
                 Ok(p) => {
-                    let _ = writeln!(out, "    {name} (index {index:#04x}) fn0: {}", hidpp::hex(&p));
+                    let _ = writeln!(
+                        out,
+                        "    {name} (index {index:#04x}) fn0: {}",
+                        hidpp::hex(&p)
+                    );
                 }
                 Err(e) => {
                     let _ = writeln!(out, "    {name} (index {index:#04x}) fn0 failed ({e})");
@@ -1616,7 +1620,11 @@ pub fn listen(seconds: u64) -> String {
                                 Err(_) => return,
                             };
                             if list.len() < LISTEN_MAX {
-                                list.push(Heard { at, source: n, bytes });
+                                list.push(Heard {
+                                    at,
+                                    source: n,
+                                    bytes,
+                                });
                             } else if let Ok(mut d) = dropped.lock() {
                                 *d += 1;
                             }
@@ -1653,7 +1661,10 @@ pub fn listen(seconds: u64) -> String {
         let _ = writeln!(out, "  [{n}] {label}: {}", notes.join("; "));
     }
 
-    let mut heard = heard.lock().map(|mut h| std::mem::take(&mut *h)).unwrap_or_default();
+    let mut heard = heard
+        .lock()
+        .map(|mut h| std::mem::take(&mut *h))
+        .unwrap_or_default();
     heard.sort_by_key(|h| h.at);
     let dropped = dropped.lock().map(|d| *d).unwrap_or(0);
 
@@ -1994,7 +2005,10 @@ mod tests {
         let ghub = [0x11, 0xFF, 0x0E, 0x2C, 0x01];
         assert!(describe_heard(&ghub, names).ends_with("fn 2 answer to software id 0xc"));
         let notice = [0x10, 0x01, 0x41, 0x04, 0x61, 0x8a, 0x40];
-        assert_eq!(describe_heard(&notice, names), "dev 0x01 receiver notice 0x41");
+        assert_eq!(
+            describe_heard(&notice, names),
+            "dev 0x01 receiver notice 0x41"
+        );
         assert_eq!(describe_heard(&[0x01, 0x02], names), "report 0x01");
         assert_eq!(trim_zeros(&event), &event[..5]);
         assert_eq!(trim_zeros(&[0x11, 0, 0, 0, 0, 0]), &[0x11, 0, 0, 0]);
