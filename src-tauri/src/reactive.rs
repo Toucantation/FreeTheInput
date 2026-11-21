@@ -271,7 +271,7 @@ const STEPS: u32 = 8;
 /// Most zones one write can color.
 const PER_WRITE: usize = 13;
 /// Writes sent ahead without waiting for their answers.
-const PIPELINE: usize = 6;
+const PIPELINE: usize = 8;
 
 struct Running {
     target: Target,
@@ -434,9 +434,6 @@ pub fn status() -> String {
     lines.join("\n")
 }
 
-/// Rainbow hues are rounded to this many steps, so keys next to each other
-/// share writes.
-const HUES: f32 = 36.0;
 /// How wide one rainbow is, in key widths (about the keyboard's width).
 const WAVE_WIDTH: f32 = 22.0;
 
@@ -456,39 +453,79 @@ fn hue_rgb(hue: f32, level: f32) -> [u8; 3] {
 /// moves left to right.
 fn wave_color(style: &Style, x: f32, elapsed: Duration) -> [u8; 3] {
     let shift = elapsed.as_secs_f32() / style.period.as_secs_f32().max(0.1);
-    let hue = x / WAVE_WIDTH - shift;
-    let hue = (hue.rem_euclid(1.0) * HUES).round() / HUES;
-    hue_rgb(hue, style.level)
+    hue_rgb(x / WAVE_WIDTH - shift, style.level)
 }
 
 /// Sends zone colors and shows them. A write the keyboard refuses is tried
 /// zone by zone, and zones it refuses on their own are left out from then
 /// on (`bad`), so one odd zone can't keep the whole keyboard dark. Only a
 /// lost connection is an error.
+/// How a drawing sends its colors.
+struct Writer {
+    /// Zones the keyboard refused: left out from then on.
+    bad: HashSet<u8>,
+    /// Whether "four zones, each its own color" writes (0x8081 function 1)
+    /// work on this keyboard; turned off if they're refused.
+    individual: bool,
+}
+
+/// Writes for a frame. Two ways: one color for up to 13 zones (function 6),
+/// best when few colors are shown (ripples), or four zones each with its
+/// own color (function 1), best when every key differs (the wave). Picks
+/// whichever needs fewer writes.
+fn frame_requests(usable: &HashMap<u8, [u8; 3]>, individual: bool) -> Vec<(u8, [u8; 16])> {
+    let groups = by_color(usable);
+    let grouped: usize = groups
+        .iter()
+        .map(|(_, z)| z.len().div_ceil(PER_WRITE))
+        .sum();
+    let mut requests: Vec<(u8, [u8; 16])> = Vec::new();
+    if individual && usable.len().div_ceil(4) < grouped {
+        let mut zones: Vec<(&u8, &[u8; 3])> = usable.iter().collect();
+        zones.sort();
+        for four in zones.chunks(4) {
+            let mut p = [0u8; 16];
+            for (slot, (zone, rgb)) in four.iter().enumerate() {
+                p[slot * 4] = **zone;
+                p[slot * 4 + 1..slot * 4 + 4].copy_from_slice(*rgb);
+            }
+            requests.push((1, p));
+        }
+    } else {
+        for (rgb, zones) in groups {
+            for chunk in zones.chunks(PER_WRITE) {
+                let mut p = [0u8; 16];
+                p[..3].copy_from_slice(&rgb);
+                p[3..3 + chunk.len()].copy_from_slice(chunk);
+                requests.push((6, p));
+            }
+        }
+    }
+    requests.push((7, [0u8; 16]));
+    requests
+}
+
 fn write(
     dev: &mut HidppDevice,
     target: &Target,
     colors: &HashMap<u8, [u8; 3]>,
-    bad: &mut HashSet<u8>,
+    how: &mut Writer,
 ) -> Result<(), hidpp::Error> {
+    let bad = &mut how.bad;
     let usable: HashMap<u8, [u8; 3]> = colors
         .iter()
         .filter(|(z, _)| !bad.contains(z))
         .map(|(z, c)| (*z, *c))
         .collect();
     // Fast way first: every write sent without waiting for each answer.
-    let mut requests: Vec<(u8, [u8; 16])> = Vec::new();
-    for (rgb, zones) in by_color(&usable) {
-        for chunk in zones.chunks(PER_WRITE) {
-            let mut p = [0u8; 16];
-            p[..3].copy_from_slice(&rgb);
-            p[3..3 + chunk.len()].copy_from_slice(chunk);
-            requests.push((6, p));
-        }
-    }
-    requests.push((7, [0u8; 16]));
+    let requests = frame_requests(&usable, how.individual);
     if dev.send_pipelined(target.per_key_index, &requests, PIPELINE)? {
         return Ok(());
+    }
+    // If that used four-zone writes, the keyboard may not take them: from
+    // now on use the one-color writes, which are known to work.
+    if requests.iter().any(|(f, _)| *f == 1) {
+        how.individual = false;
     }
     // Something was refused or lost: again one by one, to find out which.
     for (rgb, zones) in by_color(&usable) {
@@ -528,7 +565,10 @@ fn spawn(key: String, target: Target, style: Style, stop: Arc<AtomicBool>, press
             }
             let started = Instant::now();
             let mut ripples: Vec<Ripple> = Vec::new();
-            let mut bad: HashSet<u8> = HashSet::new();
+            let mut how = Writer {
+                bad: HashSet::new(),
+                individual: true,
+            };
             let mut presses_seen = 0u64;
             set_status(&key, format!("starting ({} zones)", target.zones.len()));
             while !stop.load(Ordering::SeqCst) {
@@ -553,7 +593,7 @@ fn spawn(key: String, target: Target, style: Style, stop: Arc<AtomicBool>, press
                 // when idle would otherwise show none of the frames.
                 let painted = dev
                     .take_rgb_control_with(target.rgb_index, 5, true)
-                    .and_then(|_| write(&mut dev, &target, &background, &mut bad));
+                    .and_then(|_| write(&mut dev, &target, &background, &mut how));
                 if let Err(e) = painted {
                     set_status(&key, format!("couldn't draw ({e}); trying again"));
                     thread::sleep(Duration::from_secs(2));
@@ -575,7 +615,7 @@ fn spawn(key: String, target: Target, style: Style, stop: Arc<AtomicBool>, press
                         }
                     )
                 };
-                set_status(&key, drawing(presses_seen, &bad));
+                set_status(&key, drawing(presses_seen, &how.bad));
                 let mut shown: HashMap<u8, [u8; 3]> = background;
                 let mut last_paint = Instant::now();
                 let mut failed = false;
@@ -593,7 +633,7 @@ fn spawn(key: String, target: Target, style: Style, stop: Arc<AtomicBool>, press
                         }
                     }
                     if presses_seen != before {
-                        set_status(&key, drawing(presses_seen, &bad));
+                        set_status(&key, drawing(presses_seen, &how.bad));
                     }
                     ripples.retain(|r| now.saturating_duration_since(r.at) < style.fade);
                     let mut changes: HashMap<u8, [u8; 3]> = HashMap::new();
@@ -625,7 +665,7 @@ fn spawn(key: String, target: Target, style: Style, stop: Arc<AtomicBool>, press
                         last_paint = now;
                     }
                     if !changes.is_empty() {
-                        match write(&mut dev, &target, &changes, &mut bad) {
+                        match write(&mut dev, &target, &changes, &mut how) {
                             Ok(()) => shown.extend(changes),
                             Err(e) => {
                                 set_status(&key, format!("lost the keyboard ({e}); trying again"));
@@ -727,6 +767,23 @@ mod tests {
         assert_eq!(s.anim, Anim::Wave);
         assert_eq!(s.period, Duration::from_millis(1000));
         assert!((s.level - 0.5).abs() < 0.001);
+    }
+
+    #[test]
+    fn frames_use_the_fewest_writes() {
+        // A few colors: one-color writes (function 6).
+        let few: HashMap<u8, [u8; 3]> = (1..=20).map(|z| (z, [9, 9, 9])).collect();
+        let r = frame_requests(&few, true);
+        assert_eq!(r.iter().filter(|(f, _)| *f == 6).count(), 2);
+        assert_eq!(r.last().unwrap().0, 7);
+        // Every key different: four-zone writes (function 1), zone then RGB.
+        let many: HashMap<u8, [u8; 3]> = (1..=20).map(|z| (z, [z, 0, 0])).collect();
+        let r = frame_requests(&many, true);
+        assert_eq!(r.iter().filter(|(f, _)| *f == 1).count(), 5);
+        assert_eq!(&r[0].1[..8], &[1, 1, 0, 0, 2, 2, 0, 0]);
+        // Not if the keyboard refused them before.
+        let r = frame_requests(&many, false);
+        assert!(r.iter().all(|(f, _)| *f != 1));
     }
 
     #[test]
