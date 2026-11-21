@@ -1585,6 +1585,7 @@ pub fn diagnostics() -> String {
         }
     }
     let _ = writeln!(out, "\n{}", gkey_status());
+    let _ = writeln!(out, "{}", reactive::status());
     out
 }
 
@@ -2461,6 +2462,16 @@ fn describe_slot(out: &mut String, t: &mut HidTransport, slot: u8) {
         };
         let _ = writeln!(out, "    Lights power: {mode}; {control}");
     }
+    if let Ok(Some(pk)) = dev.feature_index(feature::PER_KEY_LIGHTING_V2) {
+        let line = match dev.per_key_zones(pk) {
+            Ok(z) => format!("{} zones", z.len()),
+            Err(e) => e.to_string(),
+        };
+        let _ = writeln!(
+            out,
+            "    Per-key lighting: {line} (feature index {pk:#04x})"
+        );
+    }
     if let Ok(Some(spy)) = dev.feature_index(feature::MOUSE_BUTTON_SPY) {
         let line = match dev.spy_count(spy) {
             Ok(n) => match dev.spy_mapping(spy, n) {
@@ -2478,7 +2489,7 @@ fn describe_slot(out: &mut String, t: &mut HidTransport, slot: u8) {
         ),
         (
             feature::PER_KEY_LIGHTING_V2,
-            "Per-key lighting (0x8081): not supported yet",
+            "Per-key lighting (0x8081): used for Reactive",
         ),
         (
             feature::ONBOARD_PROFILES,

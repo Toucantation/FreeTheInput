@@ -7,7 +7,7 @@
 //! keyboard hook (kbhook.rs, Windows), and the colors go out as per-key
 //! frames, only for the keys that changed.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::CString;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -107,7 +107,7 @@ pub fn start(key: &str, target: Target, style: Style) -> Option<String> {
     }
     let stop = Arc::new(AtomicBool::new(false));
     let (tx, rx) = mpsc::channel();
-    spawn(target.clone(), style, stop.clone(), rx);
+    spawn(key.to_string(), target.clone(), style, stop.clone(), rx);
     all.insert(
         key.to_string(),
         Running {
@@ -127,6 +127,9 @@ pub fn stop(key: &str) {
     };
     if let Some(old) = all.remove(key) {
         old.stop.store(true, Ordering::SeqCst);
+        if let Ok(mut s) = statuses().lock() {
+            s.remove(key);
+        }
     }
     if all.is_empty() {
         kbhook::watch_keys(false);
@@ -188,26 +191,80 @@ fn by_color(colors: &HashMap<u8, [u8; 3]>) -> Vec<([u8; 3], Vec<u8>)> {
     groups
 }
 
+/// What each drawing is doing, by device key (for the diagnostics).
+fn statuses() -> &'static Mutex<HashMap<String, String>> {
+    static S: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    S.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn set_status(key: &str, text: String) {
+    if let Ok(mut s) = statuses().lock() {
+        s.insert(key.to_string(), text);
+    }
+}
+
+/// Reactive lighting state for the diagnostics report.
+pub fn status() -> String {
+    let all = statuses().lock().map(|s| s.clone()).unwrap_or_default();
+    if all.is_empty() {
+        return "Reactive lighting: not running".into();
+    }
+    let mut lines: Vec<String> = all
+        .into_iter()
+        .map(|(k, v)| format!("Reactive lighting ({k}): {v}"))
+        .collect();
+    lines.sort();
+    lines.join("\n")
+}
+
+/// Sends zone colors and shows them. A write the keyboard refuses is tried
+/// zone by zone, and zones it refuses on their own are left out from then
+/// on (`bad`), so one odd zone can't keep the whole keyboard dark. Only a
+/// lost connection is an error.
 fn write(
     dev: &mut HidppDevice,
     target: &Target,
     colors: &HashMap<u8, [u8; 3]>,
+    bad: &mut HashSet<u8>,
 ) -> Result<(), hidpp::Error> {
-    for (rgb, zones) in by_color(colors) {
+    let usable: HashMap<u8, [u8; 3]> = colors
+        .iter()
+        .filter(|(z, _)| !bad.contains(z))
+        .map(|(z, c)| (*z, *c))
+        .collect();
+    for (rgb, zones) in by_color(&usable) {
         for chunk in zones.chunks(PER_WRITE) {
-            dev.set_per_key_zones(target.per_key_index, rgb, chunk)?;
+            match dev.set_per_key_zones(target.per_key_index, rgb, chunk) {
+                Ok(()) => {}
+                Err(hidpp::Error::Device(_)) => {
+                    for zone in chunk {
+                        match dev.set_per_key_zones(target.per_key_index, rgb, &[*zone]) {
+                            Ok(()) => {}
+                            Err(hidpp::Error::Device(_)) => {
+                                bad.insert(*zone);
+                            }
+                            Err(e) => return Err(e),
+                        }
+                    }
+                }
+                Err(e) => return Err(e),
+            }
         }
     }
     dev.per_key_frame_end(target.per_key_index)
 }
 
-fn spawn(target: Target, style: Style, stop: Arc<AtomicBool>, presses: Receiver<u8>) {
+fn spawn(key: String, target: Target, style: Style, stop: Arc<AtomicBool>, presses: Receiver<u8>) {
     let _ = thread::Builder::new()
         .name("reactive-lighting".into())
         .spawn(move || {
             let mut lit: HashMap<u8, Instant> = HashMap::new();
+            let mut bad: HashSet<u8> = HashSet::new();
+            let mut presses_seen = 0u64;
+            set_status(&key, format!("starting ({} zones)", target.zones.len()));
             while !stop.load(Ordering::SeqCst) {
                 let Some(mut t) = crate::logitech::open_transport(&target.path) else {
+                    set_status(&key, "couldn't open the keyboard; trying again".into());
                     thread::sleep(Duration::from_secs(2));
                     continue;
                 };
@@ -222,22 +279,48 @@ fn spawn(target: Target, style: Style, stop: Arc<AtomicBool>, presses: Receiver<
                     .iter()
                     .map(|z| (*z, style.background))
                     .collect();
+                // Software also takes the power modes and keeps the lights at
+                // full: a keyboard that dimmed or switched its lights off
+                // when idle would otherwise show none of the frames.
                 let painted = dev
-                    .take_rgb_control(target.rgb_index, 5)
-                    .and_then(|_| write(&mut dev, &target, &background));
-                if painted.is_err() {
+                    .take_rgb_control_with(target.rgb_index, 5, true)
+                    .and_then(|_| write(&mut dev, &target, &background, &mut bad));
+                if let Err(e) = painted {
+                    set_status(&key, format!("couldn't draw ({e}); trying again"));
                     thread::sleep(Duration::from_secs(2));
                     continue;
                 }
+                let drawing = |presses_seen: u64, bad: &HashSet<u8>| {
+                    let mut refused: Vec<String> =
+                        bad.iter().map(|z| format!("{z:#04x}")).collect();
+                    refused.sort();
+                    format!(
+                        "drawing {} zones, background {:?}, {} key presses seen{}",
+                        target.zones.len() - bad.len(),
+                        style.background,
+                        presses_seen,
+                        if refused.is_empty() {
+                            String::new()
+                        } else {
+                            format!(", zones refused: {}", refused.join(" "))
+                        }
+                    )
+                };
+                set_status(&key, drawing(presses_seen, &bad));
                 let mut shown: HashMap<u8, [u8; 3]> = background;
                 let mut last_paint = Instant::now();
                 let mut failed = false;
                 while !stop.load(Ordering::SeqCst) && !failed {
                     let now = Instant::now();
+                    let before = presses_seen;
                     for zone in presses.try_iter() {
+                        presses_seen += 1;
                         if target.zones.contains(&zone) {
                             lit.insert(zone, now);
                         }
+                    }
+                    if presses_seen != before {
+                        set_status(&key, drawing(presses_seen, &bad));
                     }
                     let mut changes: HashMap<u8, [u8; 3]> = HashMap::new();
                     lit.retain(|zone, pressed| {
@@ -250,7 +333,7 @@ fn spawn(target: Target, style: Style, stop: Arc<AtomicBool>, presses: Receiver<
                     });
                     if last_paint.elapsed() >= REPAINT {
                         // Everything again, in case the keyboard reset.
-                        let _ = dev.take_rgb_control(target.rgb_index, 5);
+                        let _ = dev.take_rgb_control_with(target.rgb_index, 5, true);
                         changes = shown.clone();
                         for (zone, rgb) in changes.iter_mut() {
                             if !lit.contains_key(zone) {
@@ -260,10 +343,12 @@ fn spawn(target: Target, style: Style, stop: Arc<AtomicBool>, presses: Receiver<
                         last_paint = now;
                     }
                     if !changes.is_empty() {
-                        if write(&mut dev, &target, &changes).is_err() {
-                            failed = true;
-                        } else {
-                            shown.extend(changes);
+                        match write(&mut dev, &target, &changes, &mut bad) {
+                            Ok(()) => shown.extend(changes),
+                            Err(e) => {
+                                set_status(&key, format!("lost the keyboard ({e}); trying again"));
+                                failed = true;
+                            }
                         }
                     }
                     thread::sleep(TICK);
