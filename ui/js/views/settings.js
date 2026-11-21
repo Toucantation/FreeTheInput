@@ -120,6 +120,15 @@ export const settingsView = {
             </label>
           </div>
           <p class="muted small">Export saves every profile and macro to one file you can back up or move to another computer. Importing replaces what's here now.</p>
+          <h2 id="games-h" style="padding-top:14px;border-top:1px solid var(--line)">Games</h2>
+          <div class="setting-row">
+            <div class="stack gap-4">
+              <span class="label" id="addgames-l">Add a profile when a new Steam game starts</span>
+              <span class="muted small">A copy of the profile you're using, named after the game, with its picture. It's used while you play.${(s.ignoredGames || []).length ? ` ${s.ignoredGames.length} game${s.ignoredGames.length === 1 ? '' : 's'} you deleted won't be added again.` : ''}</span>
+            </div>
+            ${toggle({ action: 'add-games', checked: s.autoAddGames, labelledBy: 'addgames-l' })}
+          </div>
+          ${(s.ignoredGames || []).length ? '<button type="button" class="btn small" data-action="unignore" style="align-self:flex-start">Allow deleted games again</button>' : ''}
           <h2 id="app-h" style="padding-top:14px;border-top:1px solid var(--line)">Running in the background</h2>
           <div class="setting-row">
             <div class="stack gap-4">
@@ -175,6 +184,14 @@ export const settingsView = {
       ctx.store.settings.openrgbEnabled = !ctx.store.settings.openrgbEnabled;
       await ctx.commit();
       await ctx.rescan();
+    },
+    async 'add-games'(_el, ctx) {
+      ctx.store.settings.autoAddGames = !ctx.store.settings.autoAddGames;
+      await ctx.commit();
+    },
+    async unignore(_el, ctx) {
+      ctx.store.settings.ignoredGames = [];
+      await ctx.commit();
     },
     async lights(_el, ctx) {
       ctx.store.settings.keepLightsOn = !ctx.store.settings.keepLightsOn;

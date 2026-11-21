@@ -48,6 +48,10 @@ pub struct AppSettings {
     /// Stop Logitech mice and keyboards from dimming and turning their
     /// lights off when idle.
     pub keep_lights_on: bool,
+    /// Add a profile when a Steam game starts that has none.
+    pub auto_add_games: bool,
+    /// Game folders whose added profile you deleted: not added again.
+    pub ignored_games: Vec<String>,
     /// Closing the window keeps FreeTheInput running in the tray.
     pub close_to_tray: bool,
     /// Start FreeTheInput (in the tray) when you log in.
@@ -64,6 +68,8 @@ impl Default for AppSettings {
             logitech_enabled: true,
             logitech_dpi_takeover: false,
             keep_lights_on: false,
+            auto_add_games: true,
+            ignored_games: Vec::new(),
             // Many Linux desktops have no tray, so there it's opt-in.
             close_to_tray: cfg!(windows),
             start_with_computer: false,

@@ -7,16 +7,21 @@
 //!
 //! A profile matches when "Switch automatically" is on and the program is
 //! inside the linked game's folder, is the linked program, or has the
-//! linked program name. One light check every 1.5 s, only while some
-//! profile has automatic switching on.
+//! linked program name. One light check every 1.5 s.
+//!
+//! When a Steam game starts that no profile is linked to, a profile is
+//! added for it (a copy of the profile in use, named after the game, with
+//! its picture), unless that's turned off or you deleted that game's
+//! profile before.
 
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::devices;
-use crate::model::Profile;
+use crate::games::{self, Game};
+use crate::model::{Action, Profile, Store};
 use crate::store::AppState;
 
 pub const STORE_EVENT: &str = "store-changed";
@@ -71,24 +76,144 @@ pub fn start(app: AppHandle) {
         .spawn(move || run(app));
 }
 
+/// The Steam game a running program belongs to, if it isn't linked to any
+/// profile yet and wasn't turned down before (`ignored` folders).
+pub fn new_game<'a>(
+    steam: &'a [Game],
+    profiles: &[Profile],
+    ignored: &[String],
+    now: &[String],
+) -> Option<&'a Game> {
+    steam.iter().find(|g| {
+        let folder = normalize(&g.path);
+        let running = now
+            .iter()
+            .any(|p| p == &folder || p.starts_with(&format!("{folder}/")));
+        let linked = profiles
+            .iter()
+            .any(|p| p.game_path.as_deref().map(normalize) == Some(folder.clone()));
+        let turned_down = ignored.iter().any(|i| normalize(i) == folder);
+        running && !linked && !turned_down
+    })
+}
+
+/// A new profile for `game`: a copy of `base` (so your usual buttons and
+/// lighting come along), named after the game, switching automatically.
+pub fn profile_for_game(
+    store: &Store,
+    base: &Profile,
+    game: &Game,
+    art: Option<String>,
+) -> Profile {
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let mut p = base.clone();
+    p.id = format!("p-game-{stamp:x}");
+    let taken: Vec<&str> = store.profiles.iter().map(|x| x.name.as_str()).collect();
+    p.name = game.name.clone();
+    let mut n = 2;
+    while taken.contains(&p.name.as_str()) {
+        p.name = format!("{} {n}", game.name);
+        n += 1;
+    }
+    p.linked_game = Some(game.name.clone());
+    p.game_path = Some(game.path.clone());
+    p.auto_switch = true;
+    p.art = art;
+    // The copy's own macros get new ids, so the two profiles don't share them.
+    for (i, m) in p.macros.iter_mut().enumerate() {
+        let fresh = format!("m-game-{stamp:x}-{i}");
+        for b in p
+            .mouse
+            .bindings
+            .iter_mut()
+            .chain(p.keyboard.remaps.iter_mut())
+        {
+            if let Action::Macro { id } = &mut b.action {
+                if *id == m.id {
+                    *id = fresh.clone();
+                }
+            }
+        }
+        m.id = fresh;
+    }
+    p
+}
+
+/// Adds a profile for a newly started Steam game. Returns whether one was
+/// added.
+fn add_game_profile(app: &AppHandle, game: &Game) -> bool {
+    let art = games::art(game.app_id.as_deref(), None);
+    let state = app.state::<AppState>();
+    {
+        let Ok(mut store) = state.store.lock() else {
+            return false;
+        };
+        let Some(base) = store.profile(&store.active_profile_id).cloned() else {
+            return false;
+        };
+        let mut profile = profile_for_game(&store, &base, game, art);
+        if profile
+            .art
+            .as_ref()
+            .is_some_and(|a| a.len() > crate::model::MAX_ART_LEN)
+        {
+            profile.art = None;
+        }
+        store.profiles.push(profile);
+        if state.persist(&store).is_err() {
+            store.profiles.pop();
+            return false;
+        }
+    }
+    let _ = app.emit(STORE_EVENT, ());
+    crate::tray::refresh(app);
+    true
+}
+
 fn run(app: AppHandle) {
     // The profile to go back to, and the one switched to automatically.
     let mut back_to: Option<String> = None;
     let mut switched_to: Option<String> = None;
+    // Installed Steam games, re-read every few minutes.
+    let mut steam: Vec<Game> = Vec::new();
+    let mut steam_read: Option<Instant> = None;
     loop {
         thread::sleep(Duration::from_millis(1500));
         let state = app.state::<AppState>();
-        let (profiles, active) = match state.store.lock() {
-            Ok(s) => (s.profiles.clone(), s.active_profile_id.clone()),
+        let (profiles, active, auto_add, ignored) = match state.store.lock() {
+            Ok(s) => (
+                s.profiles.clone(),
+                s.active_profile_id.clone(),
+                s.settings.auto_add_games,
+                s.settings.ignored_games.clone(),
+            ),
             Err(_) => return,
         };
-        if !profiles.iter().any(|p| p.auto_switch) && switched_to.is_none() {
+        if !auto_add && !profiles.iter().any(|p| p.auto_switch) && switched_to.is_none() {
             continue;
         }
         // None: FreeTheInput itself is in front; change nothing.
         let Some(now) = programs_now() else {
             continue;
         };
+        if auto_add && pick(&profiles, &now).is_none() {
+            let stale = match steam_read {
+                None => true,
+                Some(t) => t.elapsed() > Duration::from_secs(180),
+            };
+            if stale {
+                steam = games::steam_games();
+                steam_read = Some(Instant::now());
+            }
+            if let Some(game) = new_game(&steam, &profiles, &ignored, &now).cloned() {
+                // Switched to on the next check.
+                add_game_profile(&app, &game);
+                continue;
+            }
+        }
         match pick(&profiles, &now) {
             Some(target) if target.id != active => {
                 if switched_to.is_none() {
@@ -399,6 +524,87 @@ mod tests {
         let now = vec![normalize("/opt/b.exe")];
         assert_eq!(pick(&profiles, &now).map(|p| p.id.as_str()), Some("b"));
         assert!(pick(&profiles, &[normalize("/opt/c.exe")]).is_none());
+    }
+
+    fn steam_game(name: &str, path: &str) -> Game {
+        Game {
+            name: name.into(),
+            exe: None,
+            path: path.into(),
+            app_id: Some("1".into()),
+            source: "steam".into(),
+        }
+    }
+
+    #[test]
+    fn finds_a_new_steam_game_once() {
+        let steam = vec![
+            steam_game("Alpha", "C:/Steam/steamapps/common/Alpha"),
+            steam_game("Beta", "C:/Steam/steamapps/common/Beta"),
+        ];
+        let now = vec![normalize(r"C:\Steam\steamapps\common\Beta\bin\beta.exe")];
+        let mut profiles = vec![Profile::new("default", "Default")];
+        assert_eq!(
+            new_game(&steam, &profiles, &[], &now).map(|g| g.name.as_str()),
+            Some("Beta")
+        );
+        // Not again once it has a profile (even with switching off)...
+        let mut linked = Profile::new("b", "Beta");
+        linked.game_path = Some(r"C:\Steam\steamapps\common\Beta".into());
+        profiles.push(linked);
+        assert!(new_game(&steam, &profiles, &[], &now).is_none());
+        // ...or after you deleted its profile.
+        let ignored = vec!["C:/Steam/steamapps/common/Beta/".to_string()];
+        assert!(new_game(&steam, &profiles[..1], &ignored, &now).is_none());
+        // Nothing running from a Steam folder: nothing to add.
+        assert!(new_game(
+            &steam,
+            &profiles[..1],
+            &[],
+            &[normalize("C:/Windows/notepad.exe")]
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn a_game_profile_copies_the_one_in_use() {
+        use crate::model::{Binding, Macro};
+        let mut store = Store::new_default();
+        let mut base = store.profiles[0].clone();
+        base.mouse.dpi_stages = vec![1200];
+        base.macros = vec![Macro {
+            id: "m1".into(),
+            ..Macro::default()
+        }];
+        base.mouse.bindings = vec![Binding {
+            input: "g6".into(),
+            action: Action::Macro { id: "m1".into() },
+            label: None,
+        }];
+        store.profiles.push({
+            let mut p = Profile::new("x", "Beta");
+            p.color = "#000000".into();
+            p
+        });
+        let game = steam_game("Beta", "C:/Steam/steamapps/common/Beta");
+        let p = profile_for_game(
+            &store,
+            &base,
+            &game,
+            Some("data:image/jpeg;base64,AA".into()),
+        );
+        assert_eq!(p.name, "Beta 2");
+        assert_eq!(p.linked_game.as_deref(), Some("Beta"));
+        assert!(p.auto_switch);
+        assert_eq!(p.mouse.dpi_stages, vec![1200]);
+        assert_ne!(p.id, base.id);
+        assert_ne!(p.macros[0].id, "m1");
+        assert_eq!(
+            p.mouse.bindings[0].action,
+            Action::Macro {
+                id: p.macros[0].id.clone()
+            }
+        );
     }
 
     #[cfg(not(windows))]

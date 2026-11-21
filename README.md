@@ -50,6 +50,10 @@ In a profile, **Link a game** and pick it from your installed **Steam games**, f
   - Linux: while the game is running (Proton games included). Wayland doesn't let programs see which window is in front.
   - A program counts as the game when it's inside the game's folder, is the linked program, or has the linked program name. FreeTheInput checks every 1.5 seconds, and only while some profile switches automatically.
 
+### New games get a profile by themselves
+
+When a **Steam game** starts and no profile is linked to it, FreeTheInput adds one. The new profile is a copy of the profile you're using, so your buttons, DPI and lighting come along. It's named after the game, gets its picture, and is used while you play. Only Steam games are added this way, because FreeTheInput can tell they're games. Link anything else yourself. If you delete an added profile, that game isn't added again. **Settings → Games** turns this off and lets deleted games be added again.
+
 ## Running in the background
 
 - **Tray:** closing the window keeps FreeTheInput running in the tray, so buttons, keys, lighting and game switching keep working. The tray menu switches profiles, opens the window, or quits. Quitting gives Logitech mice their own settings back. This is on by default on Windows and off on Linux, where many desktops have no tray. Change it in **Settings → Running in the background**.
