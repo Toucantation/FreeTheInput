@@ -36,8 +36,6 @@ pub mod feature {
     pub const REPORT_RATE: u16 = 0x8060;
     pub const EXTENDED_REPORT_RATE: u16 = 0x8061;
     pub const COLOR_LED_EFFECTS: u16 = 0x8070;
-    /// Present on keyboards; used to pick the RGB-control "events" value.
-    pub const KEYBOARD_LAYOUT: u16 = 0x8040;
     pub const RGB_EFFECTS: u16 = 0x8071;
     pub const PER_KEY_LIGHTING_V2: u16 = 0x8081;
     pub const ONBOARD_PROFILES: u16 = 0x8100;
@@ -397,7 +395,7 @@ impl Device<'_> {
     }
 
     /// Claims the lights for software (feature 0x8071). Required before any
-    /// effect is accepted. `events` is 5 for mice and 7 for keyboards.
+    /// effect is accepted. `events` is 5 (what G HUB uses on mice and keyboards).
     /// Takes the lights from the device's own effects. With "keep lights
     /// on", FreeTheInput also takes the power modes (so the device doesn't
     /// dim or turn its lights off by itself) and sets full lighting.

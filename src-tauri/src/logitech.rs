@@ -343,15 +343,18 @@ fn probe_slot(
     let is_mouse = matches!(kind, 3..=5);
     let lighting = if let Some(i) = dev.feature_index(feature::COLOR_LED_EFFECTS)? {
         Some((LedFeature::ColorLedEffects, i, dev.led_zones(i)?))
-    } else if let (true, Some(i)) = (is_mouse, dev.feature_index(feature::RGB_EFFECTS)?) {
-        // RGB Effects is only used for mice for now: keyboards such as the
-        // G915 X are known to refuse it, and work through OpenRGB instead.
-        let events = if dev.feature_index(feature::KEYBOARD_LAYOUT)?.is_some() {
-            7
-        } else {
-            5
-        };
-        Some((LedFeature::RgbEffects { events }, i, dev.rgb_clusters(i)?))
+    } else if let (true, Some(i)) = (
+        is_mouse || kind == 0,
+        dev.feature_index(feature::RGB_EFFECTS)?,
+    ) {
+        // Mice and keyboards (the G915 X shows fixed colors and effects
+        // this way once software has control). Events 5, as G HUB uses on
+        // both the G903 and the G915 X.
+        Some((
+            LedFeature::RgbEffects { events: 5 },
+            i,
+            dev.rgb_clusters(i)?,
+        ))
     } else {
         None
     }
@@ -2334,7 +2337,7 @@ fn describe_slot(out: &mut String, t: &mut HidTransport, slot: u8) {
     for (id, what) in [
         (
             feature::RGB_EFFECTS,
-            "RGB effects (0x8071): used for mice; keyboards stay with OpenRGB for now",
+            "RGB effects (0x8071): lighting for mice and keyboards",
         ),
         (
             feature::PER_KEY_LIGHTING_V2,
