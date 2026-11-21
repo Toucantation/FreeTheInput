@@ -53,6 +53,8 @@ send 8051 2
 send 8101 6
 listen 5`;
 
+/** Whether the Test commands section is open (it stays open after a run). */
+let recipeOpen = false;
 /** The test recipe being edited. */
 let recipe = G915_RECIPE;
 /** Seconds left while a recipe runs. */
@@ -134,8 +136,8 @@ export const settingsView = {
               <button type="button" class="btn" data-action="listen"${busy ? ' disabled' : ''}>${listenLabel()}</button>
             </div>
           </div>
-          <details class="stack gap-8"${busy === 'recipe' ? ' open' : ''}>
-            <summary class="label" style="cursor:pointer">Test commands (advanced)</summary>
+          <details class="stack gap-8"${recipeOpen ? ' open' : ''}>
+            <summary class="label" style="cursor:pointer" data-action="recipe-open">Test commands (advanced)</summary>
             <p class="muted small">Sends the commands below to a Logitech device and records what it sends back, for working out features nobody has documented (like the G915 X's G-keys). Only run recipes you were given for this. If the device acts oddly afterwards, unplug it and plug it back in. The result is added to the bottom of the report.</p>
             <textarea class="input" data-input="recipe-text" spellcheck="false" aria-label="Test recipe" style="min-height:200px;padding:12px;font-family:ui-monospace,Consolas,monospace;font-size:12px;line-height:1.5;white-space:pre"${busy ? ' disabled' : ''}>${esc(recipe)}</textarea>
             <div class="row gap-8 wrap">
@@ -271,6 +273,10 @@ export const settingsView = {
         addToReport(`Diagnostics failed: ${err}`);
       }
       busy = '';
+      ctx.rerender();
+    },
+    'recipe-open'(_el, ctx) {
+      recipeOpen = !recipeOpen;
       ctx.rerender();
     },
     'recipe-text'(el) {

@@ -130,8 +130,27 @@ pub struct Found {
     /// RGB Effects (0x8071), on any device: used to keep its lights on even
     /// when its colors come from elsewhere (OpenRGB).
     pub rgb_index: Option<u8>,
-    /// G-keys (0x8010) on keyboards: feature index and how many.
-    pub gkeys: Option<(u8, u8)>,
+    /// G-keys on keyboards.
+    pub gkeys: Option<GkeyCaps>,
+}
+
+/// How a keyboard reports its G-keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GkeyKind {
+    /// G-key feature 0x8010 (G915, G815…): switched to software, reports a
+    /// bit mask.
+    Mask,
+    /// 0x1B05 on newer keyboards (G915 X): reports key numbers once G HUB
+    /// has set the keys to a software action; nothing to switch.
+    KeyIds,
+}
+
+/// A keyboard's G-keys: feature index, how many, and how they're reported.
+#[derive(Debug, Clone, Copy)]
+pub struct GkeyCaps {
+    pub index: u8,
+    pub count: u8,
+    pub kind: GkeyKind,
 }
 
 /// A mouse's button spy: its feature index and number of buttons.
@@ -347,10 +366,24 @@ fn probe_slot(
     let rgb_index = dev.feature_index(feature::RGB_EFFECTS)?;
     let gkeys = match dev.feature_index(feature::GKEYS)? {
         Some(i) if !is_mouse => match dev.gkey_count(i) {
-            Ok(n) if n > 0 => Some((i, n.min(32))),
+            Ok(n) if n > 0 => Some(GkeyCaps {
+                index: i,
+                count: n.min(32),
+                kind: GkeyKind::Mask,
+            }),
             _ => None,
         },
         _ => None,
+    };
+    let gkeys = match (gkeys, kind) {
+        (None, 0) => dev
+            .feature_index(feature::REPROG_CONTROLS_V5)?
+            .map(|index| GkeyCaps {
+                index,
+                count: hidpp::KEY_ID_GKEYS.len() as u8,
+                kind: GkeyKind::KeyIds,
+            }),
+        (g, _) => g,
     };
     let dpi = match (is_mouse, dev.feature_index(feature::ADJUSTABLE_DPI)?) {
         (true, Some(index)) => {
@@ -538,9 +571,9 @@ pub fn spawn_keep_lights_on() {
         });
 }
 
-/// A keyboard whose G-keys FreeTheInput handles: path, slot, G-key feature
-/// index, and its listener's stop switch.
-type GkeyBoard = (CString, u8, u8, Arc<AtomicBool>);
+/// A keyboard whose G-keys FreeTheInput handles: path, slot, its G-keys, and
+/// its listener's stop switch.
+type GkeyBoard = (CString, u8, GkeyCaps, Arc<AtomicBool>);
 
 /// Keyboards whose G-keys FreeTheInput handles, by device key.
 fn gkey_listeners() -> &'static Mutex<HashMap<String, GkeyBoard>> {
@@ -570,9 +603,10 @@ pub fn apply_gkeys(found: &[Found], wanted: bool) -> Vec<String> {
         });
     }
     for f in boards {
-        let Some((index, count)) = f.gkeys else {
+        let Some(caps) = f.gkeys else {
             continue;
         };
+        let GkeyCaps { index, count, kind } = caps;
         let key = f.key();
         let active = gkey_listeners()
             .lock()
@@ -584,32 +618,43 @@ pub fn apply_gkeys(found: &[Found], wanted: bool) -> Vec<String> {
         if active == wanted {
             continue;
         }
-        let result = {
-            let Ok(api) = api() else { break };
-            match api.open_path(&f.path) {
-                Ok(d) => {
-                    let mut t = HidTransport(d);
-                    let mut dev = HidppDevice {
-                        transport: &mut t,
-                        index: f.slot,
-                        timeout: APPLY_TIMEOUT,
-                    };
-                    dev.set_gkeys_to_software(index, wanted)
+        // 0x8010 keyboards are switched over; 0x1B05 ones already report
+        // their G-keys, so there's only listening to start or stop.
+        let result = match kind {
+            GkeyKind::KeyIds => Ok(()),
+            GkeyKind::Mask => {
+                let Ok(api) = api() else { break };
+                match api.open_path(&f.path) {
+                    Ok(d) => {
+                        let mut t = HidTransport(d);
+                        let mut dev = HidppDevice {
+                            transport: &mut t,
+                            index: f.slot,
+                            timeout: APPLY_TIMEOUT,
+                        };
+                        dev.set_gkeys_to_software(index, wanted)
+                    }
+                    Err(e) => Err(hidpp::Error::Io(e.to_string())),
                 }
-                Err(e) => Err(hidpp::Error::Io(e.to_string())),
             }
         };
         match result {
             Ok(()) if wanted => {
                 let stop = Arc::new(AtomicBool::new(false));
                 if let Ok(mut l) = gkey_listeners().lock() {
-                    l.insert(key.clone(), (f.path.clone(), f.slot, index, stop.clone()));
+                    l.insert(key.clone(), (f.path.clone(), f.slot, caps, stop.clone()));
                 }
-                spawn_gkey_listener(key, f.path.clone(), f.slot, index, count, stop);
-                lines.push(format!(
-                    "{} (keyboard, direct): G-keys handled by FreeTheInput ({count} G-keys, feature index {index:#04x})",
-                    f.name
-                ));
+                spawn_gkey_listener(key, f.path.clone(), f.slot, caps, stop);
+                lines.push(match kind {
+                    GkeyKind::Mask => format!(
+                        "{} (keyboard, direct): G-keys handled by FreeTheInput ({count} G-keys, feature index {index:#04x})",
+                        f.name
+                    ),
+                    GkeyKind::KeyIds => format!(
+                        "{} (keyboard, direct): listening to G1–G5 (feature 0x1B05, index {index:#04x}). If they do nothing, set each G-key to a macro once in G HUB: that makes the keyboard report them, and it remembers this.",
+                        f.name
+                    ),
+                });
             }
             Ok(()) => {
                 if let Ok(mut l) = gkey_listeners().lock() {
@@ -646,9 +691,10 @@ pub fn release_gkeys() {
     let all: Vec<(CString, u8, u8)> = match gkey_listeners().lock() {
         Ok(mut l) => l
             .drain()
-            .map(|(_, (path, slot, index, stop))| {
+            .filter_map(|(_, (path, slot, caps, stop))| {
                 stop.store(true, Ordering::SeqCst);
-                (path, slot, index)
+                // Only 0x8010 keyboards were switched over.
+                (caps.kind == GkeyKind::Mask).then_some((path, slot, caps.index))
             })
             .collect(),
         Err(_) => return,
@@ -704,10 +750,10 @@ fn spawn_gkey_listener(
     key: String,
     path: CString,
     slot: u8,
-    index: u8,
-    count: u8,
+    caps: GkeyCaps,
     stop: Arc<AtomicBool>,
 ) {
+    let GkeyCaps { index, count, kind } = caps;
     let _ = thread::Builder::new()
         .name("logitech-gkeys".into())
         .spawn(move || {
@@ -735,7 +781,11 @@ fn spawn_gkey_listener(
                             if r.len() > 3 && r[1] == slot && r[2] == index {
                                 note_gkey_report(&r);
                             }
-                            if let Some(now) = hidpp::gkeys_held(&r, slot, index) {
+                            let held_now = match kind {
+                                GkeyKind::Mask => hidpp::gkeys_held(&r, slot, index),
+                                GkeyKind::KeyIds => hidpp::key_id_gkeys_held(&r, slot, index),
+                            };
+                            if let Some(now) = held_now {
                                 for bit in 0..count.min(32) {
                                     let mask = 1u32 << bit;
                                     if (held ^ now) & mask != 0 {

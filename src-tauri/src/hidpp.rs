@@ -775,6 +775,29 @@ pub fn gkeys_held(report: &[u8], slot: u8, gkey_index: u8) -> Option<u32> {
     is_gkey.then(|| u32::from_le_bytes([report[4], report[5], report[6], report[7]]))
 }
 
+/// Key numbers newer keyboards (the G915 X) send for G1–G5 through 0x1B05,
+/// in G-key order: G1 = 0x05, G2 = 0x04, G3 = 0x06, G4 = 0x03, G5 = 0x02.
+/// Worked out on a G915 X; the keys report this way once G HUB has set them
+/// to a software action (it stores that on the keyboard).
+pub const KEY_ID_GKEYS: [u8; 5] = [0x05, 0x04, 0x06, 0x03, 0x02];
+
+/// Which G-keys a 0x1B05 event says are held, as bits (G1 = bit 0), or None
+/// if `report` isn't such an event. The event lists the keys held now; an
+/// empty list means all were released.
+pub fn key_id_gkeys_held(report: &[u8], slot: u8, index: u8) -> Option<u32> {
+    let is_event = report.len() >= 5
+        && report[0] == REPORT_LONG
+        && report[1] == slot
+        && report[2] == index
+        && report[3] == 0x00;
+    is_event.then(|| {
+        report[4..report.len().min(20)]
+            .iter()
+            .filter_map(|id| KEY_ID_GKEYS.iter().position(|g| g == id))
+            .fold(0u32, |mask, bit| mask | (1 << bit))
+    })
+}
+
 /// Whether `report` is a "wireless status" notice (feature 0x1D4B) from the
 /// device in `slot`: it reconnected and may have forgotten its settings.
 pub fn reconnected(report: &[u8], slot: u8, status_index: u8) -> bool {
@@ -1253,6 +1276,25 @@ pub(crate) mod testing {
 mod tests {
     use super::testing::FakeDevice;
     use super::*;
+
+    #[test]
+    fn key_id_gkeys_are_read() {
+        let mut r = [0u8; 20];
+        r[..5].copy_from_slice(&[0x11, 0xFF, 0x0D, 0x00, 0x05]);
+        assert_eq!(key_id_gkeys_held(&r, 0xFF, 0x0D), Some(0b00001));
+        r[4] = 0x02;
+        assert_eq!(key_id_gkeys_held(&r, 0xFF, 0x0D), Some(0b10000));
+        r[5] = 0x06;
+        assert_eq!(key_id_gkeys_held(&r, 0xFF, 0x0D), Some(0b10100));
+        r[4] = 0;
+        r[5] = 0;
+        assert_eq!(key_id_gkeys_held(&r, 0xFF, 0x0D), Some(0));
+        // An answer (software id set) or another feature isn't an event.
+        r[3] = 0x1B;
+        assert_eq!(key_id_gkeys_held(&r, 0xFF, 0x0D), None);
+        r[3] = 0;
+        assert_eq!(key_id_gkeys_held(&r, 0xFF, 0x0E), None);
+    }
 
     const T: Duration = Duration::from_millis(50);
 
