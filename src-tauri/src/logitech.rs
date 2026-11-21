@@ -893,7 +893,7 @@ pub fn apply(
                     done(key, req);
                     lines.push(match note {
                         None => format!(
-                            "{} ({kind}, direct): Reactive (keys light up as you type)",
+                            "{} ({kind}, direct): Reactive (key presses ripple across the keyboard)",
                             f.name
                         ),
                         Some(n) => format!("{} ({kind}, direct): {n}", f.name),
