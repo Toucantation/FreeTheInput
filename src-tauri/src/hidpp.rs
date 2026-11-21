@@ -45,6 +45,8 @@ pub mod feature {
     pub const WIRELESS_STATUS: u16 = 0x1D4B;
     pub const GKEYS: u16 = 0x8010;
     pub const REPROG_CONTROLS_V4: u16 = 0x1B04;
+    pub const REPROG_CONTROLS_V5: u16 = 0x1B05;
+    pub const CONTROL_LIST: u16 = 0x1B10;
 }
 
 /// Readable name of a feature, for diagnostics.
@@ -58,6 +60,11 @@ pub fn feature_name(id: u16) -> &'static str {
         0x1004 => "Unified battery",
         0x1814 => "Change host",
         0x1B04 => "Reprogrammable buttons v4",
+        0x1B05 => "Reprogrammable keys (newer)",
+        0x1B10 => "Control list",
+        0x8101 => "Profile management",
+        0x8040 => "Brightness",
+        0x4540 => "Keyboard layout",
         0x1D4B => "Wireless status",
         0x2201 => "Adjustable DPI",
         0x2202 => "Extended DPI",
@@ -268,6 +275,17 @@ impl Device<'_> {
             params,
             self.timeout,
         )
+    }
+
+    /// Calls a function and returns its raw answer. Only for read-only
+    /// functions (diagnostics of features FreeTheInput doesn't know yet).
+    pub fn read_raw(
+        &mut self,
+        feature_index: u8,
+        function: u8,
+        params: &[u8],
+    ) -> Result<[u8; 16], Error> {
+        self.call(feature_index, function, params)
     }
 
     /// HID++ version, e.g. (4, 2). Also a cheap "are you there?" check.
@@ -710,6 +728,40 @@ pub fn spy_buttons(report: &[u8], slot: u8, spy_index: u8) -> Option<u16> {
         // Notifications carry no software id; answers to our requests do.
         && report[3] == 0x00;
     is_spy.then(|| be16(report[4], report[5]))
+}
+
+/// What the flags byte of a reprogrammable-keys control (0x1B04) says, in
+/// words: "reprogrammable, divertable, ...".
+pub fn control_flags(flags: u8) -> String {
+    let names = [
+        (0x01, "mouse button"),
+        (0x02, "F-key"),
+        (0x04, "hotkey"),
+        (0x08, "Fn toggle"),
+        (0x10, "reprogrammable"),
+        (0x20, "divertable"),
+        (0x40, "persistently divertable"),
+        (0x80, "virtual"),
+    ];
+    let words: Vec<&str> = names
+        .iter()
+        .filter(|(bit, _)| flags & bit != 0)
+        .map(|(_, name)| *name)
+        .collect();
+    if words.is_empty() {
+        "-".into()
+    } else {
+        words.join(", ")
+    }
+}
+
+/// Bytes as "01 02 0a", for diagnostics.
+pub fn hex(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// If `report` is a G-key report from the device in `slot`, returns which
@@ -1586,6 +1638,13 @@ mod tests {
         assert_eq!(gkeys_held(&r, 1, 0x10), None);
         r[3] = SW_ID;
         assert_eq!(gkeys_held(&r, 2, 0x10), None, "an answer, not a key report");
+    }
+
+    #[test]
+    fn describes_control_flags() {
+        assert_eq!(control_flags(0x30), "reprogrammable, divertable");
+        assert_eq!(control_flags(0), "-");
+        assert_eq!(hex(&[1, 0x2a, 0xff]), "01 2a ff");
     }
 
     #[test]

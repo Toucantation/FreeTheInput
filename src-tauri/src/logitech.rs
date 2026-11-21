@@ -1397,6 +1397,55 @@ pub fn diagnostics() -> String {
     out
 }
 
+/// Lists the keys of the reprogrammable-keys features (0x1B04, 0x1B05) and
+/// the control list (0x1B10), using only their "how many" and "tell me
+/// about number N" functions, which only read. For finding out whether a
+/// keyboard's G-keys can be handed to software.
+fn describe_controls(out: &mut String, dev: &mut HidppDevice) {
+    for (id, name) in [
+        (feature::REPROG_CONTROLS_V4, "0x1B04"),
+        (feature::REPROG_CONTROLS_V5, "0x1B05"),
+        (feature::CONTROL_LIST, "0x1B10"),
+    ] {
+        let Ok(Some(index)) = dev.feature_index(id) else {
+            continue;
+        };
+        let count = match dev.read_raw(index, 0, &[]) {
+            Ok(p) => {
+                let _ = writeln!(
+                    out,
+                    "    {name} (index {index:#04x}) count answer: {}",
+                    hidpp::hex(&p)
+                );
+                p[0]
+            }
+            Err(e) => {
+                let _ = writeln!(out, "    {name} (index {index:#04x}): count failed ({e})");
+                continue;
+            }
+        };
+        for n in 0..count.min(160) {
+            match dev.read_raw(index, 1, &[n]) {
+                Ok(p) => {
+                    let cid = u16::from_be_bytes([p[0], p[1]]);
+                    let tid = u16::from_be_bytes([p[2], p[3]]);
+                    let _ = writeln!(
+                        out,
+                        "      #{n:<3} id {cid:#06x} task {tid:#06x} flags {:#04x} ({}) · raw {}",
+                        p[4],
+                        hidpp::control_flags(p[4]),
+                        hidpp::hex(&p[..12])
+                    );
+                }
+                Err(e) => {
+                    let _ = writeln!(out, "      #{n:<3} failed ({e})");
+                    break;
+                }
+            }
+        }
+    }
+}
+
 fn describe_slot(out: &mut String, t: &mut HidTransport, slot: u8) {
     let mut dev = HidppDevice {
         transport: t,
@@ -1523,6 +1572,8 @@ fn describe_slot(out: &mut String, t: &mut HidTransport, slot: u8) {
         };
         let _ = writeln!(out, "    Profile mode: {mode}");
     }
+    // Keys software might be able to take (read-only: counts and details).
+    describe_controls(out, &mut dev);
     if let Ok(Some(g)) = dev.feature_index(feature::GKEYS) {
         let n = dev
             .gkey_count(g)
