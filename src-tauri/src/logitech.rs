@@ -603,8 +603,9 @@ fn gkey_listeners() -> &'static Mutex<HashMap<String, GkeyBoard>> {
 }
 
 /// Takes over the G-keys of Logitech keyboards while the profile changes
-/// any of them (`wanted`), and gives them back otherwise. Their presses
-/// go to the action engine as "kbd:G1", "kbd:G2", ...
+/// any of them (`wanted`), and gives them back otherwise (keyboards that
+/// report them anyway, 0x1B05, are always listened to). Their presses go
+/// to the action engine as "kbd:G1", "kbd:G2", ...
 pub fn apply_gkeys(found: &[Found], wanted: bool) -> Vec<String> {
     let mut lines = Vec::new();
     let boards: Vec<&Found> = found.iter().filter(|f| f.gkeys.is_some()).collect();
@@ -628,6 +629,10 @@ pub fn apply_gkeys(found: &[Found], wanted: bool) -> Vec<String> {
             continue;
         };
         let GkeyCaps { index, count, kind } = caps;
+        // 0x1B05 keyboards report their G-keys anyway, so they're always
+        // listened to: pressing one selects it in Map Keybinds, and one
+        // that isn't changed does nothing.
+        let wanted = wanted || kind == GkeyKind::KeyIds;
         let key = f.key();
         let active = gkey_listeners()
             .lock()
