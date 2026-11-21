@@ -81,6 +81,8 @@ p { margin: 0; line-height: 1.5; }
 .card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .page-header { display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
 .section-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding-bottom: 16px; border-bottom: 1px solid #1E2430; }
+.empty-box { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 28px 20px; border-radius: 14px; border: 2px dashed var(--line-strong); color: var(--muted-2); text-align: center; }
+.page-nav { align-self: center; }
 .footer-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding-top: 20px; border-top: 1px solid #1E2430; }
 .status { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted-2); }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex-shrink: 0; }

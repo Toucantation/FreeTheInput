@@ -73,17 +73,19 @@ export function segmented(o) {
 }
 
 /**
- * Header with a back button, small line above the title, and optional right side.
- * @param {{back: string, eyebrow?: string, title: string, right?: string, backLabel?: string}} o
+ * Header with a back button, small line above the title, optional links
+ * right after the title (`nav`), and an optional right side.
+ * @param {{back: string, eyebrow?: string, title: string, nav?: string, right?: string, backLabel?: string}} o
  */
 export function pageHeader(o) {
   return `<header class="page-header">
-    <div class="row gap-20">
+    <div class="row wrap gap-20">
       <a class="icon-btn" href="${o.back}" aria-label="${esc(o.backLabel || 'Back')}">${icon('back', 22)}</a>
       <div class="stack gap-4">
         ${o.eyebrow ? `<span class="muted">${esc(o.eyebrow)}</span>` : ''}
         <h1>${o.title}</h1>
       </div>
+      ${o.nav ? `<nav class="row wrap gap-8 page-nav" aria-label="Other settings for this profile">${o.nav}</nav>` : ''}
     </div>
     ${o.right || ''}
   </header>`;
