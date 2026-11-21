@@ -103,6 +103,7 @@ fn main() {
             commands::apply_profile,
             commands::app_info,
             commands::logitech_diagnostics,
+            commands::logitech_listen,
             commands::list_steam_games,
             commands::list_open_programs,
             commands::game_art,

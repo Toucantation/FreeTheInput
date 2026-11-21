@@ -8,6 +8,8 @@ import { esc, icon, toast, toggle } from '../ui.js';
 let confirmReset = false;
 /** Last Logitech diagnostics report, shown until the app is closed. */
 let diagnostics = '';
+/** How long "Listen" records, in seconds. */
+let listenSeconds = 20;
 
 /** @type {import('../main.js').View} */
 export const settingsView = {
@@ -47,6 +49,18 @@ export const settingsView = {
           <div class="row wrap gap-12">
             <button type="button" class="btn" data-action="diagnose">Run Logitech diagnostics</button>
             ${diagnostics ? '<button type="button" class="btn" data-action="copy-diag">Copy report</button>' : ''}
+          </div>
+          <div class="setting-row">
+            <div class="stack gap-4">
+              <span class="label" id="listen-l">Listen to keys</span>
+              <span class="muted small">Records everything your Logitech devices send while you press keys, for working out keys FreeTheInput can't use yet (like G1–G5 on a G915 X). It only listens and changes nothing. The result is added to the report above.</span>
+            </div>
+            <div class="row gap-8">
+              <select class="input" data-change="listen-length" aria-labelledby="listen-l" style="width:auto">
+                ${[10, 20, 60, 120].map((n) => `<option value="${n}"${n === listenSeconds ? ' selected' : ''}>${n} seconds</option>`).join('')}
+              </select>
+              <button type="button" class="btn" data-action="listen">Listen</button>
+            </div>
           </div>
           ${diagnostics ? `<textarea id="diag" class="input" readonly spellcheck="false" style="min-height:220px;padding:12px;font-family:ui-monospace,Consolas,monospace;font-size:12px;line-height:1.5;white-space:pre">${esc(diagnostics)}</textarea>` : ''}` : ''}
 
@@ -167,6 +181,28 @@ export const settingsView = {
       } catch (err) {
         diagnostics = `Diagnostics failed: ${err}`;
       }
+      ctx.rerender();
+    },
+    'listen-length'(el) {
+      if (el instanceof HTMLSelectElement) listenSeconds = Number(el.value) || 20;
+    },
+    async listen(el, ctx) {
+      el.setAttribute('disabled', '');
+      let left = listenSeconds;
+      const tick = () => {
+        el.textContent = `Listening… ${left} s — press your keys now`;
+        left -= 1;
+      };
+      tick();
+      const timer = setInterval(tick, 1000);
+      let heard;
+      try {
+        heard = await api.logitechListen(listenSeconds);
+      } catch (err) {
+        heard = `Listening failed: ${err}`;
+      }
+      clearInterval(timer);
+      diagnostics = diagnostics ? `${diagnostics}\n\n${heard}` : heard;
       ctx.rerender();
     },
     async 'copy-diag'() {

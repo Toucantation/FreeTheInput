@@ -108,6 +108,16 @@ export async function logitechDiagnostics() {
 }
 
 /**
+ * Records what Logitech devices send for a number of seconds. Only listens.
+ * @param {number} seconds
+ * @returns {Promise<string>}
+ */
+export async function logitechListen(seconds) {
+  if (isDesktop) return invoke('logitech_listen', { seconds });
+  return 'Listening is only available in the desktop app.';
+}
+
+/**
  * Calls `callback` whenever the app notices devices being plugged in,
  * unplugged, or OpenRGB's device list changing.
  * @param {() => void} callback

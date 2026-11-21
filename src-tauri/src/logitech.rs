@@ -2,6 +2,7 @@
 //! a wireless receiver, using HID++ (see hidpp.rs). This is what makes
 //! wireless lighting work where OpenRGB only supports a cable.
 
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::collections::HashMap;
 use std::ffi::CString;
@@ -1397,33 +1398,21 @@ pub fn diagnostics() -> String {
     out
 }
 
-/// Lists the keys of the reprogrammable-keys features (0x1B04, 0x1B05) and
-/// the control list (0x1B10), using only their "how many" and "tell me
-/// about number N" functions, which only read. For finding out whether a
-/// keyboard's G-keys can be handed to software.
+/// Lists the keys of the reprogrammable-keys feature (0x1B04), the raw
+/// answers of the newer one (0x1B05, whose layout isn't known) and the
+/// control list (0x1B10), plus the "about" answer (function 0) of other
+/// keyboard features nobody has documented. Only uses functions that read.
+/// For finding out how a keyboard's G-keys can be handed to software.
 fn describe_controls(out: &mut String, dev: &mut HidppDevice) {
-    for (id, name) in [
-        (feature::REPROG_CONTROLS_V4, "0x1B04"),
-        (feature::REPROG_CONTROLS_V5, "0x1B05"),
-        (feature::CONTROL_LIST, "0x1B10"),
-    ] {
-        let Ok(Some(index)) = dev.feature_index(id) else {
-            continue;
-        };
+    if let Ok(Some(index)) = dev.feature_index(feature::REPROG_CONTROLS_V4) {
         let count = match dev.read_raw(index, 0, &[]) {
-            Ok(p) => {
-                let _ = writeln!(
-                    out,
-                    "    {name} (index {index:#04x}) count answer: {}",
-                    hidpp::hex(&p)
-                );
-                p[0]
-            }
+            Ok(p) => p[0],
             Err(e) => {
-                let _ = writeln!(out, "    {name} (index {index:#04x}): count failed ({e})");
-                continue;
+                let _ = writeln!(out, "    0x1B04 (index {index:#04x}): count failed ({e})");
+                0
             }
         };
+        let _ = writeln!(out, "    0x1B04 (index {index:#04x}): {count} keys");
         for n in 0..count.min(160) {
             match dev.read_raw(index, 1, &[n]) {
                 Ok(p) => {
@@ -1444,6 +1433,337 @@ fn describe_controls(out: &mut String, dev: &mut HidppDevice) {
             }
         }
     }
+    if let Ok(Some(index)) = dev.feature_index(feature::REPROG_CONTROLS_V5) {
+        match dev.read_raw(index, 0, &[]) {
+            Ok(p) => {
+                let _ = writeln!(
+                    out,
+                    "    0x1B05 (index {index:#04x}) fn0: {}",
+                    hidpp::hex(&p)
+                );
+                for n in 0..p[0].min(16) {
+                    match dev.read_raw(index, 1, &[n]) {
+                        Ok(q) => {
+                            let _ = writeln!(out, "      fn1({n}): {}", hidpp::hex(&q));
+                        }
+                        Err(e) => {
+                            let _ = writeln!(out, "      fn1({n}) failed ({e})");
+                            break;
+                        }
+                    }
+                }
+            }
+            Err(e) => {
+                let _ = writeln!(out, "    0x1B05 (index {index:#04x}): fn0 failed ({e})");
+            }
+        }
+    }
+    if let Ok(Some(index)) = dev.feature_index(feature::CONTROL_LIST) {
+        // Function 1 answers eight key ids at a time, from the position given.
+        match dev.read_raw(index, 0, &[]) {
+            Ok(p) => {
+                let count = p[0];
+                let mut ids = Vec::new();
+                let mut at = 0u8;
+                while at < count {
+                    match dev.read_raw(index, 1, &[at]) {
+                        Ok(q) => {
+                            for pair in q.chunks(2).take(8) {
+                                ids.push(format!("{:02x}{:02x}", pair[0], pair[1]));
+                            }
+                        }
+                        Err(e) => {
+                            ids.push(format!("(failed at {at}: {e})"));
+                            break;
+                        }
+                    }
+                    at = at.saturating_add(8);
+                    if at == u8::MAX {
+                        break;
+                    }
+                }
+                ids.truncate(count as usize + 1);
+                let _ = writeln!(
+                    out,
+                    "    0x1B10 (index {index:#04x}) fn0: {} · {count} key ids:",
+                    hidpp::hex(&p[..4])
+                );
+                for row in ids.chunks(16) {
+                    let _ = writeln!(out, "      {}", row.join(" "));
+                }
+            }
+            Err(e) => {
+                let _ = writeln!(out, "    0x1B10 (index {index:#04x}): fn0 failed ({e})");
+            }
+        }
+    }
+    for (id, name) in [
+        (0x4523u16, "0x4523"),
+        (0x8051, "0x8051"),
+        (0x8101, "0x8101"),
+    ] {
+        if let Ok(Some(index)) = dev.feature_index(id) {
+            match dev.read_raw(index, 0, &[]) {
+                Ok(p) => {
+                    let _ = writeln!(out, "    {name} (index {index:#04x}) fn0: {}", hidpp::hex(&p));
+                }
+                Err(e) => {
+                    let _ = writeln!(out, "    {name} (index {index:#04x}) fn0 failed ({e})");
+                }
+            }
+        }
+    }
+}
+
+/// One report heard while listening.
+struct Heard {
+    at: Duration,
+    source: usize,
+    bytes: Vec<u8>,
+}
+
+/// Which listening threads opened their interface, and why not.
+type OpenNotes = Arc<Mutex<Vec<(usize, Result<(), String>)>>>;
+/// Feature index → feature id, per (interface, device index).
+type FeatureTables = HashMap<(usize, u8), Option<Vec<(u8, u16)>>>;
+
+/// Most reports kept while listening; more are only counted.
+const LISTEN_MAX: usize = 800;
+
+/// Records every report the Logitech vendor interfaces send for a while,
+/// for finding out what an unknown key sends and what another program
+/// (such as G HUB) asks the device. Only listens: it sends nothing until
+/// the listening is over, and then only reads feature lists so the report
+/// can name the features it heard.
+pub fn listen(seconds: u64) -> String {
+    let seconds = seconds.clamp(3, 120);
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "FreeTheInput {} · listened to Logitech devices for {seconds} s",
+        env!("CARGO_PKG_VERSION")
+    );
+    let mut sources: Vec<(CString, String)> = Vec::new();
+    {
+        let mut api = match api() {
+            Ok(a) => a,
+            Err(e) => return e,
+        };
+        if let Err(e) = api.refresh_devices() {
+            return format!("Couldn't list USB devices: {e}");
+        }
+        let mut seen = BTreeSet::new();
+        for info in api.device_list() {
+            if info.vendor_id() != VENDOR_ID || info.usage_page() < 0xFF00 {
+                continue;
+            }
+            if !seen.insert(info.path().to_owned()) {
+                continue;
+            }
+            sources.push((
+                info.path().to_owned(),
+                format!(
+                    "{} [{:04x}] if{} {:04x}:{:04x}",
+                    info.product_string().unwrap_or("?"),
+                    info.product_id(),
+                    info.interface_number(),
+                    info.usage_page(),
+                    info.usage()
+                ),
+            ));
+        }
+    }
+    if sources.is_empty() {
+        let _ = writeln!(out, "No Logitech vendor interfaces found.");
+        return out;
+    }
+
+    let start = Instant::now();
+    let deadline = start + Duration::from_secs(seconds);
+    let heard: Arc<Mutex<Vec<Heard>>> = Arc::new(Mutex::new(Vec::new()));
+    let dropped = Arc::new(Mutex::new(0usize));
+    let opened: OpenNotes = Arc::new(Mutex::new(Vec::new()));
+    let mut threads = Vec::new();
+    for (n, (path, _)) in sources.iter().enumerate() {
+        let path = path.clone();
+        let heard = Arc::clone(&heard);
+        let dropped = Arc::clone(&dropped);
+        let opened = Arc::clone(&opened);
+        let spawned = thread::Builder::new()
+            .name("logitech-listen".into())
+            .spawn(move || {
+                let device = api().and_then(|a| a.open_path(&path).map_err(|e| e.to_string()));
+                let mut t = match device {
+                    Ok(d) => {
+                        if let Ok(mut o) = opened.lock() {
+                            o.push((n, Ok(())));
+                        }
+                        HidTransport(d)
+                    }
+                    Err(e) => {
+                        if let Ok(mut o) = opened.lock() {
+                            o.push((n, Err(e)));
+                        }
+                        return;
+                    }
+                };
+                while Instant::now() < deadline {
+                    match t.read(Duration::from_millis(100)) {
+                        Ok(Some(bytes)) => {
+                            let at = start.elapsed();
+                            let mut list = match heard.lock() {
+                                Ok(l) => l,
+                                Err(_) => return,
+                            };
+                            if list.len() < LISTEN_MAX {
+                                list.push(Heard { at, source: n, bytes });
+                            } else if let Ok(mut d) = dropped.lock() {
+                                *d += 1;
+                            }
+                        }
+                        Ok(None) => {}
+                        Err(e) => {
+                            if let Ok(mut o) = opened.lock() {
+                                o.push((n, Err(format!("stopped: {e}"))));
+                            }
+                            return;
+                        }
+                    }
+                }
+            });
+        if let Ok(handle) = spawned {
+            threads.push(handle);
+        }
+    }
+    for handle in threads {
+        let _ = handle.join();
+    }
+
+    let _ = writeln!(out, "\nInterfaces:");
+    let opened = opened.lock().map(|o| o.clone()).unwrap_or_default();
+    for (n, (_, label)) in sources.iter().enumerate() {
+        let notes: Vec<String> = opened
+            .iter()
+            .filter(|(i, _)| *i == n)
+            .map(|(_, r)| match r {
+                Ok(()) => "listening".to_string(),
+                Err(e) => e.clone(),
+            })
+            .collect();
+        let _ = writeln!(out, "  [{n}] {label}: {}", notes.join("; "));
+    }
+
+    let mut heard = heard.lock().map(|mut h| std::mem::take(&mut *h)).unwrap_or_default();
+    heard.sort_by_key(|h| h.at);
+    let dropped = dropped.lock().map(|d| *d).unwrap_or(0);
+
+    // Names for the features heard, read now that listening is over.
+    let mut tables: FeatureTables = HashMap::new();
+    for h in &heard {
+        if is_hidpp(&h.bytes) {
+            tables.entry((h.source, h.bytes[1])).or_insert(None);
+        }
+    }
+    for ((source, dev_index), table) in tables.iter_mut() {
+        let Ok(d) = api().and_then(|a| a.open_path(&sources[*source].0).map_err(|e| e.to_string()))
+        else {
+            continue;
+        };
+        let mut t = HidTransport(d);
+        let mut dev = HidppDevice {
+            transport: &mut t,
+            index: *dev_index,
+            timeout: PROBE_TIMEOUT,
+        };
+        if let Ok(list) = dev.features() {
+            *table = Some(list.iter().map(|f| (f.index, f.id)).collect());
+        }
+    }
+    let name_of = |source: usize, dev_index: u8, feature_index: u8| -> Option<u16> {
+        tables
+            .get(&(source, dev_index))
+            .and_then(|t| t.as_ref())
+            .and_then(|t| t.iter().find(|(i, _)| *i == feature_index))
+            .map(|(_, id)| *id)
+    };
+
+    let _ = writeln!(
+        out,
+        "\nReports heard: {}{}",
+        heard.len(),
+        if dropped > 0 {
+            format!(" (and {dropped} more not kept)")
+        } else {
+            String::new()
+        }
+    );
+    let mut summary: BTreeMap<String, usize> = BTreeMap::new();
+    for h in &heard {
+        let what = describe_heard(&h.bytes, |dev, idx| name_of(h.source, dev, idx));
+        *summary
+            .entry(format!("[{}] {}", h.source, what))
+            .or_insert(0) += 1;
+        let _ = writeln!(
+            out,
+            "  +{:>6.2}s [{}] {} · {}",
+            h.at.as_secs_f32(),
+            h.source,
+            what,
+            hidpp::hex(trim_zeros(&h.bytes))
+        );
+    }
+    if !summary.is_empty() {
+        let _ = writeln!(out, "\nSummary:");
+        for (what, n) in summary {
+            let _ = writeln!(out, "  {n:>4} × {what}");
+        }
+    }
+    out
+}
+
+/// Whether a report is HID++ (short, long or very long).
+fn is_hidpp(r: &[u8]) -> bool {
+    r.len() >= 4 && matches!(r[0], 0x10..=0x12)
+}
+
+/// A short description of a heard report: which device and feature it
+/// came from, and whether it's an event or the answer to a request.
+fn describe_heard(r: &[u8], feature_id: impl Fn(u8, u8) -> Option<u16>) -> String {
+    if !is_hidpp(r) {
+        return format!("report {:#04x}", r.first().copied().unwrap_or(0));
+    }
+    let dev = r[1];
+    if r[2] == 0xFF || r[2] == 0x8F {
+        return format!("dev {dev:#04x} error answer");
+    }
+    if r[0] == 0x10 && (0x40..0x50).contains(&r[2]) {
+        return format!("dev {dev:#04x} receiver notice {:#04x}", r[2]);
+    }
+    let function = r[3] >> 4;
+    let sw = r[3] & 0x0F;
+    let feature = match feature_id(dev, r[2]) {
+        Some(id) => {
+            let name = hidpp::feature_name(id);
+            if name.is_empty() {
+                format!("{id:04x}")
+            } else {
+                format!("{id:04x} {name}")
+            }
+        }
+        None => format!("index {:#04x}", r[2]),
+    };
+    let kind = match sw {
+        0 => "event".to_string(),
+        0x0B => "answer to FreeTheInput".to_string(),
+        n => format!("answer to software id {n:#x}"),
+    };
+    format!("dev {dev:#04x} feature {feature} fn {function} {kind}")
+}
+
+/// A report without its trailing zero bytes (keeps the first four).
+fn trim_zeros(r: &[u8]) -> &[u8] {
+    let end = r.iter().rposition(|b| *b != 0).map_or(0, |i| i + 1);
+    &r[..end.max(4).min(r.len())]
 }
 
 fn describe_slot(out: &mut String, t: &mut HidTransport, slot: u8) {
@@ -1657,6 +1977,28 @@ pub fn model_token(name: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn heard_reports_are_described() {
+        let names = |dev: u8, idx: u8| (dev == 0xFF && idx == 0x0E).then_some(0x8051u16);
+        let event = [0x11, 0xFF, 0x0E, 0x00, 0x01, 0, 0, 0];
+        assert_eq!(
+            describe_heard(&event, names),
+            "dev 0xff feature 8051 fn 0 event"
+        );
+        let answer = [0x11, 0xFF, 0x06, 0x5B, 0x01];
+        assert_eq!(
+            describe_heard(&answer, names),
+            "dev 0xff feature index 0x06 fn 5 answer to FreeTheInput"
+        );
+        let ghub = [0x11, 0xFF, 0x0E, 0x2C, 0x01];
+        assert!(describe_heard(&ghub, names).ends_with("fn 2 answer to software id 0xc"));
+        let notice = [0x10, 0x01, 0x41, 0x04, 0x61, 0x8a, 0x40];
+        assert_eq!(describe_heard(&notice, names), "dev 0x01 receiver notice 0x41");
+        assert_eq!(describe_heard(&[0x01, 0x02], names), "report 0x01");
+        assert_eq!(trim_zeros(&event), &event[..5]);
+        assert_eq!(trim_zeros(&[0x11, 0, 0, 0, 0, 0]), &[0x11, 0, 0, 0]);
+    }
 
     #[test]
     fn model_tokens_match_across_naming_styles() {

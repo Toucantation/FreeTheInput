@@ -126,6 +126,15 @@ pub async fn logitech_diagnostics() -> Result<String, String> {
         .map_err(|e| e.to_string())
 }
 
+/// Records what Logitech devices send for a few seconds, for working out
+/// what an unknown key sends. Only listens.
+#[tauri::command]
+pub async fn logitech_listen(seconds: u64) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || logitech::listen(seconds))
+        .await
+        .map_err(|e| e.to_string())
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppInfo {
