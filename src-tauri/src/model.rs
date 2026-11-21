@@ -142,6 +142,13 @@ pub struct Profile {
     /// Switch to this profile automatically when the linked game starts.
     #[serde(default)]
     pub auto_switch: bool,
+    /// The linked game's folder (Steam) or program path. A program running
+    /// from here counts as the game.
+    #[serde(default)]
+    pub game_path: Option<String>,
+    /// The profile's picture, as a data: URL (game cover art or icon).
+    #[serde(default)]
+    pub art: Option<String>,
     /// Tile color shown on the Profiles screen.
     #[serde(default = "default_tile_color")]
     pub color: String,
@@ -154,6 +161,9 @@ pub struct Profile {
     pub macros: Vec<Macro>,
 }
 
+/// Largest profile picture kept, in characters of its data: URL.
+pub const MAX_ART_LEN: usize = 1_500_000;
+
 fn default_tile_color() -> String {
     "#2A3550".to_string()
 }
@@ -165,6 +175,8 @@ impl Profile {
             name: name.to_string(),
             linked_game: None,
             auto_switch: false,
+            game_path: None,
+            art: None,
             color: default_tile_color(),
             mouse: MouseSettings::default(),
             keyboard: KeyboardSettings::default(),
@@ -184,6 +196,21 @@ impl Profile {
             .unwrap_or(false);
         if blank_game {
             self.linked_game = None;
+        }
+        if self
+            .game_path
+            .as_deref()
+            .is_some_and(|p| p.trim().is_empty())
+        {
+            self.game_path = None;
+        }
+        // Only pictures, and not huge ones (the window shrinks them first).
+        let bad_art = self
+            .art
+            .as_deref()
+            .is_some_and(|a| !a.starts_with("data:image/") || a.len() > MAX_ART_LEN);
+        if bad_art {
+            self.art = None;
         }
         if !is_hex_color(&self.color) {
             self.color = default_tile_color();

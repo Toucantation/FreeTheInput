@@ -4,6 +4,7 @@ use serde::Serialize;
 use tauri::State;
 
 use crate::devices::{self, DeviceScan};
+use crate::games::{self, Game};
 use crate::logitech;
 use crate::model::Store;
 use crate::store::AppState;
@@ -65,6 +66,34 @@ pub async fn apply_profile(
     })
     .await
     .map_err(|e| e.to_string())
+}
+
+/// Installed Steam games, to link to a profile.
+#[tauri::command]
+pub async fn list_steam_games() -> Result<Vec<Game>, String> {
+    tauri::async_runtime::spawn_blocking(games::steam_games)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Programs open right now, to link to a profile.
+#[tauri::command]
+pub async fn list_open_programs() -> Result<Vec<Game>, String> {
+    tauri::async_runtime::spawn_blocking(games::open_programs)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// A picture for a game (Steam cover art, or the program's icon), as a
+/// data: URL, or null if there is none.
+#[tauri::command]
+pub async fn game_art(
+    app_id: Option<String>,
+    path: Option<String>,
+) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || games::art(app_id.as_deref(), path.as_deref()))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// A read-only report of every Logitech receiver and device, for support.

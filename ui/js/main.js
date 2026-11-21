@@ -215,6 +215,16 @@ for (const type of ['mousedown', 'mouseup', 'auxclick']) {
   );
 }
 
+// A game's profile was switched to (or back from) automatically.
+api.onStoreChanged(async () => {
+  try {
+    ctx.store = await api.loadStore();
+    render();
+  } catch {
+    // Keep showing what we have.
+  }
+});
+
 api.onDevicesChanged(() => {
   window.clearTimeout(scanTimer);
   scanTimer = window.setTimeout(() => rescan(false), 700);
