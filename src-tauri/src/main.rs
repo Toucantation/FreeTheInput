@@ -114,6 +114,7 @@ fn main() {
                 // Give Logitech mice back their own buttons and settings.
                 actions::release_all();
                 logitech::hand_back_all();
+                logitech::release_gkeys();
             }
         });
 }

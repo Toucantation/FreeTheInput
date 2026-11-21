@@ -264,6 +264,7 @@ export const keybindsView = {
       ${device === 'keyboard' ? `
       <section class="card" aria-labelledby="kbmap-h">
         <div class="card-head"><h2 id="kbmap-h">Keyboard</h2><span class="muted small">Click a key to change it · <span class="kb-legend"></span> changed</span></div>
+        <p class="muted small" style="margin:0">G1–G5 work on Logitech keyboards that have them (like the G915). Once one is changed, FreeTheInput handles all of them, so set the others too.</p>
         ${keyboardMap({
           selected: input,
           changed: new Set(list.filter((b) => b.action.type !== 'default').map((b) => b.input)),
@@ -388,7 +389,18 @@ export const keybindsView = {
     // how you click around this screen).
     onPress = (e) => {
       const { device, buttons } = context(ctx);
-      if (!e.down || e.button === 'left' || device !== 'mouse' || state.capturing) return;
+      if (!e.down || state.capturing) return;
+      // A G-key on the keyboard (only reported once FreeTheInput handles them).
+      if (device === 'keyboard' && e.button.startsWith('kbd:')) {
+        const code = e.button.slice(4);
+        if (state.keySel !== code) {
+          state.keySel = code;
+          state.cat = '';
+          ctx.rerender();
+        }
+        return;
+      }
+      if (e.button === 'left' || device !== 'mouse') return;
       if (!buttons.some((b) => b.id === e.button) || state.mouseSel === e.button) return;
       state.mouseSel = e.button;
       state.cat = '';

@@ -43,6 +43,7 @@ pub mod feature {
     pub const ONBOARD_PROFILES: u16 = 0x8100;
     pub const MOUSE_BUTTON_SPY: u16 = 0x8110;
     pub const WIRELESS_STATUS: u16 = 0x1D4B;
+    pub const GKEYS: u16 = 0x8010;
     pub const REPROG_CONTROLS_V4: u16 = 0x1B04;
 }
 
@@ -68,6 +69,8 @@ pub fn feature_name(id: u16) -> &'static str {
         0x8081 => "Per-key lighting v2",
         0x8100 => "Onboard profiles",
         0x8110 => "Mouse button spy",
+        0x8010 => "G-keys",
+        0x8020 => "M-keys",
         _ => "",
     }
 }
@@ -485,6 +488,17 @@ impl Device<'_> {
         self.call(profiles_index, 1, &[mode]).map(|_| ())
     }
 
+    /// Number of G-keys (feature 0x8010).
+    pub fn gkey_count(&mut self, gkey_index: u8) -> Result<u8, Error> {
+        Ok(self.call(gkey_index, 0, &[])?[0])
+    }
+
+    /// On: G-keys stop doing what the keyboard has stored and are reported
+    /// to software instead. Off: back to the keyboard's own behavior.
+    pub fn set_gkeys_to_software(&mut self, gkey_index: u8, on: bool) -> Result<(), Error> {
+        self.call(gkey_index, 2, &[on as u8]).map(|_| ())
+    }
+
     /// Number of buttons the button spy (feature 0x8110) knows about.
     pub fn spy_count(&mut self, spy_index: u8) -> Result<u8, Error> {
         Ok(self.call(spy_index, 0, &[])?[0])
@@ -696,6 +710,17 @@ pub fn spy_buttons(report: &[u8], slot: u8, spy_index: u8) -> Option<u16> {
         // Notifications carry no software id; answers to our requests do.
         && report[3] == 0x00;
     is_spy.then(|| be16(report[4], report[5]))
+}
+
+/// If `report` is a G-key report from the device in `slot`, returns which
+/// G-keys are held: bit n is G(n+1).
+pub fn gkeys_held(report: &[u8], slot: u8, gkey_index: u8) -> Option<u32> {
+    let is_gkey = report.len() >= 8
+        && report[0] == REPORT_LONG
+        && report[1] == slot
+        && report[2] == gkey_index
+        && report[3] == 0x00;
+    is_gkey.then(|| u32::from_le_bytes([report[4], report[5], report[6], report[7]]))
 }
 
 /// Whether `report` is a "wireless status" notice (feature 0x1D4B) from the
@@ -1550,6 +1575,17 @@ mod tests {
         assert_eq!(spy_buttons(&report, 2, spy), None);
         report[3] = SW_ID;
         assert_eq!(spy_buttons(&report, 1, spy), None);
+    }
+
+    #[test]
+    fn gkey_reports() {
+        // G1 and G4 held.
+        let mut r = vec![0u8; LONG_LEN];
+        r[..5].copy_from_slice(&[REPORT_LONG, 2, 0x10, 0x00, 0b1001]);
+        assert_eq!(gkeys_held(&r, 2, 0x10), Some(0b1001));
+        assert_eq!(gkeys_held(&r, 1, 0x10), None);
+        r[3] = SW_ID;
+        assert_eq!(gkeys_held(&r, 2, 0x10), None, "an answer, not a key report");
     }
 
     #[test]
