@@ -113,6 +113,23 @@ export const settingsView = {
             </label>
           </div>
           <p class="muted small">Export saves every profile and macro to one file you can back up or move to another computer. Importing replaces what's here now.</p>
+          <h2 id="app-h" style="padding-top:14px;border-top:1px solid var(--line)">Running in the background</h2>
+          <div class="setting-row">
+            <div class="stack gap-4">
+              <span class="label" id="tray-l">Keep running in the tray when the window is closed</span>
+              <span class="muted small">${info.tray === false
+                ? "Your desktop has no tray, so closing the window quits FreeTheInput."
+                : 'Buttons, keys, lighting and game switching keep working. Quit from the tray icon.'}</span>
+            </div>
+            ${toggle({ action: 'tray', checked: s.closeToTray, labelledBy: 'tray-l' })}
+          </div>
+          <div class="setting-row">
+            <div class="stack gap-4">
+              <span class="label" id="boot-l">Start with my computer</span>
+              <span class="muted small">Starts in the tray when you log in.${info.portable ? ' For the portable version, keep it in the same folder.' : ''}</span>
+            </div>
+            ${toggle({ action: 'boot', checked: s.startWithComputer, labelledBy: 'boot-l' })}
+          </div>
           <div class="setting-row" style="padding-top:14px;border-top:1px solid var(--line)">
             <span class="label">Start over</span>
             <button type="button" class="btn danger ${confirmReset ? 'confirm' : ''}" data-action="reset">${confirmReset ? 'Click again to erase everything' : 'Reset all profiles'}</button>
@@ -151,6 +168,18 @@ export const settingsView = {
       ctx.store.settings.openrgbEnabled = !ctx.store.settings.openrgbEnabled;
       await ctx.commit();
       await ctx.rescan();
+    },
+    async tray(_el, ctx) {
+      ctx.store.settings.closeToTray = !ctx.store.settings.closeToTray;
+      await ctx.commit();
+    },
+    async boot(_el, ctx) {
+      const want = !ctx.store.settings.startWithComputer;
+      ctx.store.settings.startWithComputer = want;
+      await ctx.commit();
+      if (api.isDesktop && ctx.store.settings.startWithComputer !== want) {
+        toast("Couldn't change starting with the computer.", 'error');
+      }
     },
     async demo(_el, ctx) {
       ctx.store.settings.demoDevices = !ctx.store.settings.demoDevices;

@@ -45,6 +45,10 @@ pub struct AppSettings {
     /// Let FreeTheInput set DPI and polling rate on Logitech mice, switching
     /// them from their built-in profile to computer control.
     pub logitech_dpi_takeover: bool,
+    /// Closing the window keeps FreeTheInput running in the tray.
+    pub close_to_tray: bool,
+    /// Start FreeTheInput (in the tray) when you log in.
+    pub start_with_computer: bool,
 }
 
 impl Default for AppSettings {
@@ -56,6 +60,9 @@ impl Default for AppSettings {
             demo_devices: true,
             logitech_enabled: true,
             logitech_dpi_takeover: false,
+            // Many Linux desktops have no tray, so there it's opt-in.
+            close_to_tray: cfg!(windows),
+            start_with_computer: false,
         }
     }
 }

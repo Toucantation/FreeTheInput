@@ -3,11 +3,13 @@
 use serde::Serialize;
 use tauri::State;
 
+use crate::autostart;
 use crate::devices::{self, DeviceScan};
 use crate::games::{self, Game};
 use crate::logitech;
 use crate::model::Store;
 use crate::store::AppState;
+use crate::tray;
 
 fn lock_error<T>(_: T) -> String {
     "Internal error: the profile store is locked.".to_string()
@@ -21,13 +23,33 @@ pub fn load_store(state: State<'_, AppState>) -> Result<Store, String> {
 
 /// Saves the whole store and returns it as saved (after repairs).
 #[tauri::command]
-pub fn save_store(state: State<'_, AppState>, store: Store) -> Result<Store, String> {
+pub fn save_store(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    store: Store,
+) -> Result<Store, String> {
     let mut next = store;
     next.normalize();
     next.validate()?;
+    let was_starting = state
+        .store
+        .lock()
+        .map_err(lock_error)?
+        .settings
+        .start_with_computer;
+    if next.settings.start_with_computer != was_starting {
+        if let Err(e) = autostart::set(next.settings.start_with_computer) {
+            // Keep the switch showing what's really set up.
+            eprintln!("FreeTheInput: couldn't change starting with the computer: {e}");
+            next.settings.start_with_computer = was_starting;
+        }
+    }
     state.persist(&next)?;
-    let mut current = state.store.lock().map_err(lock_error)?;
-    *current = next.clone();
+    {
+        let mut current = state.store.lock().map_err(lock_error)?;
+        *current = next.clone();
+    }
+    tray::refresh(&app);
     Ok(next)
 }
 
@@ -112,6 +134,8 @@ pub struct AppInfo {
     pub portable: bool,
     /// "windows", "linux", ...
     pub os: String,
+    /// Whether the tray icon is showing (some Linux desktops have none).
+    pub tray: bool,
 }
 
 #[tauri::command]
@@ -121,5 +145,6 @@ pub fn app_info(app: tauri::AppHandle, state: State<'_, AppState>) -> AppInfo {
         config_path: state.path.display().to_string(),
         portable: state.portable,
         os: std::env::consts::OS.to_string(),
+        tray: tray::available(),
     }
 }

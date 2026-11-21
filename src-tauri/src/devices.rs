@@ -594,7 +594,7 @@ mod tests {
             openrgb_port: port,
             demo_devices: demo,
             logitech_enabled: false,
-            logitech_dpi_takeover: false,
+            ..AppSettings::default()
         }
     }
 
