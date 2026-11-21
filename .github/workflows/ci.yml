@@ -56,6 +56,11 @@ jobs:
       - name: Unit tests
         run: cargo test --manifest-path src-tauri/Cargo.toml
 
+      - name: Print Cargo.lock (temporary, to commit it)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: sed 's/^/LOCK|/' src-tauri/Cargo.lock
+
       - name: Clippy
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 
