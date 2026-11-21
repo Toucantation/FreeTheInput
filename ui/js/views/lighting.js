@@ -2,7 +2,7 @@
 // Manage Lighting: effect, color, brightness and speed for each device.
 
 import { EFFECTS, SWATCHES } from '../model.js';
-import { esc, keyboardSvg, mouseSvg, pageHeader, profileNav, segmented, toggle } from '../ui.js';
+import { esc, keyboardSvg, mouseSvg, pageHeader, profileNav, rememberDevice, segmented, toggle } from '../ui.js';
 
 /** @typedef {import('../model.js').Lighting} Lighting */
 
@@ -10,8 +10,10 @@ const RAINBOW = ['#FF3B5C', '#FFB020', '#C6F432', '#2EE6D6', '#3B82F6', '#A78BFA
 
 /** @param {import('../main.js').Ctx} ctx */
 function target(ctx) {
-  const t = ctx.query.get('device');
-  return t === 'mouse' || t === 'keyboard' ? t : 'both';
+  const q = ctx.query.get('device');
+  const t = q === 'mouse' || q === 'keyboard' ? q : 'both';
+  rememberDevice(t);
+  return t;
 }
 
 /**

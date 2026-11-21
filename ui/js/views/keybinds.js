@@ -7,7 +7,7 @@ import {
 } from '../model.js';
 import { onMouseButton } from '../api.js';
 import { keyboardMap } from '../keyboard-layout.js';
-import { esc, icon, pageHeader, profileNav, takeoverCard } from '../ui.js';
+import { esc, icon, lastDevice, pageHeader, profileNav, rememberDevice, takeoverCard } from '../ui.js';
 
 /** @typedef {import('../model.js').Profile} Profile */
 /** @typedef {import('../model.js').Action} Action */
@@ -50,6 +50,8 @@ onMouseButton((e) => {
 function context(ctx) {
   const p = /** @type {Profile} */ (ctx.profile());
   const device = ctx.query.get('device') === 'keyboard' ? 'keyboard' : 'mouse';
+  // "Both" (from Lighting) still covers the mouse, so it's kept.
+  if (device === 'keyboard' || lastDevice() !== 'both') rememberDevice(device);
   const mouse = ctx.devices.find((d) => d.kind === 'mouse');
   const buttons = mouse && mouse.buttons.length ? mouse.buttons : DEFAULT_MOUSE_BUTTONS;
   if (device === 'mouse' && !buttons.some((b) => b.id === state.mouseSel)) state.mouseSel = buttons[0].id;
