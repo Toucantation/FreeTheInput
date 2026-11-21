@@ -108,6 +108,16 @@ export async function logitechDiagnostics() {
 }
 
 /**
+ * Runs a Logitech test recipe and returns the report.
+ * @param {string} recipe
+ * @returns {Promise<string>}
+ */
+export async function logitechRecipe(recipe) {
+  if (isDesktop) return invoke('logitech_recipe', { recipe });
+  return 'Test recipes only run in the desktop app.';
+}
+
+/**
  * Records what Logitech devices send for a number of seconds. Only listens.
  * @param {number} seconds
  * @returns {Promise<string>}

@@ -106,6 +106,7 @@ fn main() {
             commands::app_info,
             commands::logitech_diagnostics,
             commands::logitech_listen,
+            commands::logitech_recipe,
             commands::list_steam_games,
             commands::list_open_programs,
             commands::game_art,
