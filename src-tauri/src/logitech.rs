@@ -876,10 +876,20 @@ pub fn apply(
                 lines.push(format!("{} ({kind}): unchanged", f.name));
                 continue;
             }
-            // Reactive on a per-key keyboard: FreeTheInput draws it.
-            if req.look == Look::Reactive && f.is_keyboard() && reactive::available() {
-                if let (Some((per_key_index, zones)), LedFeature::RgbEffects { .. }) =
-                    (&f.per_key, lighting.feature)
+            // Reactive and Spectrum wave on a per-key keyboard: FreeTheInput
+            // draws them (the keyboard's own versions don't run under
+            // software control).
+            let drawn = match req.look {
+                Look::Reactive => Some((
+                    reactive::Anim::Ripple,
+                    "Reactive (key presses ripple across the keyboard)",
+                )),
+                Look::Spectrum => Some((reactive::Anim::Wave, "Spectrum wave (drawn key by key)")),
+                _ => None,
+            };
+            if let (Some((anim, what)), true) = (drawn, f.is_keyboard()) {
+                if let (Some((per_key_index, zones)), LedFeature::RgbEffects { .. }, true) =
+                    (&f.per_key, lighting.feature, reactive::available(anim))
                 {
                     forget_lighting(&key);
                     let target = reactive::Target {
@@ -892,10 +902,7 @@ pub fn apply(
                     let note = reactive::start(&key, target, reactive::Style::from_request(&req));
                     done(key, req);
                     lines.push(match note {
-                        None => format!(
-                            "{} ({kind}, direct): Reactive (key presses ripple across the keyboard)",
-                            f.name
-                        ),
+                        None => format!("{} ({kind}, direct): {what}", f.name),
                         Some(n) => format!("{} ({kind}, direct): {n}", f.name),
                     });
                     continue;

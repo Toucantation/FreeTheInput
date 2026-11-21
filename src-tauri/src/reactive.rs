@@ -1,6 +1,12 @@
-//! Reactive lighting on Logitech keyboards with per-key lighting (0x8081),
-//! such as the G915 X: every key glows in the chosen color, and a key you
-//! press lights up and sends a ripple of the color out across the keyboard.
+//! Lighting FreeTheInput draws itself on Logitech keyboards with per-key
+//! lighting (0x8081), such as the G915 X:
+//! - Reactive: every key glows in the chosen color, and a key you press
+//!   lights up and sends a ripple of the color out across the keyboard.
+//! - Spectrum wave: a rainbow scrolling across the keys.
+//!
+//! The keyboard's own Ripple and Color wave effects don't run while
+//! software controls its lighting (tested on a G915 X), so they're drawn
+//! here instead, as per-key frames for the keys that changed.
 //!
 //! The keyboard's own reactive effect (Ripple) doesn't run while software
 //! controls its lighting, so FreeTheInput draws it: key presses come from the
@@ -33,9 +39,19 @@ pub struct Target {
     pub zones: Vec<u8>,
 }
 
+/// What is drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Anim {
+    /// Ripples from key presses (Reactive).
+    Ripple,
+    /// A rainbow scrolling left to right (Spectrum wave).
+    Wave,
+}
+
 /// How it looks.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Style {
+    pub anim: Anim,
     /// A pressed key's color, and the ripple's.
     pub color: [u8; 3],
     /// Every other key's color.
@@ -44,6 +60,10 @@ pub struct Style {
     pub fade: Duration,
     /// How fast a ripple spreads, in key widths per second.
     pub spread: f32,
+    /// Wave: brightness (0–1), and how long the rainbow takes to pass one
+    /// spot.
+    pub level: f32,
+    pub period: Duration,
 }
 
 impl Style {
@@ -51,11 +71,21 @@ impl Style {
     /// background of the same color at 30% of it, and a ripple that lasts
     /// 2 s and spreads 8 keys a second at speed 0, down to 0.6 s and 30
     /// keys a second at speed 100.
+    ///
+    /// Spectrum wave: the rainbow passes a key every 10 s at speed 0, down
+    /// to every 1 s at speed 100.
     pub fn from_request(req: &LightingRequest) -> Self {
         let scale = |rgb: [u8; 3], pct: u32| rgb.map(|c| ((c as u32 * pct + 50) / 100) as u8);
         let brightness = u32::from(req.brightness.min(100));
         let speed = u64::from(req.speed.min(100));
         Style {
+            anim: if req.look == crate::openrgb::Look::Spectrum {
+                Anim::Wave
+            } else {
+                Anim::Ripple
+            },
+            level: brightness as f32 / 100.0,
+            period: Duration::from_millis(10_000 - speed * 90),
             color: scale(req.rgb, brightness),
             background: scale(req.rgb, brightness * 30 / 100),
             fade: Duration::from_millis(2000 - speed * 14),
@@ -256,9 +286,10 @@ fn running() -> &'static Mutex<HashMap<String, Running>> {
     })
 }
 
-/// Whether reactive lighting can run here (it needs key presses).
-pub fn available() -> bool {
-    kbhook::can_watch_keys()
+/// Whether a look can be drawn here: ripples need key presses (Windows);
+/// the wave works everywhere.
+pub fn available(anim: Anim) -> bool {
+    anim == Anim::Wave || kbhook::can_watch_keys()
 }
 
 /// Draws reactive lighting on a keyboard (restarting only if something
@@ -288,7 +319,14 @@ pub fn start(key: &str, target: Target, style: Style) -> Option<String> {
             presses: tx,
         },
     );
-    let note = kbhook::watch_keys(true);
+    watch_if_needed(&all)
+}
+
+/// Watches key presses while any keyboard draws ripples, and not otherwise.
+/// Returns a note if watching isn't possible here.
+fn watch_if_needed(all: &HashMap<String, Running>) -> Option<String> {
+    let wanted = all.values().any(|r| r.style.anim == Anim::Ripple);
+    let note = kbhook::watch_keys(wanted);
     if let Ok(mut n) = watch_note().lock() {
         n.clone_from(&note);
     }
@@ -306,9 +344,7 @@ pub fn stop(key: &str) {
             s.remove(key);
         }
     }
-    if all.is_empty() {
-        kbhook::watch_keys(false);
-    }
+    watch_if_needed(&all);
 }
 
 /// Stops everything (the app is closing, or devices are scanned again).
@@ -395,6 +431,33 @@ pub fn status() -> String {
     lines.join("\n")
 }
 
+/// Rainbow hues are rounded to this many steps, so keys next to each other
+/// share writes.
+const HUES: f32 = 36.0;
+/// How wide one rainbow is, in key widths (about the keyboard's width).
+const WAVE_WIDTH: f32 = 22.0;
+
+/// A color from a hue (0–1, red → yellow → green → … → red) at full
+/// saturation and the given level (0–1).
+fn hue_rgb(hue: f32, level: f32) -> [u8; 3] {
+    let h = hue.rem_euclid(1.0) * 6.0;
+    let f = |n: f32| {
+        let k = (n + h) % 6.0;
+        let v = 1.0 - (k.min(4.0 - k).clamp(0.0, 1.0));
+        (v * level * 255.0).round() as u8
+    };
+    [f(5.0), f(3.0), f(1.0)]
+}
+
+/// The wave's color for a key at x, `elapsed` after it started: the rainbow
+/// moves left to right.
+fn wave_color(style: &Style, x: f32, elapsed: Duration) -> [u8; 3] {
+    let shift = elapsed.as_secs_f32() / style.period.as_secs_f32().max(0.1);
+    let hue = x / WAVE_WIDTH - shift;
+    let hue = (hue.rem_euclid(1.0) * HUES).round() / HUES;
+    hue_rgb(hue, style.level)
+}
+
 /// Sends zone colors and shows them. A write the keyboard refuses is tried
 /// zone by zone, and zones it refuses on their own are left out from then
 /// on (`bad`), so one odd zone can't keep the whole keyboard dark. Only a
@@ -437,6 +500,15 @@ fn spawn(key: String, target: Target, style: Style, stop: Arc<AtomicBool>, press
         .name("reactive-lighting".into())
         .spawn(move || {
             let places = positions(&target.zones);
+            // The wave also colors keys that aren't on the layout (G-keys,
+            // media keys, the logo), as if at the left edge.
+            let mut wave_places = places.clone();
+            for zone in &target.zones {
+                if !places.iter().any(|(z, _, _)| z == zone) {
+                    wave_places.push((*zone, 0.0, 0.0));
+                }
+            }
+            let started = Instant::now();
             let mut ripples: Vec<Ripple> = Vec::new();
             let mut bad: HashSet<u8> = HashSet::new();
             let mut presses_seen = 0u64;
@@ -507,10 +579,23 @@ fn spawn(key: String, target: Target, style: Style, stop: Arc<AtomicBool>, press
                     }
                     ripples.retain(|r| now.saturating_duration_since(r.at) < style.fade);
                     let mut changes: HashMap<u8, [u8; 3]> = HashMap::new();
-                    for (zone, x, y) in &places {
-                        let want = shade(&style, glow(&style, &ripples, *x, *y, now));
-                        if shown.get(zone) != Some(&want) {
-                            changes.insert(*zone, want);
+                    match style.anim {
+                        Anim::Ripple => {
+                            for (zone, x, y) in &places {
+                                let want = shade(&style, glow(&style, &ripples, *x, *y, now));
+                                if shown.get(zone) != Some(&want) {
+                                    changes.insert(*zone, want);
+                                }
+                            }
+                        }
+                        Anim::Wave => {
+                            let elapsed = now - started;
+                            for (zone, x, _) in &wave_places {
+                                let want = wave_color(&style, *x, elapsed);
+                                if shown.get(zone) != Some(&want) {
+                                    changes.insert(*zone, want);
+                                }
+                            }
                         }
                     }
                     if last_paint.elapsed() >= REPAINT {
@@ -588,6 +673,39 @@ mod tests {
     fn every_key_on_the_layout_has_a_zone() {
         let all: Vec<u8> = (1..=0xFE).collect();
         assert_eq!(positions(&all).len(), LAYOUT.len());
+    }
+
+    #[test]
+    fn the_wave_is_a_moving_rainbow() {
+        let mut s = style();
+        s.anim = Anim::Wave;
+        s.level = 1.0;
+        s.period = Duration::from_secs(4);
+        assert_eq!(hue_rgb(0.0, 1.0), [255, 0, 0]);
+        assert_eq!(hue_rgb(1.0 / 3.0, 1.0), [0, 255, 0]);
+        assert_eq!(hue_rgb(2.0 / 3.0, 1.0), [0, 0, 255]);
+        assert_eq!(hue_rgb(0.0, 0.5), [128, 0, 0]);
+        // Keys across the keyboard show different colors…
+        let left = wave_color(&s, 0.0, Duration::ZERO);
+        let middle = wave_color(&s, WAVE_WIDTH / 2.0, Duration::ZERO);
+        assert_ne!(left, middle);
+        // …and each key's color moves on with time, coming back after a
+        // full period.
+        assert_ne!(wave_color(&s, 0.0, Duration::from_secs(1)), left);
+        assert_eq!(wave_color(&s, 0.0, Duration::from_secs(4)), left);
+    }
+
+    #[test]
+    fn spectrum_draws_the_wave() {
+        let s = Style::from_request(&LightingRequest {
+            look: Look::Spectrum,
+            rgb: [1, 2, 3],
+            brightness: 50,
+            speed: 100,
+        });
+        assert_eq!(s.anim, Anim::Wave);
+        assert_eq!(s.period, Duration::from_millis(1000));
+        assert!((s.level - 0.5).abs() < 0.001);
     }
 
     #[test]
