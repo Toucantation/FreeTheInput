@@ -2,7 +2,7 @@
 // Manage DPI: sensitivity stages, sniper mode and tracking options.
 
 import { DEFAULT_MOUSE_BUTTONS, DPI_STAGE_COLORS, MAX_DPI, MAX_DPI_STAGES, MIN_DPI, POLLING_RATES, defaultMouse } from '../model.js';
-import { esc, icon, pageHeader, profileNav, segmented, takeoverCard, toggle } from '../ui.js';
+import { esc, icon, pageHeader, profileNav, rememberDevice, segmented, takeoverCard, toggle } from '../ui.js';
 
 /** @param {import('../main.js').Ctx} ctx */
 function mouseInfo(ctx) {
@@ -55,6 +55,8 @@ export const dpiView = {
 
   render(ctx) {
     const p = /** @type {import('../model.js').Profile} */ (ctx.profile());
+    // DPI is the mouse's: the other page links open on the mouse.
+    rememberDevice('mouse');
     const m = p.mouse;
     const info = mouseInfo(ctx);
     const base = `#/profile/${encodeURIComponent(p.id)}`;

@@ -105,7 +105,7 @@ function profilePages() {
     { id: 'dpi', label: 'Manage DPI', href: 'dpi' },
     // Map Keybinds has no "both": the keyboard if that was last, else the mouse.
     { id: 'keybinds', label: 'Map Keybinds', href: `keybinds?device=${d === 'keyboard' ? 'keyboard' : 'mouse'}` },
-    { id: 'macros', label: 'Manage Macros', href: 'macros' },
+    { id: 'macros', label: 'Manage Macros', href: `macros?device=${d === 'keyboard' ? 'keyboard' : 'mouse'}` },
     { id: 'lighting', label: 'Manage Lighting', href: `lighting?device=${d}` },
   ];
 }

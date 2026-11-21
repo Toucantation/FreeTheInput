@@ -178,7 +178,7 @@ export const profileView = {
             ${actionList(base, [
               { title: 'Manage DPI', desc: 'Sensitivity stages and sniper mode', icon: 'dpi', href: 'dpi', works: mouse.supportsDpi },
               { title: 'Map Keybinds', desc: 'Change what each mouse button does', icon: 'keys', href: 'keybinds?device=mouse', works: mouse.supportsButtons },
-              { title: 'Manage Macros', desc: 'Record and assign key sequences', icon: 'macros', href: 'macros', works: mouse.supportsMacros },
+              { title: 'Manage Macros', desc: 'Record and assign key sequences', icon: 'macros', href: 'macros?device=mouse', works: mouse.supportsMacros },
               { title: 'Manage Lighting', desc: 'Colors, effects and brightness', icon: 'light', href: 'lighting?device=mouse', works: mouse.supportsLighting },
             ])}
           </div>
@@ -196,7 +196,7 @@ export const profileView = {
             <h3 style="margin:0 0 8px 4px">Actions</h3>
             ${actionList(base, [
               { title: 'Map Keybinds', desc: 'Remap or disable any key', icon: 'keys', href: 'keybinds?device=keyboard', works: keyboard.supportsButtons },
-              { title: 'Manage Macros', desc: 'Record and assign key sequences', icon: 'macros', href: 'macros', works: keyboard.supportsMacros },
+              { title: 'Manage Macros', desc: 'Record and assign key sequences', icon: 'macros', href: 'macros?device=keyboard', works: keyboard.supportsMacros },
               { title: 'Manage Lighting', desc: 'Colors, effects and brightness', icon: 'light', href: 'lighting?device=keyboard', works: keyboard.supportsLighting },
             ])}
           </div>

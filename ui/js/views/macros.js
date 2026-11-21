@@ -4,7 +4,7 @@
 import {
   DEFAULT_MOUSE_BUTTONS, allMacros, deleteMacroEverywhere, deleteMacroFromProfile, keyName, macroUsage, newMacro, uniqueName,
 } from '../model.js';
-import { esc, icon, pageHeader, profileNav, segmented, toggle, toast } from '../ui.js';
+import { esc, icon, pageHeader, profileNav, rememberDevice, segmented, toggle, toast } from '../ui.js';
 
 /** @typedef {import('../model.js').Macro} Macro */
 /** @typedef {import('../model.js').MacroStep} MacroStep */
@@ -266,6 +266,10 @@ export const macrosView = {
   render(ctx) {
     const { p, all, found } = current(ctx);
     const base = `#/profile/${encodeURIComponent(p.id)}`;
+    // Opened from the mouse or the keyboard: Map Keybinds (and the other
+    // page links) go back to that device.
+    const from = ctx.query.get('device');
+    if (from === 'mouse' || from === 'keyboard') rememberDevice(from);
     const buttons = mouseButtons(ctx);
 
     const library = all
