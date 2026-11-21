@@ -14,8 +14,9 @@ use std::sync::Mutex;
 
 use serde::Serialize;
 
+use crate::actions;
 use crate::logitech;
-use crate::model::{Action, AppSettings, Effect, Lighting, Profile};
+use crate::model::{Action, AppSettings, Effect, Lighting, Macro, Profile};
 use crate::openrgb::{self, LightingRequest, Look};
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
@@ -84,16 +85,16 @@ pub struct SourceState {
     pub sent: SentCache,
     /// Logitech devices found by the last USB check.
     pub logitech: Mutex<logitech::Cache>,
-    /// DPI/polling rate last sent to each Logitech mouse.
-    pub sent_dpi: Mutex<HashMap<String, logitech::DpiRequest>>,
+    /// Host-mode settings (DPI, polling rate, captured buttons) last sent
+    /// to each Logitech mouse.
+    pub sent_dpi: Mutex<HashMap<String, logitech::HostRequest>>,
 }
 
-/// Forgets what was sent to Logitech devices, so everything is sent again
-/// (used when a wireless device wakes up and may have reset itself).
-pub fn forget_logitech(state: &SourceState) {
-    if let Ok(mut sent) = state.sent.lock() {
-        sent.retain(|key, _| !key.starts_with("logitech:"));
-    }
+/// Forgets everything sent to devices, so it's all sent again (used when a
+/// wireless device wakes up, or you come back after a while: sleeping
+/// devices may have turned their lights off).
+pub fn forget_all(state: &SourceState) {
+    clear_sent(&state.sent);
     if let Ok(mut dpi) = state.sent_dpi.lock() {
         dpi.clear();
     }
@@ -217,7 +218,14 @@ pub fn scan(settings: &AppSettings, state: &SourceState, force: bool) -> DeviceS
 
 /// Sends a profile to every enabled source. Problems with one device are
 /// reported in the log rather than stopping the others.
-pub fn apply(settings: &AppSettings, profile: &Profile, state: &SourceState) -> Vec<String> {
+/// `shared_macros` are the macros shared across profiles (button actions
+/// can use them).
+pub fn apply(
+    settings: &AppSettings,
+    profile: &Profile,
+    shared_macros: &[Macro],
+    state: &SourceState,
+) -> Vec<String> {
     let mut log = vec![format!("Applying profile \"{}\"", profile.name)];
     let mouse = lighting_request(&profile.mouse.lighting);
     let keyboard = lighting_request(&profile.keyboard.lighting);
@@ -228,6 +236,27 @@ pub fn apply(settings: &AppSettings, profile: &Profile, state: &SourceState) -> 
         for f in found.iter().filter(|f| f.lighting.is_some()) {
             direct_models.extend(logitech::model_token(&f.name));
         }
+        let m = &profile.mouse;
+        let setup = actions::Setup::from_profile(profile, shared_macros);
+        let host = logitech::HostRequest {
+            takeover: settings.logitech_dpi_takeover,
+            dpi: m.dpi_stages.get(m.active_dpi_stage).copied().unwrap_or(800),
+            rate_hz: m.polling_rate_hz,
+            captured: if settings.logitech_dpi_takeover {
+                setup.captured()
+            } else {
+                Vec::new()
+            },
+        };
+        // Mode first: switching it can clear a mouse's lights, so those mice
+        // get their lighting again just below.
+        let (lines, switched) = logitech::apply_host(&found, &host, &state.sent_dpi);
+        log.extend(lines);
+        if let Ok(mut sent) = state.sent.lock() {
+            for key in &switched {
+                sent.remove(key);
+            }
+        }
         log.extend(logitech::apply(
             &found,
             mouse,
@@ -235,13 +264,12 @@ pub fn apply(settings: &AppSettings, profile: &Profile, state: &SourceState) -> 
             &|key, req| already_sent(&state.sent, key, req),
             &|key, req| remember_sent(&state.sent, key, req),
         ));
-        let m = &profile.mouse;
-        let dpi = logitech::DpiRequest {
-            takeover: settings.logitech_dpi_takeover,
-            dpi: m.dpi_stages.get(m.active_dpi_stage).copied().unwrap_or(800),
-            rate_hz: m.polling_rate_hz,
-        };
-        log.extend(logitech::apply_dpi(&found, dpi, &state.sent_dpi));
+        let capturing = !host.captured.is_empty() && found.iter().any(|f| f.buttons.is_some());
+        if let Some(problem) = actions::configure(setup) {
+            if capturing {
+                log.push(format!("Buttons: {problem}"));
+            }
+        }
     }
     if settings.openrgb_enabled {
         match apply_openrgb(settings, mouse, keyboard, &state.sent, &direct_models) {
@@ -293,11 +321,21 @@ fn logitech_device(f: &logitech::Found) -> Device {
             .and_then(|d| d.rate.as_ref())
             .map(|(_, rates)| rates.clone())
             .unwrap_or_default(),
-        buttons: Vec::new(),
+        buttons: f
+            .buttons
+            .map(|b| {
+                (0..b.count)
+                    .map(|slot| ButtonInfo {
+                        id: logitech::button_id(slot),
+                        label: logitech::button_label(slot),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
         supports_lighting: f.lighting.is_some(),
         supports_dpi: dpi.is_some(),
-        supports_buttons: false,
-        supports_macros: false,
+        supports_buttons: f.buttons.is_some(),
+        supports_macros: f.buttons.is_some(),
         simulated: false,
         source: "logitech".into(),
     }
@@ -634,23 +672,22 @@ mod tests {
     }
 
     #[test]
-    fn forgetting_logitech_keeps_other_sent_lighting() {
+    fn forgetting_everything_clears_lighting_and_host_settings() {
         let state = SourceState::default();
         let req = lighting_request(&Store::new_default().profiles[0].mouse.lighting);
         remember_sent(&state.sent, "logitech:path:1".into(), req);
-        remember_sent(&state.sent, "openrgb:Real Mouse".into(), req);
+        remember_sent(&state.sent, "openrgb:Real Keyboard".into(), req);
         state.sent_dpi.lock().unwrap().insert(
-            "logitech:path:1:dpi".into(),
-            logitech::DpiRequest {
+            "logitech:path:1:host".into(),
+            logitech::HostRequest {
                 takeover: true,
                 dpi: 800,
                 rate_hz: 1000,
+                captured: Vec::new(),
             },
         );
-        forget_logitech(&state);
-        let sent = state.sent.lock().unwrap();
-        assert!(!sent.contains_key("logitech:path:1"));
-        assert!(sent.contains_key("openrgb:Real Mouse"));
+        forget_all(&state);
+        assert!(state.sent.lock().unwrap().is_empty());
         assert!(state.sent_dpi.lock().unwrap().is_empty());
     }
 
@@ -676,7 +713,7 @@ mod tests {
         profile.keyboard.lighting.brightness = 100;
 
         let state = SourceState::default();
-        let lines = apply(&settings(port, false), &profile, &state);
+        let lines = apply(&settings(port, false), &profile, &[], &state);
         assert!(
             lines
                 .iter()
@@ -723,12 +760,12 @@ mod tests {
         let state = SourceState::default();
         let mut profile = Store::new_default().profiles.remove(0);
         profile.keyboard.lighting.effect = Effect::Spectrum;
-        apply(&s, &profile, &state);
+        apply(&s, &profile, &[], &state);
         std::thread::sleep(Duration::from_millis(100));
         let before = log.lock().unwrap().len();
 
         profile.mouse.lighting.color = "#FF0000".into();
-        let lines = apply(&s, &profile, &state);
+        let lines = apply(&s, &profile, &[], &state);
         assert!(
             lines
                 .iter()
@@ -798,6 +835,7 @@ mod tests {
         let lines = apply(
             &s,
             &Store::new_default().profiles[0],
+            &[],
             &SourceState::default(),
         );
         assert!(lines[0].contains("Default"));

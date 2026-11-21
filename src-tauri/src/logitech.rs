@@ -6,7 +6,9 @@ use std::collections::BTreeSet;
 use std::collections::HashMap;
 use std::ffi::CString;
 use std::fmt::Write as _;
-use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -120,6 +122,45 @@ pub struct Found {
     pub via_receiver: bool,
     pub lighting: Option<LightingCaps>,
     pub dpi: Option<DpiCaps>,
+    /// Button spy (0x8110), for mice with built-in profiles.
+    pub buttons: Option<ButtonCaps>,
+    /// Wireless status feature (0x1D4B): says when the device reconnects.
+    pub status_index: Option<u8>,
+}
+
+/// A mouse's button spy: its feature index and number of buttons.
+#[derive(Debug, Clone, Copy)]
+pub struct ButtonCaps {
+    pub index: u8,
+    pub count: u8,
+}
+
+/// The id profiles use for the button in `slot` (G HUB numbers them G1,
+/// G2, ... in the same order).
+pub fn button_id(slot: u8) -> String {
+    match slot {
+        0 => "left".into(),
+        1 => "right".into(),
+        2 => "middle".into(),
+        3 => "side_back".into(),
+        4 => "side_front".into(),
+        n => format!("g{}", n + 1),
+    }
+}
+
+pub fn button_label(slot: u8) -> String {
+    match slot {
+        0 => "Left button".into(),
+        1 => "Right button".into(),
+        2 => "Wheel click".into(),
+        3 => "G4 · Side button – back".into(),
+        4 => "G5 · Side button – front".into(),
+        n => format!("G{}", n + 1),
+    }
+}
+
+fn slot_of(id: &str, count: u8) -> Option<u8> {
+    (0..count).find(|s| button_id(*s) == id)
 }
 
 /// A device's lighting feature and its zones.
@@ -296,6 +337,7 @@ fn probe_slot(
         zones,
     });
 
+    let status_index = dev.feature_index(feature::WIRELESS_STATUS)?;
     let dpi = match (is_mouse, dev.feature_index(feature::ADJUSTABLE_DPI)?) {
         (true, Some(index)) => {
             let range = dev.dpi_range(index)?;
@@ -310,6 +352,24 @@ fn probe_slot(
                 profiles,
             })
         }
+        _ => None,
+    };
+
+    // Buttons can only be taken over in host mode, so only mice with
+    // built-in profiles (which have host mode) qualify.
+    let buttons = match (&dpi, dev.feature_index(feature::MOUSE_BUTTON_SPY)?) {
+        (
+            Some(DpiCaps {
+                profiles: Some(_), ..
+            }),
+            Some(index),
+        ) => match dev.spy_count(index)? {
+            0 => None,
+            count => Some(ButtonCaps {
+                index,
+                count: count.min(16),
+            }),
+        },
         _ => None,
     };
 
@@ -329,6 +389,8 @@ fn probe_slot(
         via_receiver: iface.receiver,
         lighting,
         dpi,
+        buttons,
+        status_index,
     }))
 }
 
@@ -401,40 +463,94 @@ pub fn apply(
     lines
 }
 
-/// What FreeTheInput wants a mouse's DPI and polling rate to be.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct DpiRequest {
+/// What FreeTheInput wants a Logitech mouse to do in host mode.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostRequest {
     /// False: leave the mouse on its built-in profile.
     pub takeover: bool,
     pub dpi: u32,
     pub rate_hz: u32,
+    /// Ids of buttons FreeTheInput handles itself (their normal click is
+    /// switched off). The left button is never taken.
+    pub captured: Vec<String>,
 }
 
-/// Sends DPI and polling rate to Logitech mice. Only when `takeover` is on:
-/// the mouse is switched from its built-in profile to computer control.
-/// Turning takeover off hands control back to the built-in profile.
-pub fn apply_dpi(
+/// Called when a captured button goes down or up: (device key, button id,
+/// down), and when a device needs its settings sent again.
+pub type ButtonHook = Box<dyn Fn(&str, &str, bool) + Send + Sync>;
+
+pub struct Hooks {
+    pub button: ButtonHook,
+    pub wake: Box<dyn Fn() + Send + Sync>,
+}
+
+static HOOKS: OnceLock<Hooks> = OnceLock::new();
+
+pub fn set_hooks(hooks: Hooks) {
+    let _ = HOOKS.set(hooks);
+}
+
+fn hook_button(device: &str, button: &str, down: bool) {
+    if let Some(h) = HOOKS.get() {
+        (h.button)(device, button, down);
+    }
+}
+
+fn hook_wake() {
+    if let Some(h) = HOOKS.get() {
+        thread::spawn(|| (h.wake)());
+    }
+}
+
+/// A mouse FreeTheInput has switched to host mode.
+struct Controlled {
+    path: CString,
+    slot: u8,
+    dpi: DpiCaps,
+    buttons: Option<ButtonCaps>,
+    /// The button mapping before FreeTheInput changed it, put back when
+    /// handing control back.
+    baseline: Option<Vec<u8>>,
+    /// The mapping the mouse should have now; the listener checks it.
+    expected: Arc<Mutex<Vec<u8>>>,
+    stop: Arc<AtomicBool>,
+}
+
+fn controlled() -> &'static Mutex<HashMap<String, Controlled>> {
+    static C: OnceLock<Mutex<HashMap<String, Controlled>>> = OnceLock::new();
+    C.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Sends DPI, polling rate and button capture to Logitech mice. Only when
+/// `takeover` is on: the mouse is switched from its built-in profile to
+/// computer control. Turning takeover off hands control back.
+///
+/// Switching modes can clear a mouse's lights, so the keys of mice that
+/// switched are returned: their lighting must be sent again.
+pub fn apply_host(
     found: &[Found],
-    req: DpiRequest,
-    sent: &Mutex<HashMap<String, DpiRequest>>,
-) -> Vec<String> {
+    req: &HostRequest,
+    sent: &Mutex<HashMap<String, HostRequest>>,
+) -> (Vec<String>, Vec<String>) {
     let mut lines = Vec::new();
+    let mut switched = Vec::new();
     let targets: Vec<&Found> = found
         .iter()
         .filter(|f| f.is_mouse() && f.dpi.is_some())
         .collect();
     if targets.is_empty() {
-        return lines;
+        return (lines, switched);
     }
     let api = match api() {
         Ok(api) => api,
-        Err(e) => return vec![format!("Logitech: {e}")],
+        Err(e) => return (vec![format!("Logitech: {e}")], switched),
     };
     for f in targets {
         let Some(caps) = &f.dpi else { continue };
-        let key = format!("{}:dpi", f.key());
-        let before = sent.lock().ok().and_then(|m| m.get(&key).copied());
-        if before == Some(req) {
+        let key = f.key();
+        let sent_key = format!("{key}:host");
+        let before = sent.lock().ok().and_then(|m| m.get(&sent_key).cloned());
+        if before.as_ref() == Some(req) {
             continue;
         }
         let mut t = match api.open_path(&f.path) {
@@ -450,43 +566,43 @@ pub fn apply_dpi(
             timeout: APPLY_TIMEOUT,
         };
         let result = if req.takeover {
-            take_over_dpi(&mut dev, caps, req)
-        } else if before.is_some_and(|b| b.takeover) {
-            // We had taken over: give control back to the built-in profile.
-            match caps.profiles {
-                Some(p) => dev
-                    .set_onboard_mode(p, hidpp::ONBOARD_MODE)
-                    .map(|_| "back on its built-in profile".to_string()),
-                None => Ok("left as it is".to_string()),
-            }
+            take_over(&mut dev, f, caps, req)
+        } else if before.as_ref().is_some_and(|b| b.takeover) {
+            hand_back(&mut dev, &key, caps.profiles).map(|what| (what, true))
         } else {
-            Ok(String::new())
+            Ok((String::new(), false))
         };
         match result {
-            Ok(what) => {
+            Ok((what, did_switch)) => {
+                if did_switch {
+                    switched.push(key.clone());
+                }
                 if let Ok(mut m) = sent.lock() {
-                    m.insert(key, req);
+                    m.insert(sent_key, req.clone());
                 }
                 if !what.is_empty() {
                     lines.push(format!("{} (mouse, direct): {what}", f.name));
                 }
             }
             Err(e) => lines.push(format!(
-                "{} (mouse, direct): couldn't set DPI ({e})",
+                "{} (mouse, direct): couldn't take control ({e})",
                 f.name
             )),
         }
     }
-    lines
+    (lines, switched)
 }
 
-fn take_over_dpi(
+fn take_over(
     dev: &mut HidppDevice,
+    f: &Found,
     caps: &DpiCaps,
-    req: DpiRequest,
-) -> Result<String, hidpp::Error> {
+    req: &HostRequest,
+) -> Result<(String, bool), hidpp::Error> {
+    let mut was_onboard = false;
     if let Some(p) = caps.profiles {
         if dev.onboard_mode(p)? != hidpp::HOST_MODE {
+            was_onboard = true;
             dev.set_onboard_mode(p, hidpp::HOST_MODE)?;
         }
     }
@@ -502,7 +618,266 @@ fn take_over_dpi(
             _ => what.push_str(&format!(" ({} Hz isn't supported)", req.rate_hz)),
         }
     }
-    Ok(what)
+
+    let key = f.key();
+    let mut all = controlled().lock().map_err(|_| hidpp::Error::Timeout)?;
+    let entry = all.entry(key.clone()).or_insert_with(|| Controlled {
+        path: f.path.clone(),
+        slot: f.slot,
+        dpi: caps.clone(),
+        buttons: f.buttons,
+        baseline: None,
+        expected: Arc::default(),
+        stop: Arc::new(AtomicBool::new(true)),
+    });
+    entry.dpi = caps.clone();
+    entry.buttons = f.buttons;
+
+    if let Some(b) = f.buttons {
+        // Remember the normal mapping the first time, so it can be put back.
+        // A mapping with buttons switched off is one FreeTheInput left behind
+        // (e.g. after a crash), not the normal one.
+        if was_onboard || entry.baseline.is_none() {
+            let now = dev.spy_mapping(b.index, b.count)?;
+            if !now.contains(&0) && now.len() == b.count as usize {
+                entry.baseline = Some(now);
+            }
+        }
+        let mut mapping = entry
+            .baseline
+            .clone()
+            .unwrap_or_else(|| hidpp::identity_mapping(b.count));
+        let mut taken = 0;
+        for id in &req.captured {
+            if let Some(slot) = slot_of(id, b.count).filter(|s| *s != 0) {
+                mapping[slot as usize] = 0;
+                taken += 1;
+            }
+        }
+        dev.set_spy_mapping(b.index, &mapping)?;
+        dev.start_spy(b.index)?;
+        // What the mouse really took, so the listener's check doesn't keep
+        // re-sending a mapping it won't accept.
+        let actual = dev.spy_mapping(b.index, b.count).unwrap_or(mapping);
+        if let Ok(mut e) = entry.expected.lock() {
+            *e = actual;
+        }
+        if taken > 0 {
+            what.push_str(&format!(", {taken} button(s) handled by FreeTheInput"));
+        }
+        if entry.stop.load(Ordering::SeqCst) {
+            entry.stop = Arc::new(AtomicBool::new(false));
+            spawn_listener(
+                key,
+                f.path.clone(),
+                f.slot,
+                b,
+                f.status_index,
+                caps.profiles,
+                entry.expected.clone(),
+                entry.stop.clone(),
+            );
+        }
+    }
+    Ok((what, was_onboard))
+}
+
+/// Gives a mouse back to its built-in profile: buttons as they were, button
+/// reports off, onboard mode on.
+fn hand_back(
+    dev: &mut HidppDevice,
+    key: &str,
+    profiles: Option<u8>,
+) -> Result<String, hidpp::Error> {
+    let entry = controlled().lock().ok().and_then(|mut c| c.remove(key));
+    if let Some(entry) = &entry {
+        entry.stop.store(true, Ordering::SeqCst);
+        if let Some(b) = entry.buttons {
+            let _ = dev.stop_spy(b.index);
+            let mapping = entry
+                .baseline
+                .clone()
+                .unwrap_or_else(|| hidpp::identity_mapping(b.count));
+            dev.set_spy_mapping(b.index, &mapping)?;
+        }
+    }
+    match profiles {
+        Some(p) => dev
+            .set_onboard_mode(p, hidpp::ONBOARD_MODE)
+            .map(|_| "back on its built-in profile".to_string()),
+        None => Ok("left as it is".to_string()),
+    }
+}
+
+/// Hands every mouse back to its built-in profile (when the app closes).
+pub fn hand_back_all() {
+    let keys: Vec<(String, CString, u8, Option<u8>)> = match controlled().lock() {
+        Ok(c) => c
+            .iter()
+            .map(|(k, e)| (k.clone(), e.path.clone(), e.slot, e.dpi.profiles))
+            .collect(),
+        Err(_) => return,
+    };
+    let Ok(api) = api() else { return };
+    for (key, path, slot, profiles) in keys {
+        if let Ok(d) = api.open_path(&path) {
+            let mut t = HidTransport(d);
+            let mut dev = HidppDevice {
+                transport: &mut t,
+                index: slot,
+                timeout: APPLY_TIMEOUT,
+            };
+            let _ = hand_back(&mut dev, &key, profiles);
+        }
+    }
+}
+
+/// Sets a controlled mouse's DPI right away (DPI buttons, sniper mode).
+/// Requests are queued so they arrive in order without holding up the
+/// button handling.
+pub fn set_dpi_now(device: &str, dpi: u32) {
+    static QUEUE: OnceLock<Mutex<mpsc::Sender<(String, u32)>>> = OnceLock::new();
+    let tx = QUEUE.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<(String, u32)>();
+        thread::spawn(move || {
+            while let Ok((device, dpi)) = rx.recv() {
+                let target = controlled().lock().ok().and_then(|c| {
+                    c.get(&device)
+                        .map(|e| (e.path.clone(), e.slot, e.dpi.clone()))
+                });
+                let Some((path, slot, caps)) = target else {
+                    continue;
+                };
+                let Ok(api) = api() else { continue };
+                if let Ok(d) = api.open_path(&path) {
+                    let mut t = HidTransport(d);
+                    let mut dev = HidppDevice {
+                        transport: &mut t,
+                        index: slot,
+                        timeout: APPLY_TIMEOUT,
+                    };
+                    let _ = dev.set_dpi(caps.index, caps.range.snap(dpi));
+                }
+            }
+        });
+        Mutex::new(tx)
+    });
+    if let Ok(tx) = tx.lock() {
+        let _ = tx.send((device.to_string(), dpi));
+    }
+}
+
+/// Reports a change in held buttons: every bit that changed is a press or
+/// a release.
+fn report_changes(device: &str, before: u16, now: u16) {
+    for bit in 0..16u8 {
+        let mask = 1u16 << bit;
+        if (before ^ now) & mask != 0 {
+            hook_button(device, &button_id(bit), now & mask != 0);
+        }
+    }
+}
+
+/// Reads a controlled mouse's button reports. It also notices when the mouse
+/// woke up or reconnected without its settings (a quick check every 15 s
+/// while no button is held), and asks for everything to be sent again.
+#[allow(clippy::too_many_arguments)]
+fn spawn_listener(
+    key: String,
+    path: CString,
+    slot: u8,
+    buttons: ButtonCaps,
+    status_index: Option<u8>,
+    profiles: Option<u8>,
+    expected: Arc<Mutex<Vec<u8>>>,
+    stop: Arc<AtomicBool>,
+) {
+    let _ = thread::Builder::new()
+        .name("logitech-buttons".into())
+        .spawn(move || {
+            let mut held: u16 = 0;
+            let mut last_wake = Instant::now() - Duration::from_secs(60);
+            let mut wake = |held: &mut u16| {
+                report_changes(&key, *held, 0);
+                *held = 0;
+                if last_wake.elapsed() > Duration::from_secs(5) {
+                    last_wake = Instant::now();
+                    hook_wake();
+                }
+            };
+            let mut first = true;
+            while !stop.load(Ordering::SeqCst) {
+                let opened = api().ok().and_then(|a| a.open_path(&path).ok());
+                let Some(d) = opened else {
+                    thread::sleep(Duration::from_secs(2));
+                    continue;
+                };
+                if !first {
+                    // The receiver or mouse came back: set it up again.
+                    wake(&mut held);
+                }
+                first = false;
+                let mut t = HidTransport(d);
+                let mut checked = Instant::now();
+                while !stop.load(Ordering::SeqCst) {
+                    let report = match t.read(Duration::from_millis(200)) {
+                        Ok(r) => r,
+                        Err(_) => {
+                            report_changes(&key, held, 0);
+                            held = 0;
+                            thread::sleep(Duration::from_secs(2));
+                            break;
+                        }
+                    };
+                    if let Some(r) = report {
+                        if let Some(now) = hidpp::spy_buttons(&r, slot, buttons.index) {
+                            report_changes(&key, held, now);
+                            held = now;
+                        } else if hidpp::woke_up_slot(&r) == Some(slot)
+                            || status_index.is_some_and(|i| hidpp::reconnected(&r, slot, i))
+                        {
+                            wake(&mut held);
+                        }
+                    }
+                    if held == 0 && checked.elapsed() > Duration::from_secs(15) {
+                        checked = Instant::now();
+                        if lost_settings(&mut t, slot, buttons, profiles, &expected) {
+                            wake(&mut held);
+                        }
+                    }
+                }
+            }
+            report_changes(&key, held, 0);
+        });
+}
+
+/// Whether a mouse dropped out of host mode or forgot its button mapping
+/// (it does when switched off, and may when it sleeps).
+fn lost_settings(
+    t: &mut HidTransport,
+    slot: u8,
+    buttons: ButtonCaps,
+    profiles: Option<u8>,
+    expected: &Mutex<Vec<u8>>,
+) -> bool {
+    let mut dev = HidppDevice {
+        transport: t,
+        index: slot,
+        timeout: PROBE_TIMEOUT,
+    };
+    if let Some(p) = profiles {
+        match dev.onboard_mode(p) {
+            Ok(hidpp::HOST_MODE) => {}
+            Ok(_) => return true,
+            // Asleep or busy: check again later.
+            Err(_) => return false,
+        }
+    }
+    let want = expected.lock().map(|e| e.clone()).unwrap_or_default();
+    match dev.spy_mapping(buttons.index, buttons.count) {
+        Ok(now) => !want.is_empty() && now != want,
+        Err(_) => false,
+    }
 }
 
 /// Listens for wireless devices waking up (or being switched on) and calls
@@ -774,6 +1149,16 @@ fn describe_slot(out: &mut String, t: &mut HidTransport, slot: u8) {
         };
         let _ = writeln!(out, "    Profile mode: {mode}");
     }
+    if let Ok(Some(spy)) = dev.feature_index(feature::MOUSE_BUTTON_SPY) {
+        let line = match dev.spy_count(spy) {
+            Ok(n) => match dev.spy_mapping(spy, n) {
+                Ok(map) => format!("{n} buttons, mapping {map:?}"),
+                Err(e) => format!("{n} buttons ({e})"),
+            },
+            Err(e) => e.to_string(),
+        };
+        let _ = writeln!(out, "    Button spy: {line}");
+    }
     for (id, what) in [
         (
             feature::RGB_EFFECTS,
@@ -843,6 +1228,99 @@ mod tests {
     }
 
     #[test]
+    fn button_ids_follow_g_hub_numbering() {
+        assert_eq!(button_id(0), "left");
+        assert_eq!(button_id(4), "side_front");
+        assert_eq!(button_id(5), "g6");
+        assert_eq!(button_label(10), "G11");
+        assert_eq!(slot_of("g6", 11), Some(5));
+        assert_eq!(slot_of("g12", 11), None);
+        assert_eq!(slot_of("dpi", 11), None);
+    }
+
+    #[test]
+    fn taking_over_buttons_and_handing_back() {
+        use crate::hidpp::testing::FakeDevice;
+        let t = Duration::from_millis(50);
+        let mut fake = FakeDevice::g903_hero();
+        let (caps, spy) = {
+            let mut dev = HidppDevice {
+                transport: &mut fake,
+                index: 1,
+                timeout: t,
+            };
+            let index = dev.feature_index(feature::ADJUSTABLE_DPI).unwrap().unwrap();
+            let rate = dev.feature_index(feature::REPORT_RATE).unwrap().unwrap();
+            let caps = DpiCaps {
+                index,
+                range: dev.dpi_range(index).unwrap(),
+                rate: Some((rate, dev.report_rates(rate).unwrap())),
+                profiles: dev.feature_index(feature::ONBOARD_PROFILES).unwrap(),
+            };
+            let spy = dev
+                .feature_index(feature::MOUSE_BUTTON_SPY)
+                .unwrap()
+                .unwrap();
+            (caps, spy)
+        };
+        let f = Found {
+            path: CString::new("test-takeover").unwrap(),
+            product_id: 0xC53A,
+            slot: 1,
+            name: "G903".into(),
+            kind: 3,
+            via_receiver: true,
+            lighting: None,
+            dpi: Some(caps.clone()),
+            buttons: Some(ButtonCaps {
+                index: spy,
+                count: 11,
+            }),
+            status_index: None,
+        };
+        let req = HostRequest {
+            takeover: true,
+            dpi: 1600,
+            rate_hz: 500,
+            // The left button is never taken; unknown ids are ignored.
+            captured: vec![
+                "left".into(),
+                "side_back".into(),
+                "g6".into(),
+                "nope".into(),
+            ],
+        };
+        let what = {
+            let mut dev = HidppDevice {
+                transport: &mut fake,
+                index: 1,
+                timeout: t,
+            };
+            take_over(&mut dev, &f, &caps, &req).unwrap().0
+        };
+        assert!(what.contains("2 button(s)"), "{what}");
+        assert_eq!(fake.onboard_mode, hidpp::HOST_MODE);
+        assert!(fake.spying);
+        assert_eq!(fake.dpi, 1600);
+        assert_eq!(fake.rate_ms, 2);
+        assert_eq!(fake.spy_mapping, vec![1, 2, 3, 0, 5, 0, 7, 8, 9, 10, 11]);
+
+        let what = {
+            let mut dev = HidppDevice {
+                transport: &mut fake,
+                index: 1,
+                timeout: t,
+            };
+            hand_back(&mut dev, &f.key(), caps.profiles).unwrap()
+        };
+        assert!(what.contains("built-in"));
+        assert_eq!(fake.spy_mapping, hidpp::identity_mapping(11));
+        assert!(!fake.spying);
+        assert_eq!(fake.onboard_mode, hidpp::ONBOARD_MODE);
+        assert!(controlled().lock().unwrap().get(&f.key()).is_none());
+    }
+
+    #[test]
     fn kinds_route_to_mouse_or_keyboard_lighting() {
         let mut f = Found {
             path: CString::new("x").unwrap(),
@@ -853,6 +1331,8 @@ mod tests {
             via_receiver: true,
             lighting: None,
             dpi: None,
+            buttons: None,
+            status_index: None,
         };
         assert!(f.is_mouse() && !f.is_keyboard());
         f.kind = 0;

@@ -201,6 +201,20 @@ window.addEventListener('hashchange', render);
 
 // Auto-refresh without polling: the app tells us when devices come and go,
 // and we take a quick look when the window comes back into focus.
+// A mouse's Back/Forward side buttons would act like a browser's Back
+// button and leave the screen (e.g. in the middle of recording a macro).
+// The app has its own back buttons, so they do nothing here.
+for (const type of ['mousedown', 'mouseup', 'auxclick']) {
+  window.addEventListener(
+    type,
+    (e) => {
+      const button = /** @type {MouseEvent} */ (e).button;
+      if (button === 3 || button === 4) e.preventDefault();
+    },
+    true,
+  );
+}
+
 api.onDevicesChanged(() => {
   window.clearTimeout(scanTimer);
   scanTimer = window.setTimeout(() => rescan(false), 700);

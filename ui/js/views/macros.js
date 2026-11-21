@@ -13,17 +13,184 @@ const state = {
   selectedId: '',
   recording: false,
   lastEventAt: 0,
+  /** Where the current recording started in the step list. */
+  recordFrom: 0,
+  /** Mouse buttons pressed during this recording and not let go yet. */
+  mouseHeld: /** @type {string[]} */ ([]),
+  /** Waiting for a key to add as a step ("+ Key"). */
+  capturingKey: false,
+  /** Shows the mouse-button choices for "+ Mouse click". */
+  pickingClick: false,
   confirmDelete: '',
 };
 
-const STEP_LABELS = /** @type {Record<string, string>} */ ({ keyDown: 'Key down', keyUp: 'Key up', wait: 'Wait', mouse: 'Mouse' });
-const MOUSE_NAMES = /** @type {Record<string, string>} */ ({ left: 'Left click', right: 'Right click', middle: 'Middle click', back: 'Back', forward: 'Forward' });
+const MOUSE_NAMES = /** @type {Record<string, string>} */ ({ left: 'Left button', right: 'Right button', middle: 'Middle button', back: 'Back button', forward: 'Forward button' });
+const MODIFIERS = ['Ctrl', 'Shift', 'Alt', 'Win'];
 
-/** @param {MacroStep} s */
-function stepValue(s) {
-  if (s.type === 'wait') return `${s.ms ?? 0} ms`;
-  if (s.type === 'mouse') return MOUSE_NAMES[s.button || ''] || s.button || '';
-  return s.key || '';
+const TIMING = /** @type {Record<string, string>} */ ({
+  recorded: 'Uses the pauses you made while recording (the wait rows).',
+  fixed: 'Ignores the wait rows and pauses the same time after every step.',
+  none: 'Ignores the wait rows and plays every step back to back.',
+});
+const PLAY = /** @type {Record<string, string>} */ ({
+  once: 'Plays the whole macro one time per press.',
+  whileHeld: 'Plays over and over while you hold the button, and stops when you let go.',
+  toggle: 'First press starts it repeating, the next press stops it.',
+});
+
+/**
+ * One row in the step list: a group of saved steps shown as one action.
+ * @typedef {Object} Item
+ * @property {'press'|'down'|'up'|'wait'|'click'|'mdown'|'mup'} kind
+ * @property {MacroStep[]} steps  The saved steps this row stands for.
+ * @property {string[]} [keys]  For a press: the keys, e.g. ["Shift", "1"].
+ */
+
+/**
+ * Groups saved steps into readable rows: "key down, (wait), key up" of the
+ * same key becomes one "Press" row.
+ * @param {MacroStep[]} steps
+ * @returns {Item[]}
+ */
+function toItems(steps) {
+  /** @type {Item[]} */
+  const items = [];
+  for (let i = 0; i < steps.length; i++) {
+    const s = steps[i];
+    if (s.type === 'keyDown') {
+      const next = steps[i + 1];
+      const after = steps[i + 2];
+      if (next && next.type === 'keyUp' && next.key === s.key) {
+        items.push({ kind: 'press', steps: [s, next], keys: [s.key || ''] });
+        i += 1;
+        continue;
+      }
+      if (next && next.type === 'wait' && after && after.type === 'keyUp' && after.key === s.key) {
+        items.push({ kind: 'press', steps: [s, next, after], keys: [s.key || ''] });
+        i += 2;
+        continue;
+      }
+      items.push({ kind: 'down', steps: [s] });
+    } else if (s.type === 'keyUp') {
+      items.push({ kind: 'up', steps: [s] });
+    } else if (s.type === 'wait') {
+      items.push({ kind: 'wait', steps: [s] });
+    } else if (s.type === 'mouseDown') {
+      // "button down, (wait), button up" of the same button is one click.
+      const next = steps[i + 1];
+      const after = steps[i + 2];
+      if (next && next.type === 'mouseUp' && next.button === s.button) {
+        items.push({ kind: 'click', steps: [s, next] });
+        i += 1;
+      } else if (next && next.type === 'wait' && after && after.type === 'mouseUp' && after.button === s.button) {
+        items.push({ kind: 'click', steps: [s, next, after] });
+        i += 2;
+      } else {
+        items.push({ kind: 'mdown', steps: [s] });
+      }
+    } else if (s.type === 'mouseUp') {
+      items.push({ kind: 'mup', steps: [s] });
+    } else {
+      items.push({ kind: 'click', steps: [s] });
+    }
+  }
+  return combine(items);
+}
+
+/**
+ * Folds "hold Shift, (wait), press 1, (wait), let go of Shift" into one
+ * "press Shift+1" row, as many times as it applies (Ctrl+Shift+K too).
+ * @param {Item[]} items
+ * @returns {Item[]}
+ */
+function combine(items) {
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].kind !== 'down') continue;
+      const key = items[i].steps[0].key;
+      let j = i + 1;
+      if (items[j] && items[j].kind === 'wait') j++;
+      if (!items[j] || items[j].kind !== 'press') continue;
+      let k = j + 1;
+      if (items[k] && items[k].kind === 'wait') k++;
+      if (!items[k] || items[k].kind !== 'up' || items[k].steps[0].key !== key) continue;
+      const group = items.slice(i, k + 1);
+      items.splice(i, k - i + 1, {
+        kind: 'press',
+        steps: group.flatMap((it) => it.steps),
+        keys: [key || '', ...(items[j].keys || [])],
+      });
+      changed = true;
+    }
+  }
+  return items;
+}
+
+/** @param {Item[]} items */
+const toSteps = (items) => items.flatMap((it) => it.steps);
+
+/**
+ * What the macro types, in a few words: "Shift+1, H, I".
+ * @param {Item[]} items
+ */
+function summary(items) {
+  /** @type {string[]} */
+  const held = [];
+  /** @type {string[]} */
+  const out = [];
+  for (const it of items) {
+    const key = it.steps[0].key || '';
+    if (it.kind === 'down') held.push(key);
+    else if (it.kind === 'up') {
+      const at = held.indexOf(key);
+      if (at >= 0) held.splice(at, 1);
+    } else if (it.kind === 'press') out.push([...held, ...(it.keys || [key])].join('+'));
+    else if (it.kind === 'click') out.push(MOUSE_NAMES[it.steps[0].button || ''] || 'Click');
+  }
+  if (!out.length) return '';
+  return out.length > 12 ? `${out.slice(0, 12).join(', ')}, …` : out.join(', ');
+}
+
+/**
+ * @param {Item} it
+ * @param {number} i
+ * @param {number} count
+ * @param {boolean} waitsUsed
+ */
+function itemRow(it, i, count, waitsUsed) {
+  const s = it.steps[0];
+  const moves = `
+    <button type="button" class="icon-btn small" aria-label="Move up" data-action="up" data-index="${i}" ${i === 0 ? 'disabled' : ''}>${icon('up', 16)}</button>
+    <button type="button" class="icon-btn small" aria-label="Move down" data-action="down" data-index="${i}" ${i === count - 1 ? 'disabled' : ''}>${icon('down', 16)}</button>
+    <button type="button" class="icon-btn small" aria-label="Delete" data-action="del-step" data-index="${i}">${icon('close', 16)}</button>`;
+  if (it.kind === 'wait') {
+    return `
+      <div class="step wait ${waitsUsed ? '' : 'skipped'}">
+        <span class="what">Wait</span>
+        <input class="input ms" type="number" min="0" max="60000" value="${s.ms ?? 0}" aria-label="Wait in milliseconds" data-change="wait-ms" data-index="${i}">
+        <span class="muted small grow">ms${waitsUsed ? '' : ' · skipped with this timing'}</span>
+        ${moves}
+      </div>`;
+  }
+  let body = '';
+  if (it.kind === 'press') {
+    const keys = it.keys || [s.key || ''];
+    const hold = keys.length === 1 && it.steps.length === 3 ? it.steps[1].ms || 0 : 0;
+    const caps = keys.map((k) => `<span class="keycap small">${esc(k)}</span>`).join('<span class="plus">+</span>');
+    body = `<span class="what">Press</span><span class="row gap-8">${caps}</span>${hold && waitsUsed ? `<span class="muted small">held ${hold} ms</span>` : ''}`;
+  } else if (it.kind === 'down') {
+    body = `<span class="what">Hold down</span><span class="keycap small">${esc(s.key || '')}</span><span class="muted small">until it's let go below</span>`;
+  } else if (it.kind === 'up') {
+    body = `<span class="what">Let go of</span><span class="keycap small">${esc(s.key || '')}</span>`;
+  } else {
+    const name = esc(MOUSE_NAMES[s.button || ''] || s.button || '');
+    const hold = it.steps.length === 3 ? it.steps[1].ms || 0 : 0;
+    if (it.kind === 'mdown') body = `<span class="what">Hold down</span><span class="value">${name}</span><span class="muted small">until it's let go below</span>`;
+    else if (it.kind === 'mup') body = `<span class="what">Let go of</span><span class="value">${name}</span>`;
+    else body = `<span class="what">Click</span><span class="value" style="flex:0 1 auto">${name}</span>${hold && waitsUsed ? `<span class="muted small">held ${hold} ms</span>` : ''}`;
+  }
+  return `<div class="step"><span class="row gap-12 grow">${body}</span>${moves}</div>`;
 }
 
 /** @param {import('../main.js').Ctx} ctx */
@@ -68,30 +235,59 @@ export const macrosView = {
     if (found) {
       const { macro, shared } = found;
       const uses = macroUsage(ctx.store, macro.id, buttons);
-      const steps = macro.steps
-        .map(
-          (s, i) => `
-          <div class="step">
-            <span class="n">${i + 1}</span>
-            <span class="pill ${s.type}">${STEP_LABELS[s.type] || s.type}</span>
-            <span class="value">${esc(stepValue(s))}</span>
-            <button type="button" class="icon-btn small" aria-label="Move step ${i + 1} up" data-action="up" data-index="${i}" ${i === 0 ? 'disabled' : ''}>${icon('up', 16)}</button>
-            <button type="button" class="icon-btn small" aria-label="Move step ${i + 1} down" data-action="down" data-index="${i}" ${i === macro.steps.length - 1 ? 'disabled' : ''}>${icon('down', 16)}</button>
-            <button type="button" class="icon-btn small" aria-label="Delete step ${i + 1}" data-action="del-step" data-index="${i}">${icon('close', 16)}</button>
-          </div>`,
-        )
-        .join('');
+      const items = toItems(macro.steps);
+      const waitsUsed = macro.delayMode === 'recorded';
+      const rows = items.map((it, i) => itemRow(it, i, items.length, waitsUsed)).join('');
+      const recorded = state.recording ? summary(toItems(macro.steps.slice(state.recordFrom))) : '';
       const confirming = state.confirmDelete === macro.id;
+      const types = summary(items);
+
+      let recorder;
+      if (state.recording) {
+        recorder = `
+          <div class="recorder live">
+            <div class="row between wrap gap-12">
+              <span class="row gap-8"><span class="rec-dot blink"></span><b>Recording — type the keys now</b></span>
+              <button type="button" class="btn recording" data-action="record"><span class="rec-dot"></span>Stop recording</button>
+            </div>
+            <div class="rec-keys">${recorded ? esc(recorded) : '<span class="muted">Nothing yet…</span>'}</div>
+            <div class="rec-pad" id="rec-pad">Press a mouse button in this box to record it (how long you hold it is recorded too). Side buttons are recorded anywhere.</div>
+          </div>`;
+      } else if (!macro.steps.length) {
+        recorder = `
+          <button type="button" class="capture" data-action="record">
+            <span class="row gap-8"><span class="rec-dot"></span><b style="color:#fff">Record</b></span>
+            <span class="small">Click, then type the keys you want this macro to press. Click <b>Stop recording</b> when you're done.</span>
+          </button>`;
+      } else {
+        recorder = `
+          <div class="row wrap gap-8">
+            <button type="button" class="btn" data-action="rerecord"><span class="rec-dot"></span>Record again</button>
+            <button type="button" class="btn" data-action="record-more">${icon('plus', 16)} Record more at the end</button>
+          </div>`;
+      }
+
+      const adding = state.capturingKey
+        ? `<div class="capture listening" style="padding:14px"><b>Press the key to add…</b><span class="small">Hold Ctrl, Shift or Alt with it for a combination · Esc to cancel</span></div>`
+        : state.pickingClick
+          ? `<div class="row wrap gap-8"><span class="label">Which click?</span>${Object.entries(MOUSE_NAMES)
+              .map(([id, label]) => `<button type="button" class="btn" data-action="add-click" data-value="${id}">${label}</button>`)
+              .join('')}<button type="button" class="btn" data-action="cancel-add">Cancel</button></div>`
+          : `<div class="row wrap gap-8">
+              <button type="button" class="btn dashed" data-action="add-key">${icon('plus', 16)} Key</button>
+              <button type="button" class="btn dashed" data-action="add-wait">${icon('plus', 16)} Wait</button>
+              <button type="button" class="btn dashed" data-action="pick-click">${icon('plus', 16)} Mouse click</button>
+            </div>`;
 
       editor = `
         <section class="card" style="flex:999 1 520px;min-width:0" aria-labelledby="ed-h">
           <h2 id="ed-h" class="sr-only">Edit macro</h2>
           <div class="row wrap gap-16 between">
-            <div class="row wrap gap-16 grow">
-              <div class="field" style="flex:1 1 220px">
-                <label for="macro-name">Macro name</label>
-                <input id="macro-name" class="input" value="${esc(macro.name)}" maxlength="40" data-change="rename" autocomplete="off">
-              </div>
+            <div class="field" style="flex:1 1 220px">
+              <label for="macro-name">Macro name</label>
+              <input id="macro-name" class="input" value="${esc(macro.name)}" maxlength="40" data-change="rename" autocomplete="off">
+            </div>
+            <div class="row gap-8" style="align-self:flex-end">
               <div class="share-box ${shared ? 'on' : ''}">
                 <div class="stack gap-4">
                   <span id="share-l" style="font-weight:600;color:#fff">Share Across Profiles</span>
@@ -99,40 +295,32 @@ export const macrosView = {
                 </div>
                 ${toggle({ action: 'share', checked: shared, labelledBy: 'share-l' })}
               </div>
-            </div>
-            <div class="row gap-8">
-              <button type="button" class="btn ${state.recording ? 'recording' : ''}" aria-pressed="${state.recording}" data-action="record"><span class="rec-dot"></span>${state.recording ? 'Stop recording' : 'Record'}</button>
               <button type="button" class="btn danger ${confirming ? 'confirm' : ''}" data-action="delete">${icon('trash', 16)} ${confirming ? 'Click again' : 'Delete'}</button>
             </div>
           </div>
-          <span class="muted">Assigned to: <b style="color:var(--text-soft)">${uses.length ? esc(uses.join(', ')) : 'nothing yet — pick this macro in Map Keybinds'}</b></span>
+          <span class="muted">Used by: <b style="color:var(--text-soft)">${uses.length ? esc(uses.join(', ')) : 'nothing yet — pick this macro for a button in Map Keybinds'}</b></span>
 
-          ${state.recording ? `
-            <div class="notice recording">Recording… press keys as you normally would. Click inside the box below to record mouse clicks. Click “Stop recording” when you're done.</div>
-            <div class="rec-pad" id="rec-pad">Click here to record left, middle or right clicks</div>` : ''}
-
-          <div class="steps" aria-label="Steps">${steps || '<div class="empty">No steps yet. Record some, or add them below.</div>'}</div>
-
-          <div class="row wrap gap-8">
-            <label class="sr-only" for="add-type">Step type</label>
-            <select id="add-type" class="input" style="width:auto">
-              <option value="keyDown">Key down</option><option value="keyUp">Key up</option>
-              <option value="press">Key press (down + up)</option><option value="wait">Wait (ms)</option><option value="mouse">Mouse click</option>
-            </select>
-            <label class="sr-only" for="add-value">Key, milliseconds or mouse button</label>
-            <input id="add-value" class="input" style="flex:1 1 140px;width:auto" placeholder="Key (e.g. B), ms (e.g. 50) or left/right/middle" autocomplete="off">
-            <button type="button" class="btn dashed" data-action="add-step">${icon('plus', 16)} Add step</button>
+          <div class="stack gap-12" style="padding-top:16px;border-top:1px solid var(--line)">
+            <div class="row between wrap gap-8">
+              <h3 style="margin:0">1. What it does</h3>
+              ${types && !state.recording ? `<span class="muted">Types: <b style="color:#fff">${esc(types)}</b></span>` : ''}
+            </div>
+            ${recorder}
+            ${rows ? `<div class="steps" aria-label="Steps">${rows}</div>` : ''}
+            ${state.recording ? '' : `<div class="stack gap-8"><span class="muted small">Or add steps by hand:</span>${adding}</div>`}
           </div>
 
           <div class="grid-2" style="gap:16px;padding-top:16px;border-top:1px solid var(--line)">
             <div class="field">
-              <span class="label" id="delay-l">Delays between steps</span>
-              ${segmented({ action: 'delay', value: macro.delayMode, labelledBy: 'delay-l', options: [{ value: 'recorded', label: 'As recorded' }, { value: 'fixed', label: 'Fixed' }, { value: 'none', label: 'None' }] })}
-              ${macro.delayMode === 'fixed' ? `<div class="row gap-8"><label class="muted" for="fixed-ms">Delay</label><input id="fixed-ms" type="number" class="input" style="width:110px" min="0" max="10000" value="${macro.fixedDelayMs}" data-change="fixed-ms"><span class="muted">ms</span></div>` : ''}
+              <h3 style="margin:0" id="play-l">2. When the button is pressed</h3>
+              ${segmented({ action: 'play', value: macro.playMode, labelledBy: 'play-l', options: [{ value: 'once', label: 'Play once' }, { value: 'whileHeld', label: 'Repeat while held' }, { value: 'toggle', label: 'Toggle on/off' }] })}
+              <span class="muted small">${PLAY[macro.playMode]}</span>
             </div>
             <div class="field">
-              <span class="label" id="play-l">When the button is pressed</span>
-              ${segmented({ action: 'play', value: macro.playMode, labelledBy: 'play-l', options: [{ value: 'once', label: 'Play once' }, { value: 'whileHeld', label: 'Repeat while held' }, { value: 'toggle', label: 'Toggle on/off' }] })}
+              <h3 style="margin:0" id="delay-l">3. Timing</h3>
+              ${segmented({ action: 'delay', value: macro.delayMode, labelledBy: 'delay-l', options: [{ value: 'recorded', label: 'As recorded' }, { value: 'fixed', label: 'Same gap' }, { value: 'none', label: 'As fast as possible' }] })}
+              <span class="muted small">${TIMING[macro.delayMode]}</span>
+              ${macro.delayMode === 'fixed' ? `<div class="row gap-8"><label class="muted" for="fixed-ms">Gap</label><input id="fixed-ms" type="number" class="input" style="width:110px" min="0" max="10000" value="${macro.fixedDelayMs}" data-change="fixed-ms"><span class="muted">ms</span></div>` : ''}
             </div>
           </div>
         </section>`;
@@ -212,14 +400,14 @@ export const macrosView = {
       await ctx.commit();
     },
     async record(_el, ctx) {
-      state.recording = !state.recording;
-      state.lastEventAt = 0;
-      if (state.recording) {
-        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-        ctx.rerender();
-      } else {
-        await ctx.commit();
-      }
+      if (state.recording) return stopRecording(ctx);
+      startRecording(ctx, false);
+    },
+    rerecord(_el, ctx) {
+      startRecording(ctx, true);
+    },
+    'record-more'(_el, ctx) {
+      startRecording(ctx, false);
     },
     async delete(_el, ctx) {
       const { p, found } = current(ctx);
@@ -237,48 +425,57 @@ export const macrosView = {
       state.selectedId = '';
       await ctx.commit();
     },
-    async 'add-step'(_el, ctx) {
+    'add-key'(_el, ctx) {
+      state.capturingKey = true;
+      state.pickingClick = false;
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      ctx.rerender();
+    },
+    async 'add-wait'(_el, ctx) {
       const { found } = current(ctx);
       if (!found) return;
-      const type = /** @type {HTMLSelectElement} */ (document.getElementById('add-type')).value;
-      const raw = /** @type {HTMLInputElement} */ (document.getElementById('add-value')).value.trim();
-      const steps = found.macro.steps;
-      if (type === 'wait') {
-        const ms = Math.round(Number(raw));
-        if (!Number.isFinite(ms) || ms < 0) return toast('Enter a number of milliseconds, like 50.', 'error');
-        steps.push({ type: 'wait', ms: Math.min(ms, 60000) });
-      } else if (type === 'mouse') {
-        const button = raw.toLowerCase() || 'left';
-        if (!MOUSE_NAMES[button]) return toast('Use left, right, middle, back or forward.', 'error');
-        steps.push({ type: 'mouse', button });
-      } else {
-        if (!raw) return toast('Type the key to press, like B or F5.', 'error');
-        const key = raw.length === 1 ? raw.toUpperCase() : raw;
-        if (type === 'press') steps.push({ type: 'keyDown', key }, { type: 'keyUp', key });
-        else steps.push({ type: type === 'keyUp' ? 'keyUp' : 'keyDown', key });
-      }
+      found.macro.steps.push({ type: 'wait', ms: 50 });
+      await ctx.commit();
+    },
+    'pick-click'(_el, ctx) {
+      state.pickingClick = true;
+      state.capturingKey = false;
+      ctx.rerender();
+    },
+    'cancel-add'(_el, ctx) {
+      state.pickingClick = false;
+      state.capturingKey = false;
+      ctx.rerender();
+    },
+    async 'add-click'(el, ctx) {
+      const { found } = current(ctx);
+      state.pickingClick = false;
+      if (!found) return ctx.rerender();
+      found.macro.steps.push({ type: 'mouse', button: el.dataset.value || 'left' });
+      await ctx.commit();
+    },
+    async 'wait-ms'(el, ctx) {
+      const { found } = current(ctx);
+      if (!found) return;
+      const items = toItems(found.macro.steps);
+      const it = items[Number(el.dataset.index)];
+      const ms = Math.round(Number(/** @type {HTMLInputElement} */ (el).value));
+      if (!it || it.kind !== 'wait' || !Number.isFinite(ms) || ms < 0) return ctx.rerender();
+      it.steps[0].ms = Math.min(ms, 60000);
       await ctx.commit();
     },
     async up(el, ctx) {
-      const { found } = current(ctx);
-      const i = Number(el.dataset.index);
-      if (!found || i <= 0) return;
-      const s = found.macro.steps;
-      [s[i - 1], s[i]] = [s[i], s[i - 1]];
-      await ctx.commit();
+      await moveItem(ctx, Number(el.dataset.index), -1);
     },
     async down(el, ctx) {
-      const { found } = current(ctx);
-      const i = Number(el.dataset.index);
-      if (!found || i >= found.macro.steps.length - 1) return;
-      const s = found.macro.steps;
-      [s[i + 1], s[i]] = [s[i], s[i + 1]];
-      await ctx.commit();
+      await moveItem(ctx, Number(el.dataset.index), 1);
     },
     async 'del-step'(el, ctx) {
       const { found } = current(ctx);
       if (!found) return;
-      found.macro.steps.splice(Number(el.dataset.index), 1);
+      const items = toItems(found.macro.steps);
+      items.splice(Number(el.dataset.index), 1);
+      found.macro.steps = toSteps(items);
       await ctx.commit();
     },
     async delay(el, ctx) {
@@ -305,7 +502,9 @@ export const macrosView = {
   },
 
   // While recording, key presses and clicks in the record box become steps.
+  // "+ Key" also listens for one key (with any Ctrl/Shift/Alt held).
   mount(root, ctx) {
+    if (state.capturingKey) return captureOneKey(ctx);
     if (!state.recording) return;
     /** @param {MacroStep} step */
     const add = (step) => {
@@ -331,13 +530,35 @@ export const macrosView = {
     /** @param {Event} e */
     const onMouse = (e) => {
       e.preventDefault();
+      e.stopPropagation();
       const button = names[/** @type {MouseEvent} */ (e).button] || 'left';
-      add({ type: 'mouse', button });
+      if (!state.mouseHeld.includes(button)) state.mouseHeld.push(button);
+      add({ type: 'mouseDown', button });
+    };
+    // Side buttons don't click anything on screen, so they're recorded
+    // wherever the pointer is.
+    /** @param {MouseEvent} e */
+    const onSide = (e) => {
+      if (e.button !== 3 && e.button !== 4) return;
+      if (pad && pad.contains(/** @type {Node} */ (e.target))) return;
+      onMouse(e);
+    };
+    // A button pressed while recording is let go wherever the pointer is.
+    /** @param {MouseEvent} e */
+    const onUp = (e) => {
+      const button = names[e.button] || 'left';
+      const at = state.mouseHeld.indexOf(button);
+      if (at < 0) return;
+      e.preventDefault();
+      state.mouseHeld.splice(at, 1);
+      add({ type: 'mouseUp', button });
     };
     /** @param {Event} e */
     const noMenu = (e) => e.preventDefault();
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('keyup', onKey, true);
+    window.addEventListener('mousedown', onSide, true);
+    window.addEventListener('mouseup', onUp, true);
     if (pad) {
       pad.addEventListener('mousedown', onMouse);
       pad.addEventListener('contextmenu', noMenu);
@@ -347,15 +568,114 @@ export const macrosView = {
     return () => {
       window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('keyup', onKey, true);
+      window.removeEventListener('mousedown', onSide, true);
+      window.removeEventListener('mouseup', onUp, true);
       if (pad) {
         pad.removeEventListener('mousedown', onMouse);
         pad.removeEventListener('contextmenu', noMenu);
       }
       // Leaving the screen mid-recording stops it and keeps what was recorded.
-      if (state.recording && !location.hash.endsWith('/macros')) {
-        state.recording = false;
-        ctx.commit();
-      }
+      if (state.recording && !location.hash.endsWith('/macros')) stopRecording(ctx);
     };
   },
 };
+
+/**
+ * @param {import('../main.js').Ctx} ctx
+ * @param {boolean} replace  Start over instead of adding at the end.
+ */
+function startRecording(ctx, replace) {
+  const { found } = current(ctx);
+  if (!found) return;
+  if (replace) found.macro.steps = [];
+  state.recording = true;
+  state.capturingKey = false;
+  state.pickingClick = false;
+  state.lastEventAt = 0;
+  state.mouseHeld = [];
+  state.recordFrom = found.macro.steps.length;
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  ctx.rerender();
+}
+
+/** @param {import('../main.js').Ctx} ctx */
+async function stopRecording(ctx) {
+  state.recording = false;
+  const { found } = current(ctx);
+  if (found) {
+    // Keys still held when Stop was clicked are let go at the end.
+    const held = [];
+    for (const s of found.macro.steps.slice(state.recordFrom)) {
+      if (s.type === 'keyDown' && s.key) held.push(s.key);
+      if (s.type === 'keyUp') {
+        const at = held.lastIndexOf(s.key || '');
+        if (at >= 0) held.splice(at, 1);
+      }
+    }
+    for (const key of held.reverse()) found.macro.steps.push({ type: 'keyUp', key });
+    for (const button of state.mouseHeld.reverse()) found.macro.steps.push({ type: 'mouseUp', button });
+  }
+  state.mouseHeld = [];
+  await ctx.commit();
+}
+
+/**
+ * @param {import('../main.js').Ctx} ctx
+ * @param {number} index  Row to move.
+ * @param {number} by  -1 up, 1 down.
+ */
+async function moveItem(ctx, index, by) {
+  const { found } = current(ctx);
+  if (!found) return;
+  const items = toItems(found.macro.steps);
+  const to = index + by;
+  if (to < 0 || to >= items.length) return;
+  [items[index], items[to]] = [items[to], items[index]];
+  found.macro.steps = toSteps(items);
+  await ctx.commit();
+}
+
+/**
+ * Waits for one key for "+ Key". A plain key becomes a press; with Ctrl,
+ * Shift or Alt held it becomes "hold Ctrl, press C, let go of Ctrl".
+ * A modifier pressed and released on its own becomes a press of it.
+ * @param {import('../main.js').Ctx} ctx
+ */
+function captureOneKey(ctx) {
+  /** @param {KeyboardEvent} e */
+  const onKey = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const name = keyName(e);
+    if (e.type === 'keydown' && e.key === 'Escape') {
+      state.capturingKey = false;
+      ctx.rerender();
+      return;
+    }
+    const isModifier = MODIFIERS.includes(name);
+    if (e.type === 'keydown' && isModifier) return;
+    if (e.type === 'keyup' && !isModifier) return;
+    const { found } = current(ctx);
+    state.capturingKey = false;
+    if (!found) return ctx.rerender();
+    /** @type {string[]} */
+    const mods = [];
+    if (!isModifier) {
+      if (e.ctrlKey) mods.push('Ctrl');
+      if (e.shiftKey) mods.push('Shift');
+      if (e.altKey) mods.push('Alt');
+      if (e.metaKey) mods.push('Win');
+    }
+    const steps = found.macro.steps;
+    for (const m of mods) steps.push({ type: 'keyDown', key: m });
+    steps.push({ type: 'keyDown', key: name }, { type: 'keyUp', key: name });
+    for (const m of [...mods].reverse()) steps.push({ type: 'keyUp', key: m });
+    ctx.commit();
+  };
+  window.addEventListener('keydown', onKey, true);
+  window.addEventListener('keyup', onKey, true);
+  return () => {
+    window.removeEventListener('keydown', onKey, true);
+    window.removeEventListener('keyup', onKey, true);
+  };
+}

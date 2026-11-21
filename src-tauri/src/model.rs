@@ -389,10 +389,26 @@ pub enum PlayMode {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum MacroStep {
-    KeyDown { key: String },
-    KeyUp { key: String },
-    Wait { ms: u32 },
-    Mouse { button: String },
+    KeyDown {
+        key: String,
+    },
+    KeyUp {
+        key: String,
+    },
+    Wait {
+        ms: u32,
+    },
+    /// A full click (down and up).
+    Mouse {
+        button: String,
+    },
+    /// A mouse button held down until a matching MouseUp.
+    MouseDown {
+        button: String,
+    },
+    MouseUp {
+        button: String,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

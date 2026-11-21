@@ -3,3 +3,7 @@
 # For the AppImage/portable version, copy this file to /etc/udev/rules.d/
 # and run: sudo udevadm control --reload && sudo udevadm trigger
 KERNEL=="hidraw*", ATTRS{idVendor}=="046d", TAG+="uaccess"
+
+# Lets FreeTheInput send the keys and clicks you assign to mouse buttons
+# (a virtual input device made through /dev/uinput).
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"

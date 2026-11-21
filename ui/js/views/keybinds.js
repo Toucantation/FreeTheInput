@@ -5,7 +5,8 @@ import {
   DEFAULT_MOUSE_BUTTONS, MEDIA_FUNCTIONS, MOUSE_FUNCTIONS,
   allMacros, codeLabel, describeAction, getBinding, keyName, setBinding,
 } from '../model.js';
-import { esc, icon, pageHeader } from '../ui.js';
+import { onMouseButton } from '../api.js';
+import { esc, icon, pageHeader, takeoverCard } from '../ui.js';
 
 /** @typedef {import('../model.js').Profile} Profile */
 /** @typedef {import('../model.js').Action} Action */
@@ -34,6 +35,16 @@ const state = {
   capturing: '',
 };
 
+/**
+ * Set while this screen is open: called when a button is pressed on a mouse
+ * whose buttons FreeTheInput handles, to select that button.
+ * @type {((e: {button: string, down: boolean}) => void) | null}
+ */
+let onPress = null;
+onMouseButton((e) => {
+  if (onPress) onPress(e);
+});
+
 /** @param {import('../main.js').Ctx} ctx */
 function context(ctx) {
   const p = /** @type {Profile} */ (ctx.profile());
@@ -44,7 +55,13 @@ function context(ctx) {
   const list = device === 'mouse' ? p.mouse.bindings : p.keyboard.remaps;
   const input = device === 'mouse' ? state.mouseSel : state.keySel;
   const deviceInfo = ctx.devices.find((d) => d.kind === device);
-  return { p, device, buttons, list, input, deviceName: deviceInfo ? deviceInfo.name : device };
+  // A real Logitech mouse whose buttons FreeTheInput can take over.
+  const logitech = device === 'mouse' && !!mouse && mouse.source === 'logitech' && mouse.supportsButtons;
+  return {
+    p, device, buttons, list, input, logitech,
+    takeover: ctx.store.settings.logitechDpiTakeover,
+    deviceName: deviceInfo ? deviceInfo.name : device,
+  };
 }
 
 /**
@@ -74,7 +91,7 @@ export const keybindsView = {
   nav: 'devices',
 
   render(ctx) {
-    const { p, device, buttons, list, input, deviceName } = context(ctx);
+    const { p, device, buttons, list, input, deviceName, logitech, takeover } = context(ctx);
     const base = `#/profile/${encodeURIComponent(p.id)}`;
     const binding = input ? getBinding(list, input) : undefined;
     const action = binding ? binding.action : /** @type {Action} */ ({ type: 'default' });
@@ -101,7 +118,7 @@ export const keybindsView = {
         .join('');
       left = `
         <section class="card" aria-labelledby="btns-h">
-          <div class="card-head"><h2 id="btns-h">Buttons</h2><span class="muted small">Pick a button to change it</span></div>
+          <div class="card-head"><h2 id="btns-h">Buttons</h2><span class="muted small">${logitech && takeover ? 'Pick a button, or press it on your mouse' : 'Pick a button to change it'}</span></div>
           <div class="row wrap gap-24">
             <div class="mouse-map">
               <svg aria-hidden="true" width="200" height="300" viewBox="0 0 200 300" fill="none">
@@ -140,9 +157,15 @@ export const keybindsView = {
         </section>`;
     }
 
+    if (logitech) {
+      left = `<div class="stack gap-24">${takeoverCard(takeover, deviceName)}${left}</div>`;
+    }
+
     // Right side: what the selected input does.
     let right;
-    if (!input) {
+    if (logitech && input === 'left') {
+      right = `<section class="card"><span class="eyebrow">Assign</span><h2>Left button</h2><p class="muted">The left button always clicks, so you can never lose it. Pick another button to change it.</p></section>`;
+    } else if (!input) {
       right = `<section class="card"><h2>Assign</h2><p class="muted">Pick a key on the left, or add one with “Change a key”.</p></section>`;
     } else {
       const cats = CATEGORIES.map(
@@ -210,6 +233,7 @@ export const keybindsView = {
             <h2 id="assign-h">${esc(inputLabel(device, input, buttons))}</h2>
             <span class="muted">Now: ${esc(bindingText(ctx, p, binding))}</span>
           </div>
+          ${logitech && !takeover ? '<div class="notice">Saved in this profile. Turn on <b>Control from FreeTheInput</b> to use it on your mouse.</div>' : ''}
           <div class="opt-grid" style="grid-template-columns:repeat(3,minmax(0,1fr))" role="radiogroup" aria-label="Action type">${cats}</div>
           ${panel}
           <div class="field">
@@ -241,6 +265,10 @@ export const keybindsView = {
   },
 
   actions: {
+    async takeover(_el, ctx) {
+      ctx.store.settings.logitechDpiTakeover = !ctx.store.settings.logitechDpiTakeover;
+      await ctx.commit();
+    },
     select(el, ctx) {
       const { device } = context(ctx);
       const input = el.dataset.input || '';
@@ -342,6 +370,19 @@ export const keybindsView = {
       ctx.commit();
     };
     window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
+    // Pressing a button on the mouse selects it (not the left button: that's
+    // how you click around this screen).
+    onPress = (e) => {
+      const { device, buttons } = context(ctx);
+      if (!e.down || e.button === 'left' || device !== 'mouse' || state.capturing) return;
+      if (!buttons.some((b) => b.id === e.button) || state.mouseSel === e.button) return;
+      state.mouseSel = e.button;
+      state.cat = '';
+      ctx.rerender();
+    };
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      onPress = null;
+    };
   },
 };

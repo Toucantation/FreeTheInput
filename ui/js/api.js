@@ -118,6 +118,17 @@ export function onDevicesChanged(callback) {
   }
 }
 
+/**
+ * Calls back when a button is pressed or released on a mouse whose buttons
+ * FreeTheInput handles (desktop app only).
+ * @param {(e: {button: string, down: boolean}) => void} callback
+ */
+export function onMouseButton(callback) {
+  if (isDesktop && tauri.event && tauri.event.listen) {
+    tauri.event.listen('mouse-button', (/** @type {any} */ e) => callback(e.payload));
+  }
+}
+
 /** @returns {Promise<AppInfo>} */
 export async function appInfo() {
   if (isDesktop) return invoke('app_info');
