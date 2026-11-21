@@ -237,7 +237,7 @@ function stepRows(items, mode, gap) {
     .map(({ it, i }, k) => {
       const row = itemRow(it, i, k === 0, k === shown.length - 1, mode, gap);
       const between = mode === 'fixed' && k < shown.length - 1
-        ? `<div class="step wait gap-row"><span class="what">Wait</span><span class="value gap-ms" style="flex:0 1 auto">${gap} ms</span><span class="muted small grow">same gap · change it in 3. Timing</span></div>`
+        ? `<div class="step wait gap-row"><span class="what">Wait</span><span class="value gap-ms" style="flex:0 1 auto">${gap} ms</span><span class="muted small grow">(Same gap currently selected in 3. Timing)</span></div>`
         : '';
       return row + between;
     })
