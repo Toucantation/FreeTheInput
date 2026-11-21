@@ -173,15 +173,19 @@ fn add_game_profile(app: &AppHandle, game: &Game) -> bool {
         {
             profile.art = None;
         }
-        // Shared macros deleted from the profile it copies stay deleted here.
+        let before = store.shared_macros.clone();
+        // Shared macros deleted from the profile it copies stay deleted here,
+        // and macros shared with some profiles include the copy.
         for m in &mut store.shared_macros {
             if m.hidden_in.contains(&base.id) {
                 m.hidden_in.push(profile.id.clone());
             }
         }
+        store.share_like(&base.id, &profile.id);
         store.profiles.push(profile);
         if state.persist(&store).is_err() {
             store.profiles.pop();
+            store.shared_macros = before;
             return false;
         }
     }

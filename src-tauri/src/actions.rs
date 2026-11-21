@@ -47,6 +47,7 @@ impl Setup {
                 .collect(),
             macros: shared
                 .iter()
+                .filter(|m| m.shared_with(&profile.id))
                 .chain(&profile.macros)
                 .map(|m| (m.id.clone(), m.clone()))
                 .collect(),
@@ -651,6 +652,22 @@ mod tests {
         assert_eq!(e.stage, 0);
     }
 
+    #[test]
+    fn shared_macros_only_in_their_profiles() {
+        let p = profile_with(vec![("g6", Action::Macro { id: "m1".into() })]);
+        let mut m = macro_of(PlayMode::Once, DelayMode::NoDelay, tap("A"));
+        m.profiles = Some(vec!["someone-else".into()]);
+        assert!(!Setup::from_profile(&p, &[m.clone()])
+            .macros
+            .contains_key("m1"));
+        m.profiles = Some(vec![p.id.clone()]);
+        assert!(Setup::from_profile(&p, &[m.clone()])
+            .macros
+            .contains_key("m1"));
+        m.profiles = None;
+        assert!(Setup::from_profile(&p, &[m]).macros.contains_key("m1"));
+    }
+
     fn macro_of(play_mode: PlayMode, delay_mode: DelayMode, steps: Vec<MacroStep>) -> Macro {
         Macro {
             id: "m1".into(),
@@ -660,6 +677,7 @@ mod tests {
             play_mode,
             steps,
             hidden_in: Vec::new(),
+            profiles: None,
         }
     }
 
