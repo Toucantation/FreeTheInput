@@ -72,13 +72,43 @@ export function segmented(o) {
   return `<div class="seg" role="radiogroup" ${name}>${buttons}</div>`;
 }
 
+const DEVICE_KEY = 'freetheinput.lastDevice';
+
+/**
+ * The device last picked on Map Keybinds or Manage Lighting ('mouse',
+ * 'keyboard' or 'both'), so the page links open on it. Kept between runs.
+ * @returns {'mouse'|'keyboard'|'both'}
+ */
+export function lastDevice() {
+  try {
+    const d = localStorage.getItem(DEVICE_KEY);
+    if (d === 'keyboard' || d === 'both') return d;
+  } catch {
+    // Storage unavailable: fall back to the mouse.
+  }
+  return 'mouse';
+}
+
+/** @param {'mouse'|'keyboard'|'both'} device */
+export function rememberDevice(device) {
+  try {
+    localStorage.setItem(DEVICE_KEY, device);
+  } catch {
+    // Remembering is a convenience; nothing to do.
+  }
+}
+
 /** The pages of a profile, for the links next to a page's title. */
-const PROFILE_PAGES = [
-  { id: 'dpi', label: 'Manage DPI', href: 'dpi' },
-  { id: 'keybinds', label: 'Map Keybinds', href: 'keybinds?device=mouse' },
-  { id: 'macros', label: 'Manage Macros', href: 'macros' },
-  { id: 'lighting', label: 'Manage Lighting', href: 'lighting?device=mouse' },
-];
+function profilePages() {
+  const d = lastDevice();
+  return [
+    { id: 'dpi', label: 'Manage DPI', href: 'dpi' },
+    // Map Keybinds has no "both": the keyboard if that was last, else the mouse.
+    { id: 'keybinds', label: 'Map Keybinds', href: `keybinds?device=${d === 'keyboard' ? 'keyboard' : 'mouse'}` },
+    { id: 'macros', label: 'Manage Macros', href: 'macros' },
+    { id: 'lighting', label: 'Manage Lighting', href: `lighting?device=${d}` },
+  ];
+}
 
 /**
  * Links to a profile's other pages and Done, for pageHeader's `nav`.
@@ -86,7 +116,7 @@ const PROFILE_PAGES = [
  * @param {'dpi'|'keybinds'|'macros'|'lighting'} current  The page shown now (left out).
  */
 export function profileNav(base, current) {
-  return `${PROFILE_PAGES.filter((p) => p.id !== current)
+  return `${profilePages().filter((p) => p.id !== current)
     .map((p) => `<a class="btn small" href="${base}/${p.href}">${p.label}</a>`)
     .join('')}<a class="btn small primary" href="${base}">Done</a>`;
 }
