@@ -127,6 +127,15 @@ function combine(items) {
   return items;
 }
 
+/**
+ * "1 step", "5 steps": counted as the rows the editor shows.
+ * @param {MacroStep[]} steps
+ */
+function stepCount(steps) {
+  const n = toItems(steps).length;
+  return `${n} ${n === 1 ? 'step' : 'steps'}`;
+}
+
 /** @param {Item[]} items */
 const toSteps = (items) => items.flatMap((it) => it.steps);
 
@@ -226,12 +235,18 @@ export const macrosView = {
             <span class="row gap-8"><span class="title">${esc(macro.name)}</span>${shared ? '<span class="badge soft">Shared</span>' : ''}</span>
             <span class="sub">${uses.length ? esc(uses.join(', ')) : 'Not assigned yet'}</span>
           </span>
-          <span class="muted small" style="white-space:nowrap">${macro.steps.length} steps</span>
+          <span class="muted small" style="white-space:nowrap">${stepCount(macro.steps)}</span>
         </button>`;
       })
       .join('');
 
-    let editor = `<section class="card grow"><div class="empty">No macros yet. Click “New macro” to make one.</div></section>`;
+    let editor = `
+      <section class="card" style="flex:999 1 520px;min-width:0">
+        <div class="empty-box">
+          <span>No macros yet. Click “New macro” to make one.</span>
+          <button type="button" class="btn primary" data-action="new">${icon('plus', 18)} New macro</button>
+        </div>
+      </section>`;
     if (found) {
       const { macro, shared } = found;
       const uses = macroUsage(ctx.store, macro.id, buttons);
@@ -332,21 +347,24 @@ export const macrosView = {
         backLabel: 'Back to Edit Profile',
         eyebrow: `Edit Profile (${p.name})`,
         title: 'Manage Macros',
-        right: `<button type="button" class="btn primary" data-action="new">${icon('plus', 18)} New macro</button>`,
+        nav: `
+          <a class="btn small" href="${base}/dpi">Manage DPI</a>
+          <a class="btn small" href="${base}/keybinds?device=mouse">Map Keybinds</a>
+          <a class="btn small" href="${base}/lighting?device=mouse">Manage Lighting</a>
+          <a class="btn small primary" href="${base}">Done</a>`,
       })}
       <div class="row wrap gap-24" style="align-items:flex-start">
-        <section class="card" style="flex:1 1 300px;max-width:100%" aria-labelledby="lib-h">
+        <section class="card" style="flex:0 1 280px;max-width:100%" aria-labelledby="lib-h">
           <h2 id="lib-h">Your macros</h2>
-          <div class="stack gap-8">${library || '<p class="muted">Nothing here yet.</p>'}</div>
+          ${library
+            ? `<div class="stack gap-8">${library}</div>
+               <button type="button" class="btn dashed" data-action="new">${icon('plus', 16)} New macro</button>`
+            : '<span class="muted small">Nothing here yet</span>'}
         </section>
         ${editor}
       </div>
       <div class="footer-bar">
         <span class="status"><span class="dot"></span>Assign a macro to a button from Map Keybinds</span>
-        <div class="row gap-12">
-          <a class="btn" href="${base}/keybinds?device=mouse">Map Keybinds</a>
-          <a class="btn primary" href="${base}">Done</a>
-        </div>
       </div>`;
   },
 
