@@ -103,7 +103,7 @@ export const settingsView = {
           <div class="setting-row">
             <div class="stack gap-4">
               <span class="label" id="logi-l">Logitech devices (direct)</span>
-              <span class="muted small">Lighting for Logitech mice and keyboards over USB or their wireless receiver, no OpenRGB needed. Close Logitech G Hub while using this.</span>
+              <span class="muted small">Lighting, DPI, polling rate and buttons for Logitech mice and keyboards over USB or their wireless receiver, no OpenRGB needed. Close Logitech G Hub while using this. Turning it off gives your mouse its own settings back.</span>
             </div>
             ${toggle({ action: 'logitech', checked: s.logitechEnabled, labelledBy: 'logi-l' })}
           </div>
@@ -188,7 +188,7 @@ export const settingsView = {
             </div>
             ${toggle({ action: 'demo', checked: s.demoDevices, labelledBy: 'demo-l' })}
           </div>
-          <p class="muted small">DPI, polling rate, button mapping and macros work on Logitech mice with built-in profiles (like the G903): turn on <b>Control from FreeTheInput</b> under Manage DPI or Map Keybinds in a profile. Changed keyboard keys work on any keyboard on Windows (Linux is coming).</p>
+          <p class="muted small">FreeTheInput sets DPI, polling rate, buttons and macros on Logitech mice with built-in profiles (like the G903) while it's running; closing it gives the mouse its own settings back. Changed keyboard keys work on any keyboard on Windows (Linux is coming).</p>
           ${ctx.lastApply.length ? `
           <details class="notice">
             <summary style="cursor:pointer;font-weight:600;color:#fff">Last sent to your devices</summary>

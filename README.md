@@ -20,11 +20,11 @@ FreeTheInput talks to Logitech mice and keyboards itself, over USB or through th
 - Works with devices that have HID++ **Color LED Effects** (0x8070) or the newer **RGB Effects** (0x8071): mice such as the G903 HERO and keyboards such as the **G915 X** (static color, breathing, color cycle, color wave and off, on the keys and the logo). OpenRGB isn't needed for these; a device FreeTheInput controls directly isn't also controlled through OpenRGB. **Reactive** and **Spectrum wave** on keyboards with per-key lighting (0x8081, e.g. the G915 X) are drawn by FreeTheInput, since the keyboard's own versions don't run under software control. Spectrum wave is a rainbow scrolling left to right (Speed: one pass every 10 s to every 1 s). Reactive: keys glow softly, and each key you press lights up and sends a ripple across the keyboard (Windows; the keyboard's own ripple doesn't run under software control). Lighting is re-sent every 30 s in case a device goes back to its own.
 - Lighting is written to the device's **RAM only**, never its built-in memory, so nothing wears out. The profile is sent again whenever needed.
 - **Close Logitech G Hub** while using FreeTheInput, or the two will fight over the lights.
-- **Control from FreeTheInput** (off by default): turn it on under **Manage DPI** or **Map Keybinds** in a profile. The mouse leaves its built-in profile for computer control (Onboard Profiles 0x8100), and FreeTheInput sets:
+- **Mice are controlled by FreeTheInput** while it runs: the mouse leaves its built-in profile for computer control (Onboard Profiles 0x8100), and FreeTheInput sets:
   - **DPI and polling rate** (Adjustable DPI 0x2201, Report Rate 0x8060): the active stage and polling rate.
-  - **Buttons and macros** (Mouse Button Spy 0x8110), for mice with built-in profiles like the G903. A button you change stops sending its normal click, and FreeTheInput does what you picked: a keystroke, a mouse function (including DPI up/down/cycle), a media key, a program, a macro, or nothing. Buttons left on Default keep working normally. The left button can't be changed, so you can always click. With control on, pressing a button on the mouse selects it in Map Keybinds.
+  - **Buttons and macros** (Mouse Button Spy 0x8110), for mice with built-in profiles like the G903. A button you change stops sending its normal click, and FreeTheInput does what you picked: a keystroke, a mouse function (including DPI up/down/cycle), a media key, a program, a macro, or nothing. Buttons left on Default keep working normally. The left button can't be changed, so you can always click. Pressing a button on the mouse selects it in Map Keybinds.
   - **Sniper mode**: hold its button for the sniper DPI.
-  - Turning control off, or closing FreeTheInput, gives the mouse its own buttons and built-in profile back. In host mode the mouse's own DPI button does nothing until you set it, for example to **DPI cycle**.
+  - Closing FreeTheInput (or turning off Logitech devices in Settings) gives the mouse its own buttons and built-in profile back. In host mode the mouse's own DPI button does nothing until you set it, for example to **DPI cycle**.
   - Keys and clicks are sent like a real keyboard (SendInput on Windows; a virtual input device through `/dev/uinput` on Linux, which the udev rule allows). Windows doesn't let them reach programs running as administrator unless FreeTheInput also runs as administrator.
 - When a wireless device wakes up or reconnects, FreeTheInput sends it the active profile again. A mouse under control is also checked every 15 seconds. If a device still looks stuck, move it and click **Refresh**.
 - If a device is controlled directly, FreeTheInput doesn't also control it through OpenRGB.
@@ -35,7 +35,7 @@ Something not working? Go to **Settings → Devices → Run Logitech diagnostics
 
 ## Changing keyboard keys
 
-**Map Keybinds → Keyboard** changes what a key does: another key or combination, a mouse function (including DPI up/down/cycle for a controlled mouse), a media key, a program, a macro, or nothing. Every other key works as normal.
+**Map Keybinds → Keyboard** changes what a key does: another key or combination, a mouse function (including DPI up/down/cycle for a Logitech mouse), a media key, a program, a macro, or nothing. Every other key works as normal.
 
 - **Windows:** works with any keyboard, in every program, while FreeTheInput is running (a low-level keyboard hook). Programs running as administrator only see the change if FreeTheInput runs as administrator too.
 - **Linux:** not yet. Changes are saved in the profile.

@@ -2,7 +2,7 @@
 // Manage DPI: sensitivity stages, sniper mode and tracking options.
 
 import { DEFAULT_MOUSE_BUTTONS, DPI_STAGE_COLORS, MAX_DPI, MAX_DPI_STAGES, MIN_DPI, POLLING_RATES, defaultMouse } from '../model.js';
-import { esc, icon, pageHeader, profileNav, rememberDevice, segmented, takeoverCard, toggle } from '../ui.js';
+import { esc, icon, pageHeader, profileNav, rememberDevice, segmented, toggle } from '../ui.js';
 
 /** @param {import('../main.js').Ctx} ctx */
 function mouseInfo(ctx) {
@@ -114,7 +114,6 @@ export const dpiView = {
         </section>
 
         <div class="stack gap-24">
-          ${info.logitech ? takeoverCard(ctx.store.settings.logitechDpiTakeover, info.name) : ''}
           <section class="card" aria-labelledby="sniper-h">
             <div class="setting-row">
               <div class="stack gap-4">
@@ -150,7 +149,7 @@ export const dpiView = {
               <span class="label" id="snap-l">Angle snapping</span>
               ${toggle({ action: 'snap', checked: m.angleSnapping, labelledBy: 'snap-l' })}
             </div>
-            ${info.real ? `<p class="muted small">${info.logitech ? 'Sniper mode works while Control from FreeTheInput is on. ' : ''}Lift-off distance and angle snapping are saved in the profile but not sent to real mice yet.</p>` : ''}
+            ${info.real ? `<p class="muted small">Lift-off distance and angle snapping are saved in the profile but not sent to real mice yet.</p>` : ''}
           </section>
 
           <section class="card" aria-labelledby="test-h">
@@ -245,10 +244,6 @@ export const dpiView = {
       const p = ctx.profile();
       if (!p) return;
       p.mouse.angleSnapping = !p.mouse.angleSnapping;
-      await ctx.commit();
-    },
-    async takeover(_el, ctx) {
-      ctx.store.settings.logitechDpiTakeover = !ctx.store.settings.logitechDpiTakeover;
       await ctx.commit();
     },
     async reset(_el, ctx) {

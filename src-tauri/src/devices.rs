@@ -259,14 +259,11 @@ pub fn apply(
         log.extend(logitech::apply_gkeys(&found, gkeys_changed));
         let m = &profile.mouse;
         let host = logitech::HostRequest {
-            takeover: settings.logitech_dpi_takeover,
+            // FreeTheInput always runs Logitech mice; closing it hands them back.
+            takeover: true,
             dpi: m.dpi_stages.get(m.active_dpi_stage).copied().unwrap_or(800),
             rate_hz: m.polling_rate_hz,
-            captured: if settings.logitech_dpi_takeover {
-                setup.captured()
-            } else {
-                Vec::new()
-            },
+            captured: setup.captured(),
         };
         // Mode first: switching it can clear a mouse's lights, so those mice
         // get their lighting again just below.
@@ -285,6 +282,13 @@ pub fn apply(
             &|key, req| remember_sent(&state.sent, key, req),
         ));
         capturing = !host.captured.is_empty() && found.iter().any(|f| f.buttons.is_some());
+    } else if logitech::hand_back_all() {
+        // Logitech devices turned off in Settings: mice get their own
+        // settings back, and are taken again (from scratch) if it's turned on.
+        if let Ok(mut dpi) = state.sent_dpi.lock() {
+            dpi.clear();
+        }
+        log.push("Logitech: mice are back on their built-in profiles".to_string());
     }
     // What changed buttons and keys do (actions.rs), and which keyboard keys
     // are changed (kbhook.rs).

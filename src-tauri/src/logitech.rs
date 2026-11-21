@@ -1298,18 +1298,22 @@ fn hand_back(
     }
 }
 
-/// Hands every mouse back to its built-in profile (when the app closes).
-pub fn hand_back_all() {
+/// Hands every mouse back to its built-in profile (when the app closes, or
+/// Logitech devices are turned off). Returns whether any mouse was controlled.
+pub fn hand_back_all() -> bool {
     let keys: Vec<(String, CString, u8, Option<u8>)> = match controlled().lock() {
         Ok(c) => c
             .iter()
             .map(|(k, e)| (k.clone(), e.path.clone(), e.slot, e.dpi.profiles))
             .collect(),
-        Err(_) => return,
+        Err(_) => return false,
     };
-    let Ok(api) = api() else { return };
+    if keys.is_empty() {
+        return false;
+    }
+    let api = api().ok();
     for (key, path, slot, profiles) in keys {
-        if let Ok(d) = api.open_path(&path) {
+        if let Some(d) = api.as_ref().and_then(|a| a.open_path(&path).ok()) {
             let mut t = HidTransport(d);
             let mut dev = HidppDevice {
                 transport: &mut t,
@@ -1319,6 +1323,14 @@ pub fn hand_back_all() {
             let _ = hand_back(&mut dev, &key, profiles);
         }
     }
+    // A mouse that couldn't be reached is let go too: it goes back to its
+    // built-in profile on its own when it's next switched on.
+    if let Ok(mut c) = controlled().lock() {
+        for (_, e) in c.drain() {
+            e.stop.store(true, Ordering::SeqCst);
+        }
+    }
+    true
 }
 
 /// Sets a controlled mouse's DPI right away (DPI buttons, sniper mode).
