@@ -15,6 +15,7 @@ mod model;
 mod notify;
 mod openrgb;
 mod portable;
+mod reactive;
 mod single;
 mod store;
 mod switcher;
@@ -119,6 +120,7 @@ fn main() {
                 actions::release_all();
                 logitech::hand_back_all();
                 logitech::release_gkeys();
+                reactive::stop_all();
             }
         });
 }

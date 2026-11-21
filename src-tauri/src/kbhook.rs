@@ -9,7 +9,42 @@
 //! Linux: not yet (it needs exclusive access to the keyboard device).
 
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{OnceLock, RwLock};
+
+/// Told about every physical key press and release (KeyboardEvent.code,
+/// down) while watching is on: used for reactive lighting.
+pub type KeyListener = Box<dyn Fn(&'static str, bool) + Send + Sync>;
+
+static LISTENER: OnceLock<KeyListener> = OnceLock::new();
+static WATCHING: AtomicBool = AtomicBool::new(false);
+
+/// Sets who hears about key presses (once, at start-up).
+pub fn set_key_listener(listener: KeyListener) {
+    let _ = LISTENER.set(listener);
+}
+
+/// Starts or stops telling the listener about key presses. Returns a note
+/// when that isn't possible here.
+pub fn watch_keys(on: bool) -> Option<String> {
+    WATCHING.store(on, Ordering::SeqCst);
+    if !on {
+        return None;
+    }
+    #[cfg(windows)]
+    {
+        win::install()
+    }
+    #[cfg(not(windows))]
+    {
+        Some("Reactive lighting needs Windows for now.".into())
+    }
+}
+
+/// Whether key presses can be watched on this system.
+pub fn can_watch_keys() -> bool {
+    cfg!(windows)
+}
 
 /// Physical keys (KeyboardEvent.code) the active profile changes.
 fn remapped() -> &'static RwLock<HashSet<String>> {
@@ -51,10 +86,11 @@ mod win {
     use std::sync::{Mutex, OnceLock};
     use std::thread;
 
-    use super::{input_id, remapped};
+    use super::{input_id, remapped, LISTENER, WATCHING};
     use crate::actions;
     use crate::inject::SIGNATURE;
     use crate::keys;
+    use std::sync::atomic::Ordering;
 
     const WH_KEYBOARD_LL: i32 = 13;
     const HC_ACTION: i32 = 0;
@@ -114,6 +150,23 @@ mod win {
         })
     }
 
+    /// Key events for the key listener (reactive lighting), on their own
+    /// worker so the hook answers Windows quickly.
+    fn watch_queue() -> &'static Mutex<Sender<(&'static str, bool)>> {
+        static Q: OnceLock<Mutex<Sender<(&'static str, bool)>>> = OnceLock::new();
+        Q.get_or_init(|| {
+            let (tx, rx) = mpsc::channel::<(&'static str, bool)>();
+            thread::spawn(move || {
+                while let Ok((code, down)) = rx.recv() {
+                    if let Some(listener) = LISTENER.get() {
+                        listener(code, down);
+                    }
+                }
+            });
+            Mutex::new(tx)
+        })
+    }
+
     extern "system" fn hook(code: i32, wparam: usize, lparam: isize) -> isize {
         if code == HC_ACTION && lparam != 0 {
             // SAFETY: for WH_KEYBOARD_LL, lparam points at a KBDLLHOOKSTRUCT.
@@ -122,6 +175,12 @@ mod win {
             if !ours {
                 let extended = info.flags & LLKHF_EXTENDED != 0;
                 if let Some(name) = keys::code_for_scan(info.scan_code as u16, extended) {
+                    if WATCHING.load(Ordering::Relaxed) {
+                        let down = wparam == WM_KEYDOWN || wparam == WM_SYSKEYDOWN;
+                        if let Ok(q) = watch_queue().lock() {
+                            let _ = q.send((name, down));
+                        }
+                    }
                     let changed = remapped().read().map(|r| r.contains(name)).unwrap_or(false);
                     if changed {
                         let down = wparam == WM_KEYDOWN || wparam == WM_SYSKEYDOWN;

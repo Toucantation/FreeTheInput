@@ -19,6 +19,7 @@ use crate::hidpp::{
     self, feature, Device as HidppDevice, DpiRange, LedFeature, LedZone, Transport,
 };
 use crate::openrgb::{LightingRequest, Look};
+use crate::reactive;
 
 pub const VENDOR_ID: u16 = 0x046D;
 const HIDPP_USAGE_PAGE: u16 = 0xFF00;
@@ -44,7 +45,12 @@ fn api() -> Result<std::sync::MutexGuard<'static, HidApi>, String> {
     }
 }
 
-struct HidTransport(HidDevice);
+pub struct HidTransport(HidDevice);
+
+/// Opens a device's interface for talking HID++ to it (reactive lighting).
+pub fn open_transport(path: &CString) -> Option<HidTransport> {
+    api().ok()?.open_path(path).ok().map(HidTransport)
+}
 
 impl Transport for HidTransport {
     fn write(&mut self, report: &[u8]) -> Result<(), String> {
@@ -132,6 +138,9 @@ pub struct Found {
     pub rgb_index: Option<u8>,
     /// G-keys on keyboards.
     pub gkeys: Option<GkeyCaps>,
+    /// Per-key lighting (0x8081) on keyboards: feature index and the zones
+    /// it has. Used for reactive lighting.
+    pub per_key: Option<(u8, Vec<u8>)>,
 }
 
 /// How a keyboard reports its G-keys.
@@ -423,6 +432,14 @@ fn probe_slot(
         _ => None,
     };
 
+    let per_key = match (kind, dev.feature_index(feature::PER_KEY_LIGHTING_V2)?) {
+        (0, Some(index)) => match dev.per_key_zones(index) {
+            Ok(zones) if !zones.is_empty() => Some((index, zones)),
+            _ => None,
+        },
+        _ => None,
+    };
+
     if lighting.is_none() && dpi.is_none() && rgb_index.is_none() && gkeys.is_none() {
         return Ok(None);
     }
@@ -443,6 +460,7 @@ fn probe_slot(
         status_index,
         rgb_index,
         gkeys,
+        per_key,
     }))
 }
 
@@ -858,6 +876,32 @@ pub fn apply(
                 lines.push(format!("{} ({kind}): unchanged", f.name));
                 continue;
             }
+            // Reactive on a per-key keyboard: FreeTheInput draws it.
+            if req.look == Look::Reactive && f.is_keyboard() && reactive::available() {
+                if let (Some((per_key_index, zones)), LedFeature::RgbEffects { .. }) =
+                    (&f.per_key, lighting.feature)
+                {
+                    forget_lighting(&key);
+                    let target = reactive::Target {
+                        path: f.path.clone(),
+                        slot: f.slot,
+                        rgb_index: lighting.index,
+                        per_key_index: *per_key_index,
+                        zones: zones.clone(),
+                    };
+                    let note = reactive::start(&key, target, reactive::Style::from_request(&req));
+                    done(key, req);
+                    lines.push(match note {
+                        None => format!(
+                            "{} ({kind}, direct): Reactive (keys light up as you type)",
+                            f.name
+                        ),
+                        Some(n) => format!("{} ({kind}, direct): {n}", f.name),
+                    });
+                    continue;
+                }
+            }
+            reactive::stop(&key);
             let mut dev = HidppDevice {
                 transport: &mut t,
                 index: f.slot,
@@ -911,6 +955,12 @@ fn remember_lighting(key: &str, f: &Found, caps: &LightingCaps, req: LightingReq
                 req,
             },
         );
+    }
+}
+
+fn forget_lighting(key: &str) {
+    if let Ok(mut shown) = shown_lighting().lock() {
+        shown.remove(key);
     }
 }
 
@@ -2610,6 +2660,7 @@ mod tests {
             status_index: None,
             rgb_index: None,
             gkeys: None,
+            per_key: None,
         };
         let req = HostRequest {
             takeover: true,
@@ -2668,6 +2719,7 @@ mod tests {
             status_index: None,
             rgb_index: None,
             gkeys: None,
+            per_key: None,
         };
         assert!(f.is_mouse() && !f.is_keyboard());
         f.kind = 0;
