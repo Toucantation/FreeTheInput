@@ -2,7 +2,7 @@
 // Manage Lighting: effect, color, brightness and speed for each device.
 
 import { EFFECTS, SWATCHES } from '../model.js';
-import { esc, keyboardSvg, mouseSvg, pageHeader, segmented, toggle } from '../ui.js';
+import { esc, keyboardSvg, mouseSvg, pageHeader, profileNav, segmented, toggle } from '../ui.js';
 
 /** @typedef {import('../model.js').Lighting} Lighting */
 
@@ -90,6 +90,7 @@ export const lightingView = {
         backLabel: 'Back to Edit Profile',
         eyebrow: `Edit Profile (${p.name})`,
         title: 'Manage Lighting',
+        nav: profileNav(base, 'lighting'),
         right: segmented({
           action: 'target',
           value: t,
@@ -142,7 +143,6 @@ export const lightingView = {
 
       <div class="footer-bar">
         <span class="status"><span class="dot"></span>${t === 'both' ? 'Editing mouse and keyboard together' : `Editing the ${t} only`}</span>
-        <a class="btn primary" href="${base}">Done</a>
       </div>`;
   },
 

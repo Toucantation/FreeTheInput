@@ -2,7 +2,7 @@
 // Manage DPI: sensitivity stages, sniper mode and tracking options.
 
 import { DEFAULT_MOUSE_BUTTONS, DPI_STAGE_COLORS, MAX_DPI, MAX_DPI_STAGES, MIN_DPI, POLLING_RATES, defaultMouse } from '../model.js';
-import { esc, icon, pageHeader, segmented, takeoverCard, toggle } from '../ui.js';
+import { esc, icon, pageHeader, profileNav, segmented, takeoverCard, toggle } from '../ui.js';
 
 /** @param {import('../main.js').Ctx} ctx */
 function mouseInfo(ctx) {
@@ -93,6 +93,7 @@ export const dpiView = {
         backLabel: 'Back to Edit Profile',
         eyebrow: `Edit Profile (${p.name})`,
         title: 'Manage DPI',
+        nav: profileNav(base, 'dpi'),
         right: `<span class="chip">Mouse · ${esc(info.name)}</span>`,
       })}
 
@@ -164,7 +165,6 @@ export const dpiView = {
         <span class="status"><span class="dot"></span>Changes save as you make them</span>
         <div class="row gap-12">
           <button type="button" class="btn" data-action="reset">Reset to default</button>
-          <a class="btn primary" href="${base}">Done</a>
         </div>
       </div>`;
   },
