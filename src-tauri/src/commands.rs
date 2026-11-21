@@ -31,12 +31,13 @@ pub fn save_store(
     let mut next = store;
     next.normalize();
     next.validate()?;
-    let was_starting = state
-        .store
-        .lock()
-        .map_err(lock_error)?
-        .settings
-        .start_with_computer;
+    let (was_starting, was_active) = {
+        let current = state.store.lock().map_err(lock_error)?;
+        (
+            current.settings.start_with_computer,
+            current.active_profile_id.clone(),
+        )
+    };
     if next.settings.start_with_computer != was_starting {
         if let Err(e) = autostart::set(next.settings.start_with_computer) {
             // Keep the switch showing what's really set up.
@@ -50,6 +51,11 @@ pub fn save_store(
         *current = next.clone();
     }
     tray::refresh(&app);
+    if next.active_profile_id != was_active {
+        if let Some(p) = next.profile(&next.active_profile_id) {
+            crate::notify::profile_active(&app, &p.name);
+        }
+    }
     Ok(next)
 }
 

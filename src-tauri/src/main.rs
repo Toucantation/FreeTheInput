@@ -12,6 +12,7 @@ mod kbhook;
 mod keys;
 mod logitech;
 mod model;
+mod notify;
 mod openrgb;
 mod portable;
 mod single;
@@ -30,6 +31,7 @@ fn main() {
     let minimized = std::env::args().any(|a| a == autostart::MINIMIZED_ARG);
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(move |app| {
             let portable_dir = portable::data_dir();
             let config_dir = match &portable_dir {

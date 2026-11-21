@@ -173,6 +173,12 @@ fn add_game_profile(app: &AppHandle, game: &Game) -> bool {
         {
             profile.art = None;
         }
+        // Shared macros deleted from the profile it copies stay deleted here.
+        for m in &mut store.shared_macros {
+            if m.hidden_in.contains(&base.id) {
+                m.hidden_in.push(profile.id.clone());
+            }
+        }
         store.profiles.push(profile);
         if state.persist(&store).is_err() {
             store.profiles.pop();
@@ -257,20 +263,25 @@ fn run(app: AppHandle) {
 /// window and the tray.
 pub fn set_active(app: &AppHandle, id: &str) {
     let state = app.state::<AppState>();
-    let (settings, profile, shared) = {
+    let (settings, profile, shared, changed) = {
         let Ok(mut store) = state.store.lock() else {
             return;
         };
+        let changed = store.active_profile_id != id;
         store.active_profile_id = id.to_string();
         let _ = state.persist(&store);
         (
             store.settings.clone(),
             store.profile(id).cloned(),
             store.shared_macros.clone(),
+            changed,
         )
     };
     if let Some(profile) = profile {
         let _ = devices::apply(&settings, &profile, &shared, &state.sources);
+        if changed {
+            crate::notify::profile_active(app, &profile.name);
+        }
     }
     let _ = app.emit(STORE_EVENT, ());
     crate::tray::refresh(app);
