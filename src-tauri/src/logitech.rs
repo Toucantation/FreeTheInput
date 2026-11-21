@@ -1519,26 +1519,60 @@ fn describe_controls(out: &mut String, dev: &mut HidppDevice) {
     }
 }
 
-/// One report heard while listening.
+/// One thing heard while listening: a report, or a note such as "lost the
+/// interface" when another program (like G HUB) resets the device.
 struct Heard {
     at: Duration,
     source: usize,
-    bytes: Vec<u8>,
+    what: Result<Vec<u8>, String>,
 }
 
-/// Which listening threads opened their interface, and why not.
-type OpenNotes = Arc<Mutex<Vec<(usize, Result<(), String>)>>>;
+/// An interface to listen to, and how to find it again if it disappears.
+struct Source {
+    path: CString,
+    label: String,
+    product_id: u16,
+    interface: i32,
+    usage_page: u16,
+    usage: u16,
+}
+
 /// Feature index → feature id, per (interface, device index).
 type FeatureTables = HashMap<(usize, u8), Option<Vec<(u8, u16)>>>;
 
 /// Most reports kept while listening; more are only counted.
 const LISTEN_MAX: usize = 800;
 
+/// Opens a listened-to interface: at its old path, or wherever the same
+/// interface is now (its path can change when the device restarts).
+fn reopen(source: &Source) -> Result<HidDevice, String> {
+    let mut api = api()?;
+    if let Ok(d) = api.open_path(&source.path) {
+        return Ok(d);
+    }
+    api.refresh_devices().map_err(|e| e.to_string())?;
+    let found = api
+        .device_list()
+        .find(|i| {
+            i.vendor_id() == VENDOR_ID
+                && i.product_id() == source.product_id
+                && i.interface_number() == source.interface
+                && i.usage_page() == source.usage_page
+                && i.usage() == source.usage
+        })
+        .map(|i| i.path().to_owned());
+    match found {
+        Some(path) => api.open_path(&path).map_err(|e| e.to_string()),
+        None => Err("not connected".into()),
+    }
+}
+
 /// Records every report the Logitech vendor interfaces send for a while,
 /// for finding out what an unknown key sends and what another program
 /// (such as G HUB) asks the device. Only listens: it sends nothing until
 /// the listening is over, and then only reads feature lists so the report
-/// can name the features it heard.
+/// can name the features it heard. If an interface goes away (another
+/// program restarted the device), it is opened again and listening goes on.
 pub fn listen(seconds: u64) -> String {
     let seconds = seconds.clamp(3, 120);
     let mut out = String::new();
@@ -1547,7 +1581,7 @@ pub fn listen(seconds: u64) -> String {
         "FreeTheInput {} · listened to Logitech devices for {seconds} s",
         env!("CARGO_PKG_VERSION")
     );
-    let mut sources: Vec<(CString, String)> = Vec::new();
+    let mut sources: Vec<Source> = Vec::new();
     {
         let mut api = match api() {
             Ok(a) => a,
@@ -1564,9 +1598,9 @@ pub fn listen(seconds: u64) -> String {
             if !seen.insert(info.path().to_owned()) {
                 continue;
             }
-            sources.push((
-                info.path().to_owned(),
-                format!(
+            sources.push(Source {
+                path: info.path().to_owned(),
+                label: format!(
                     "{} [{:04x}] if{} {:04x}:{:04x}",
                     info.product_string().unwrap_or("?"),
                     info.product_id(),
@@ -1574,67 +1608,79 @@ pub fn listen(seconds: u64) -> String {
                     info.usage_page(),
                     info.usage()
                 ),
-            ));
+                product_id: info.product_id(),
+                interface: info.interface_number(),
+                usage_page: info.usage_page(),
+                usage: info.usage(),
+            });
         }
     }
     if sources.is_empty() {
         let _ = writeln!(out, "No Logitech vendor interfaces found.");
         return out;
     }
+    let sources = Arc::new(sources);
 
     let start = Instant::now();
     let deadline = start + Duration::from_secs(seconds);
     let heard: Arc<Mutex<Vec<Heard>>> = Arc::new(Mutex::new(Vec::new()));
     let dropped = Arc::new(Mutex::new(0usize));
-    let opened: OpenNotes = Arc::new(Mutex::new(Vec::new()));
     let mut threads = Vec::new();
-    for (n, (path, _)) in sources.iter().enumerate() {
-        let path = path.clone();
+    for n in 0..sources.len() {
+        let sources = Arc::clone(&sources);
         let heard = Arc::clone(&heard);
         let dropped = Arc::clone(&dropped);
-        let opened = Arc::clone(&opened);
         let spawned = thread::Builder::new()
             .name("logitech-listen".into())
             .spawn(move || {
-                let device = api().and_then(|a| a.open_path(&path).map_err(|e| e.to_string()));
-                let mut t = match device {
-                    Ok(d) => {
-                        if let Ok(mut o) = opened.lock() {
-                            o.push((n, Ok(())));
-                        }
-                        HidTransport(d)
-                    }
-                    Err(e) => {
-                        if let Ok(mut o) = opened.lock() {
-                            o.push((n, Err(e)));
-                        }
+                let note = |what: Result<Vec<u8>, String>| {
+                    let at = start.elapsed();
+                    let Ok(mut list) = heard.lock() else {
                         return;
+                    };
+                    if list.len() < LISTEN_MAX || what.is_err() {
+                        list.push(Heard {
+                            at,
+                            source: n,
+                            what,
+                        });
+                    } else if let Ok(mut d) = dropped.lock() {
+                        *d += 1;
                     }
                 };
+                let source = &sources[n];
+                let mut connected = true;
+                let mut last_error = String::new();
                 while Instant::now() < deadline {
-                    match t.read(Duration::from_millis(100)) {
-                        Ok(Some(bytes)) => {
-                            let at = start.elapsed();
-                            let mut list = match heard.lock() {
-                                Ok(l) => l,
-                                Err(_) => return,
-                            };
-                            if list.len() < LISTEN_MAX {
-                                list.push(Heard {
-                                    at,
-                                    source: n,
-                                    bytes,
-                                });
-                            } else if let Ok(mut d) = dropped.lock() {
-                                *d += 1;
+                    let mut t = match reopen(source) {
+                        Ok(d) => {
+                            if !connected {
+                                note(Err("open again, listening".into()));
                             }
+                            connected = true;
+                            HidTransport(d)
                         }
-                        Ok(None) => {}
                         Err(e) => {
-                            if let Ok(mut o) = opened.lock() {
-                                o.push((n, Err(format!("stopped: {e}"))));
+                            if connected || e != last_error {
+                                note(Err(format!("can't open: {e}")));
                             }
-                            return;
+                            connected = false;
+                            last_error = e;
+                            thread::sleep(Duration::from_millis(300));
+                            continue;
+                        }
+                    };
+                    while Instant::now() < deadline {
+                        match t.read(Duration::from_millis(100)) {
+                            Ok(Some(bytes)) => note(Ok(bytes)),
+                            Ok(None) => {}
+                            Err(e) => {
+                                note(Err(format!("lost it: {e}")));
+                                connected = false;
+                                last_error.clear();
+                                thread::sleep(Duration::from_millis(300));
+                                break;
+                            }
                         }
                     }
                 }
@@ -1648,17 +1694,8 @@ pub fn listen(seconds: u64) -> String {
     }
 
     let _ = writeln!(out, "\nInterfaces:");
-    let opened = opened.lock().map(|o| o.clone()).unwrap_or_default();
-    for (n, (_, label)) in sources.iter().enumerate() {
-        let notes: Vec<String> = opened
-            .iter()
-            .filter(|(i, _)| *i == n)
-            .map(|(_, r)| match r {
-                Ok(()) => "listening".to_string(),
-                Err(e) => e.clone(),
-            })
-            .collect();
-        let _ = writeln!(out, "  [{n}] {label}: {}", notes.join("; "));
+    for (n, source) in sources.iter().enumerate() {
+        let _ = writeln!(out, "  [{n}] {}", source.label);
     }
 
     let mut heard = heard
@@ -1671,13 +1708,14 @@ pub fn listen(seconds: u64) -> String {
     // Names for the features heard, read now that listening is over.
     let mut tables: FeatureTables = HashMap::new();
     for h in &heard {
-        if is_hidpp(&h.bytes) {
-            tables.entry((h.source, h.bytes[1])).or_insert(None);
+        if let Ok(bytes) = &h.what {
+            if is_hidpp(bytes) {
+                tables.entry((h.source, bytes[1])).or_insert(None);
+            }
         }
     }
     for ((source, dev_index), table) in tables.iter_mut() {
-        let Ok(d) = api().and_then(|a| a.open_path(&sources[*source].0).map_err(|e| e.to_string()))
-        else {
+        let Ok(d) = reopen(&sources[*source]) else {
             continue;
         };
         let mut t = HidTransport(d);
@@ -1698,10 +1736,10 @@ pub fn listen(seconds: u64) -> String {
             .map(|(_, id)| *id)
     };
 
+    let reports = heard.iter().filter(|h| h.what.is_ok()).count();
     let _ = writeln!(
         out,
-        "\nReports heard: {}{}",
-        heard.len(),
+        "\nHeard: {reports} reports{}",
         if dropped > 0 {
             format!(" (and {dropped} more not kept)")
         } else {
@@ -1710,18 +1748,30 @@ pub fn listen(seconds: u64) -> String {
     );
     let mut summary: BTreeMap<String, usize> = BTreeMap::new();
     for h in &heard {
-        let what = describe_heard(&h.bytes, |dev, idx| name_of(h.source, dev, idx));
-        *summary
-            .entry(format!("[{}] {}", h.source, what))
-            .or_insert(0) += 1;
-        let _ = writeln!(
-            out,
-            "  +{:>6.2}s [{}] {} · {}",
-            h.at.as_secs_f32(),
-            h.source,
-            what,
-            hidpp::hex(trim_zeros(&h.bytes))
-        );
+        match &h.what {
+            Ok(bytes) => {
+                let what = describe_heard(bytes, |dev, idx| name_of(h.source, dev, idx));
+                let _ = writeln!(
+                    out,
+                    "  +{:>6.2}s [{}] {} · {}",
+                    h.at.as_secs_f32(),
+                    h.source,
+                    what,
+                    hidpp::hex(trim_zeros(bytes))
+                );
+                *summary
+                    .entry(format!("[{}] {}", h.source, what))
+                    .or_insert(0) += 1;
+            }
+            Err(note) => {
+                let _ = writeln!(
+                    out,
+                    "  +{:>6.2}s [{}] -- {note}",
+                    h.at.as_secs_f32(),
+                    h.source
+                );
+            }
+        }
     }
     if !summary.is_empty() {
         let _ = writeln!(out, "\nSummary:");
