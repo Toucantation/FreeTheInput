@@ -222,7 +222,7 @@ export function takeoverCard(on, name) {
         ${toggle({ action: 'takeover', checked: on, labelledBy: 'takeover-h' })}
       </div>
       <p class="muted small">${on
-        ? "The mouse's built-in profile is off while this is on. Buttons you change in Map Keybinds are handled by FreeTheInput; to switch DPI stages with a button, set it to DPI cycle. Turning this off, or closing FreeTheInput, gives the mouse its own settings back."
-        : "Turning this on switches the mouse's built-in profile off so FreeTheInput can set DPI, polling rate and buttons. Close Logitech G Hub first."}</p>
+        ? "The mouse's built-in profile is off while this is on. Buttons you change in Map Keybinds are handled by FreeTheInput; to switch DPI stages with a button, set it to DPI cycle. Turning this off, or closing FreeTheInput, gives the mouse its own settings back. It's on again every time FreeTheInput starts."
+        : "Turning this on switches the mouse's built-in profile off so FreeTheInput can set DPI, polling rate and buttons. It's on again every time FreeTheInput starts. Close Logitech G Hub first."}</p>
     </section>`;
 }

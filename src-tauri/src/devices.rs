@@ -285,6 +285,13 @@ pub fn apply(
             &|key, req| remember_sent(&state.sent, key, req),
         ));
         capturing = !host.captured.is_empty() && found.iter().any(|f| f.buttons.is_some());
+    } else if logitech::hand_back_all() {
+        // Logitech devices turned off in Settings: mice get their own
+        // settings back, and are taken again (from scratch) if it's turned on.
+        if let Ok(mut dpi) = state.sent_dpi.lock() {
+            dpi.clear();
+        }
+        log.push("Logitech: mice are back on their built-in profiles".to_string());
     }
     // What changed buttons and keys do (actions.rs), and which keyboard keys
     // are changed (kbhook.rs).
