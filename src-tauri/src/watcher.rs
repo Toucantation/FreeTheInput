@@ -73,6 +73,7 @@ pub fn start(app: AppHandle) {
             .spawn(move || idle::watch(|| resend_after_wake(&for_idle)));
     }
     logitech::spawn_wake_listener(move || resend_after_wake(&app));
+    logitech::spawn_keep_lights_on();
 }
 
 /// Wireless keyboards and mice turn their lights off when they sleep, and

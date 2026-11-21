@@ -37,6 +37,13 @@ export const settingsView = {
             <span class="dot" style="margin-top:6px;background:${logi && logi.connected ? 'var(--accent)' : 'var(--muted)'}"></span>
             <span>${logi ? esc(logi.detail) : 'Checking…'}</span>
           </div>
+          <div class="setting-row">
+            <div class="stack gap-4">
+              <span class="label" id="lights-l">Keep lights on</span>
+              <span class="muted small">Stops Logitech mice and keyboards from dimming and turning their lights off when you're idle. Wireless devices use more battery.</span>
+            </div>
+            ${toggle({ action: 'lights', checked: s.keepLightsOn, labelledBy: 'lights-l' })}
+          </div>
           <div class="row wrap gap-12">
             <button type="button" class="btn" data-action="diagnose">Run Logitech diagnostics</button>
             ${diagnostics ? '<button type="button" class="btn" data-action="copy-diag">Copy report</button>' : ''}
@@ -168,6 +175,10 @@ export const settingsView = {
       ctx.store.settings.openrgbEnabled = !ctx.store.settings.openrgbEnabled;
       await ctx.commit();
       await ctx.rescan();
+    },
+    async lights(_el, ctx) {
+      ctx.store.settings.keepLightsOn = !ctx.store.settings.keepLightsOn;
+      await ctx.commit();
     },
     async tray(_el, ctx) {
       ctx.store.settings.closeToTray = !ctx.store.settings.closeToTray;

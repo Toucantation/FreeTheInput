@@ -14,6 +14,7 @@
 //! always written to RAM only so the device's own memory is never worn out.
 
 use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::openrgb::{LightingRequest, Look};
@@ -376,9 +377,53 @@ impl Device<'_> {
 
     /// Claims the lights for software (feature 0x8071). Required before any
     /// effect is accepted. `events` is 5 for mice and 7 for keyboards.
+    /// Takes the lights from the device's own effects. With "keep lights
+    /// on", FreeTheInput also takes the power modes (so the device doesn't
+    /// dim or turn its lights off by itself) and sets full lighting.
     pub fn take_rgb_control(&mut self, rgb_index: u8, events: u8) -> Result<(), Error> {
-        // [write, all clusters + power modes, events]
-        self.call(rgb_index, 5, &[0x01, 0x03, events]).map(|_| ())
+        let keep_on = KEEP_LIGHTS_ON.load(Ordering::SeqCst);
+        self.take_rgb_control_with(rgb_index, events, keep_on)
+    }
+
+    pub fn take_rgb_control_with(
+        &mut self,
+        rgb_index: u8,
+        events: u8,
+        keep_on: bool,
+    ) -> Result<(), Error> {
+        let control = RGB_ALL_CLUSTERS | if keep_on { RGB_POWER_MODES } else { 0 };
+        self.set_rgb_sw_control(rgb_index, control, events)?;
+        if keep_on {
+            let _ = self.set_rgb_power_mode(rgb_index, RGB_FULL);
+        }
+        Ok(())
+    }
+
+    /// Which parts of the lighting software controls, and which events it
+    /// asked for (feature 0x8071).
+    pub fn rgb_sw_control(&mut self, rgb_index: u8) -> Result<(u8, u8), Error> {
+        let p = self.call(rgb_index, 5, &[0x00, 0x00, 0x00])?;
+        Ok((p[1], p[2]))
+    }
+
+    pub fn set_rgb_sw_control(
+        &mut self,
+        rgb_index: u8,
+        control: u8,
+        events: u8,
+    ) -> Result<(), Error> {
+        self.call(rgb_index, 5, &[0x01, control, events])
+            .map(|_| ())
+    }
+
+    /// RGB_FULL, RGB_POWER_SAVE or RGB_POWER_OFF.
+    pub fn rgb_power_mode(&mut self, rgb_index: u8) -> Result<u8, Error> {
+        Ok(self.call(rgb_index, 8, &[0x00, 0x00, 0x00])?[1])
+    }
+
+    /// Only works while software controls the power modes.
+    pub fn set_rgb_power_mode(&mut self, rgb_index: u8, mode: u8) -> Result<(), Error> {
+        self.call(rgb_index, 8, &[0x01, mode, 0x00]).map(|_| ())
     }
 
     /// Plays an effect on one cluster (feature 0x8071), in RAM only.
@@ -483,6 +528,18 @@ impl Device<'_> {
         self.call(led_index, 3, &p).map(|_| ())
     }
 }
+
+/// RGB Effects (0x8071) software control: the light clusters, and the
+/// power modes (dimming and turning lights off when idle).
+pub const RGB_ALL_CLUSTERS: u8 = 0x01;
+pub const RGB_POWER_MODES: u8 = 0x02;
+/// RGB Effects power modes.
+pub const RGB_FULL: u8 = 1;
+pub const RGB_POWER_SAVE: u8 = 2;
+pub const RGB_POWER_OFF: u8 = 3;
+
+/// "Keep lights on" (Settings): see Device::take_rgb_control.
+pub static KEEP_LIGHTS_ON: AtomicBool = AtomicBool::new(false);
 
 /// The mouse follows its built-in (onboard) profile.
 pub const ONBOARD_MODE: u8 = 1;
@@ -825,6 +882,9 @@ pub(crate) mod testing {
         pub asleep: bool,
         /// RGB Effects devices refuse writes until software takes control.
         pub rgb_controlled: bool,
+        /// RGB Effects software-control flags, and the power mode.
+        pub rgb_control: u8,
+        pub rgb_power: u8,
         pub dpi: u32,
         pub dpi_list: Vec<u16>,
         pub rate_ms: u8,
@@ -859,6 +919,8 @@ pub(crate) mod testing {
                 ],
                 asleep: false,
                 rgb_controlled: false,
+                rgb_control: 0,
+                rgb_power: RGB_FULL,
                 dpi: 800,
                 dpi_list: vec![100, 0xE032, 16_000, 0],
                 rate_ms: 1,
@@ -1077,10 +1139,27 @@ pub(crate) mod testing {
                     }
                     self.reply(m, &[]);
                 }
+                (feature::RGB_EFFECTS, 5) if p[0] == 0 => {
+                    let c = self.rgb_control;
+                    self.reply(m, &[0, c, 0]);
+                }
                 (feature::RGB_EFFECTS, 5) => {
-                    self.rgb_controlled = p[0] == 1 && p[1] & 1 == 1;
+                    self.rgb_control = p[1];
+                    self.rgb_controlled = p[1] & RGB_ALL_CLUSTERS != 0;
                     let echo = [p[0], p[1], p[2]];
                     self.reply(m, &echo);
+                }
+                (feature::RGB_EFFECTS, 8) if p[0] == 0 => {
+                    let mode = self.rgb_power;
+                    self.reply(m, &[0, mode, 0]);
+                }
+                // Changing the power mode needs software control of it.
+                (feature::RGB_EFFECTS, 8) if self.rgb_control & RGB_POWER_MODES == 0 => {
+                    self.error(m, 5)
+                }
+                (feature::RGB_EFFECTS, 8) => {
+                    self.rgb_power = p[1];
+                    self.reply(m, &[1, p[1], 0]);
                 }
                 _ => self.error(m, 7),
             }
@@ -1322,8 +1401,8 @@ mod tests {
         let control = fake.sent_with_function(feature::RGB_EFFECTS, 5);
         assert_eq!(
             &control[0][4..7],
-            &[0x01, 0x03, 5],
-            "claim all clusters, events 5"
+            &[0x01, RGB_ALL_CLUSTERS, 5],
+            "claim all clusters (not the power modes), events 5"
         );
         let sets = fake.sent_with_function(feature::RGB_EFFECTS, 1);
         assert_eq!(sets.len(), 2);
@@ -1339,6 +1418,29 @@ mod tests {
             .position(|m| m[3] >> 4 == 1 && m[2] == 3)
             .unwrap();
         assert!(first_control < first_write);
+    }
+
+    #[test]
+    fn keeping_lights_on_takes_the_power_modes_and_sets_full() {
+        let mut fake = FakeDevice::g903_hero();
+        fake.rgb_power = RGB_POWER_SAVE;
+        let mut dev = Device {
+            transport: &mut fake,
+            index: 1,
+            timeout: T,
+        };
+        let rgb = dev.feature_index(feature::RGB_EFFECTS).unwrap().unwrap();
+        // Without software control of the power modes, the device refuses.
+        assert_eq!(dev.set_rgb_power_mode(rgb, RGB_FULL), Err(Error::Device(5)));
+        dev.take_rgb_control_with(rgb, 5, true).unwrap();
+        assert_eq!(
+            dev.rgb_sw_control(rgb).unwrap().0,
+            RGB_ALL_CLUSTERS | RGB_POWER_MODES
+        );
+        assert_eq!(dev.rgb_power_mode(rgb).unwrap(), RGB_FULL);
+        // Turning it off hands the power modes back.
+        dev.take_rgb_control_with(rgb, 5, false).unwrap();
+        assert_eq!(dev.rgb_sw_control(rgb).unwrap().0, RGB_ALL_CLUSTERS);
     }
 
     #[test]
