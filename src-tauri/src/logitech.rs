@@ -126,6 +126,9 @@ pub struct Found {
     pub buttons: Option<ButtonCaps>,
     /// Wireless status feature (0x1D4B): says when the device reconnects.
     pub status_index: Option<u8>,
+    /// RGB Effects (0x8071), on any device: used to keep its lights on even
+    /// when its colors come from elsewhere (OpenRGB).
+    pub rgb_index: Option<u8>,
 }
 
 /// A mouse's button spy: its feature index and number of buttons.
@@ -338,6 +341,7 @@ fn probe_slot(
     });
 
     let status_index = dev.feature_index(feature::WIRELESS_STATUS)?;
+    let rgb_index = dev.feature_index(feature::RGB_EFFECTS)?;
     let dpi = match (is_mouse, dev.feature_index(feature::ADJUSTABLE_DPI)?) {
         (true, Some(index)) => {
             let range = dev.dpi_range(index)?;
@@ -373,7 +377,7 @@ fn probe_slot(
         _ => None,
     };
 
-    if lighting.is_none() && dpi.is_none() {
+    if lighting.is_none() && dpi.is_none() && rgb_index.is_none() {
         return Ok(None);
     }
     Ok(Some(Found {
@@ -391,7 +395,136 @@ fn probe_slot(
         dpi,
         buttons,
         status_index,
+        rgb_index,
     }))
+}
+
+/// What "keep lights on" last set on each device (key → on).
+fn lights_set() -> &'static Mutex<HashMap<String, bool>> {
+    static S: OnceLock<Mutex<HashMap<String, bool>>> = OnceLock::new();
+    S.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Devices whose lights are kept on: (path, slot, RGB Effects index).
+fn lights_targets() -> &'static Mutex<Vec<(CString, u8, u8)>> {
+    static T: OnceLock<Mutex<Vec<(CString, u8, u8)>>> = OnceLock::new();
+    T.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+/// Forgets what "keep lights on" set, so it's set again (after a wake).
+pub fn forget_lights_on() {
+    if let Ok(mut s) = lights_set().lock() {
+        s.clear();
+    }
+}
+
+/// Takes (or gives back) the power modes of a device's lights and, when
+/// taking them, sets full lighting. Keeps the other control flags as they
+/// are, so lighting set by OpenRGB isn't disturbed.
+fn set_lights_on(dev: &mut HidppDevice, rgb: u8, on: bool) -> Result<(), hidpp::Error> {
+    let (control, events) = dev.rgb_sw_control(rgb)?;
+    let want = if on {
+        control | hidpp::RGB_POWER_MODES
+    } else {
+        control & !hidpp::RGB_POWER_MODES
+    };
+    if want != control {
+        dev.set_rgb_sw_control(rgb, want, events)?;
+    }
+    if on {
+        dev.set_rgb_power_mode(rgb, hidpp::RGB_FULL)?;
+    }
+    Ok(())
+}
+
+/// "Keep lights on": stops Logitech mice and keyboards from dimming and
+/// turning their lights off when idle (or hands that back to them).
+pub fn keep_lights_on(found: &[Found], on: bool) -> Vec<String> {
+    hidpp::KEEP_LIGHTS_ON.store(on, Ordering::SeqCst);
+    let targets: Vec<&Found> = found.iter().filter(|f| f.rgb_index.is_some()).collect();
+    if let Ok(mut t) = lights_targets().lock() {
+        *t = if on {
+            targets
+                .iter()
+                .filter_map(|f| Some((f.path.clone(), f.slot, f.rgb_index?)))
+                .collect()
+        } else {
+            Vec::new()
+        };
+    }
+    let mut lines = Vec::new();
+    let todo: Vec<&Found> = targets
+        .into_iter()
+        .filter(|f| {
+            lights_set()
+                .lock()
+                .ok()
+                .and_then(|s| s.get(&f.key()).copied())
+                != Some(on)
+        })
+        .collect();
+    if todo.is_empty() {
+        return lines;
+    }
+    let Ok(api) = api() else { return lines };
+    for f in todo {
+        let Some(rgb) = f.rgb_index else { continue };
+        let Ok(d) = api.open_path(&f.path) else {
+            continue;
+        };
+        let mut t = HidTransport(d);
+        let mut dev = HidppDevice {
+            transport: &mut t,
+            index: f.slot,
+            timeout: APPLY_TIMEOUT,
+        };
+        match set_lights_on(&mut dev, rgb, on) {
+            Ok(()) => {
+                if let Ok(mut s) = lights_set().lock() {
+                    s.insert(f.key(), on);
+                }
+                if on {
+                    lines.push(format!("{}: lights kept on", f.name));
+                }
+            }
+            // Asleep: tried again at the next send.
+            Err(e) => lines.push(format!("{}: couldn't keep lights on ({e})", f.name)),
+        }
+    }
+    lines
+}
+
+/// While "keep lights on" is on, sets full lighting again every 20 s, in
+/// case a device or another program (OpenRGB) changed it.
+pub fn spawn_keep_lights_on() {
+    let _ = thread::Builder::new()
+        .name("keep-lights-on".into())
+        .spawn(|| loop {
+            thread::sleep(Duration::from_secs(20));
+            if !hidpp::KEEP_LIGHTS_ON.load(Ordering::SeqCst) {
+                continue;
+            }
+            let targets = lights_targets()
+                .lock()
+                .map(|t| t.clone())
+                .unwrap_or_default();
+            for (path, slot, rgb) in targets {
+                let Ok(api) = api() else { break };
+                let Ok(d) = api.open_path(&path) else {
+                    continue;
+                };
+                let mut t = HidTransport(d);
+                let mut dev = HidppDevice {
+                    transport: &mut t,
+                    index: slot,
+                    timeout: PROBE_TIMEOUT,
+                };
+                if dev.set_rgb_power_mode(rgb, hidpp::RGB_FULL).is_err() {
+                    // Control was lost (e.g. it reconnected): take it again.
+                    let _ = set_lights_on(&mut dev, rgb, true);
+                }
+            }
+        });
 }
 
 /// Sends lighting to Logitech devices. `skip(key, request)` says whether a
@@ -1155,6 +1288,20 @@ fn describe_slot(out: &mut String, t: &mut HidTransport, slot: u8) {
         };
         let _ = writeln!(out, "    Profile mode: {mode}");
     }
+    if let Ok(Some(rgb)) = dev.feature_index(feature::RGB_EFFECTS) {
+        let mode = match dev.rgb_power_mode(rgb) {
+            Ok(hidpp::RGB_FULL) => "full".to_string(),
+            Ok(hidpp::RGB_POWER_SAVE) => "power save (dimmed)".to_string(),
+            Ok(hidpp::RGB_POWER_OFF) => "off (asleep)".to_string(),
+            Ok(m) => format!("mode {m}"),
+            Err(e) => e.to_string(),
+        };
+        let control = match dev.rgb_sw_control(rgb) {
+            Ok((c, e)) => format!("software control {c:#04x}, events {e:#04x}"),
+            Err(e) => e.to_string(),
+        };
+        let _ = writeln!(out, "    Lights power: {mode}; {control}");
+    }
     if let Ok(Some(spy)) = dev.feature_index(feature::MOUSE_BUTTON_SPY) {
         let line = match dev.spy_count(spy) {
             Ok(n) => match dev.spy_mapping(spy, n) {
@@ -1283,6 +1430,7 @@ mod tests {
                 count: 11,
             }),
             status_index: None,
+            rgb_index: None,
         };
         let req = HostRequest {
             takeover: true,
@@ -1339,6 +1487,7 @@ mod tests {
             dpi: None,
             buttons: None,
             status_index: None,
+            rgb_index: None,
         };
         assert!(f.is_mouse() && !f.is_keyboard());
         f.kind = 0;

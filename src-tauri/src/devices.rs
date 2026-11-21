@@ -96,6 +96,7 @@ pub struct SourceState {
 /// devices may have turned their lights off).
 pub fn forget_all(state: &SourceState) {
     clear_sent(&state.sent);
+    logitech::forget_lights_on();
     if let Ok(mut dpi) = state.sent_dpi.lock() {
         dpi.clear();
     }
@@ -137,7 +138,12 @@ pub fn scan(settings: &AppSettings, state: &SourceState, force: bool) -> DeviceS
     let mut direct_models = Vec::new();
     if settings.logitech_enabled {
         let (found, detail) = logitech::scan(&state.logitech, force);
-        for f in found.iter().filter(|f| f.is_mouse() || f.is_keyboard()) {
+        // Devices only found for "keep lights on" aren't listed.
+        for f in found
+            .iter()
+            .filter(|f| f.is_mouse() || f.is_keyboard())
+            .filter(|f| f.lighting.is_some() || f.dpi.is_some())
+        {
             if f.lighting.is_some() {
                 direct_models.extend(logitech::model_token(&f.name));
             }
@@ -240,6 +246,8 @@ pub fn apply(
         for f in found.iter().filter(|f| f.lighting.is_some()) {
             direct_models.extend(logitech::model_token(&f.name));
         }
+        // Before the lighting: it decides how the lights are taken.
+        log.extend(logitech::keep_lights_on(&found, settings.keep_lights_on));
         let m = &profile.mouse;
         let host = logitech::HostRequest {
             takeover: settings.logitech_dpi_takeover,

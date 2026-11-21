@@ -28,6 +28,7 @@ FreeTheInput talks to Logitech mice and keyboards itself, over USB or through th
   - Keys and clicks are sent like a real keyboard (SendInput on Windows; a virtual input device through `/dev/uinput` on Linux, which the udev rule allows). Windows doesn't let them reach programs running as administrator unless FreeTheInput also runs as administrator.
 - When a wireless device wakes up or reconnects, FreeTheInput sends it the active profile again. A mouse under control is also checked every 15 seconds. If a device still looks stuck, move it and click **Refresh**.
 - If a device is controlled directly, FreeTheInput doesn't also control it through OpenRGB.
+- **Keep lights on** (Settings, off by default): Logitech mice and keyboards normally dim and then turn their lights off when you're idle. With this on, FreeTheInput takes over their lights' power modes (RGB Effects 0x8071) and keeps them at full, checking again every 20 seconds. That works even for a keyboard whose colours come from OpenRGB. Wireless devices use more battery. Turning it off gives the power modes back.
 - **Linux:** the .deb and .rpm packages install a udev rule so this works without root. For the AppImage or portable version, copy `70-freetheinput.rules` (included in the portable archive, also in `packaging/linux/`) to `/etc/udev/rules.d/`, then run `sudo udevadm control --reload && sudo udevadm trigger`.
 
 Something not working? Go to **Settings → Devices → Run Logitech diagnostics** and include the report in an issue. It only reads from your devices.
