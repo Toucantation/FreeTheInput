@@ -18,7 +18,7 @@ use hidapi::{HidApi, HidDevice};
 use crate::hidpp::{
     self, feature, Device as HidppDevice, DpiRange, LedFeature, LedZone, Transport,
 };
-use crate::openrgb::LightingRequest;
+use crate::openrgb::{LightingRequest, Look};
 
 pub const VENDOR_ID: u16 = 0x046D;
 const HIDPP_USAGE_PAGE: u16 = 0xFF00;
@@ -343,15 +343,18 @@ fn probe_slot(
     let is_mouse = matches!(kind, 3..=5);
     let lighting = if let Some(i) = dev.feature_index(feature::COLOR_LED_EFFECTS)? {
         Some((LedFeature::ColorLedEffects, i, dev.led_zones(i)?))
-    } else if let (true, Some(i)) = (is_mouse, dev.feature_index(feature::RGB_EFFECTS)?) {
-        // RGB Effects is only used for mice for now: keyboards such as the
-        // G915 X are known to refuse it, and work through OpenRGB instead.
-        let events = if dev.feature_index(feature::KEYBOARD_LAYOUT)?.is_some() {
-            7
-        } else {
-            5
-        };
-        Some((LedFeature::RgbEffects { events }, i, dev.rgb_clusters(i)?))
+    } else if let (true, Some(i)) = (
+        is_mouse || kind == 0,
+        dev.feature_index(feature::RGB_EFFECTS)?,
+    ) {
+        // Mice and keyboards (the G915 X shows fixed colors and effects
+        // this way once software has control). Events 5, as G HUB uses on
+        // both the G903 and the G915 X.
+        Some((
+            LedFeature::RgbEffects { events: 5 },
+            i,
+            dev.rgb_clusters(i)?,
+        ))
     } else {
         None
     }
@@ -868,6 +871,7 @@ pub fn apply(
                 &req,
             ) {
                 Ok(what) => {
+                    remember_lighting(&key, f, lighting, req);
                     done(key, req);
                     lines.push(format!("{} ({kind}, direct): {what}", f.name));
                 }
@@ -879,6 +883,92 @@ pub fn apply(
         }
     }
     lines
+}
+
+/// Lighting last shown on a directly controlled device.
+struct Shown {
+    path: CString,
+    slot: u8,
+    caps: LightingCaps,
+    req: LightingRequest,
+}
+
+/// Lighting last shown on each device (by device key), re-sent now and then
+/// in case the device went back to its own lighting.
+fn shown_lighting() -> &'static Mutex<HashMap<String, Shown>> {
+    static S: OnceLock<Mutex<HashMap<String, Shown>>> = OnceLock::new();
+    S.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn remember_lighting(key: &str, f: &Found, caps: &LightingCaps, req: LightingRequest) {
+    if let Ok(mut shown) = shown_lighting().lock() {
+        shown.insert(
+            key.to_string(),
+            Shown {
+                path: f.path.clone(),
+                slot: f.slot,
+                caps: caps.clone(),
+                req,
+            },
+        );
+    }
+}
+
+/// How often lighting is checked and re-sent.
+const LIGHTING_REFRESH: Duration = Duration::from_secs(30);
+
+/// Whether a lighting request is re-sent every time (it looks the same when
+/// re-sent), or only when the device has taken its lighting back (re-sending
+/// an animation would restart it, which shows).
+fn resend_always(req: &LightingRequest) -> bool {
+    matches!(req.look, Look::Static | Look::Reactive | Look::Off)
+}
+
+/// Keeps RGB Effects devices (such as the G915 X) showing FreeTheInput's
+/// lighting: every 30 s, a still color is sent again, and an animation is
+/// sent again if the device no longer lets software control its lighting
+/// (it went back to its own effect, or reset).
+pub fn spawn_lighting_refresh() {
+    let _ = thread::Builder::new()
+        .name("lighting-refresh".into())
+        .spawn(|| loop {
+            thread::sleep(LIGHTING_REFRESH);
+            let targets: Vec<(CString, u8, LightingCaps, LightingRequest)> = shown_lighting()
+                .lock()
+                .map(|s| {
+                    s.values()
+                        .filter(|v| matches!(v.caps.feature, LedFeature::RgbEffects { .. }))
+                        .map(|v| (v.path.clone(), v.slot, v.caps.clone(), v.req))
+                        .collect()
+                })
+                .unwrap_or_default();
+            for (path, slot, caps, req) in targets {
+                let Ok(api) = api() else { break };
+                let Ok(d) = api.open_path(&path) else {
+                    continue;
+                };
+                let mut t = HidTransport(d);
+                let mut dev = HidppDevice {
+                    transport: &mut t,
+                    index: slot,
+                    timeout: PROBE_TIMEOUT,
+                };
+                let lost = match dev.rgb_sw_control(caps.index) {
+                    Ok((control, _)) => control & hidpp::RGB_ALL_CLUSTERS == 0,
+                    // Asleep or gone: try again next time.
+                    Err(_) => continue,
+                };
+                if lost || resend_always(&req) {
+                    let _ = hidpp::apply_lighting(
+                        &mut dev,
+                        caps.feature,
+                        caps.index,
+                        &caps.zones,
+                        &req,
+                    );
+                }
+            }
+        });
 }
 
 /// What FreeTheInput wants a Logitech mouse to do in host mode.
@@ -2334,7 +2424,7 @@ fn describe_slot(out: &mut String, t: &mut HidTransport, slot: u8) {
     for (id, what) in [
         (
             feature::RGB_EFFECTS,
-            "RGB effects (0x8071): used for mice; keyboards stay with OpenRGB for now",
+            "RGB effects (0x8071): lighting for mice and keyboards",
         ),
         (
             feature::PER_KEY_LIGHTING_V2,
@@ -2383,6 +2473,21 @@ pub fn model_token(name: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_still_lighting_is_resent_every_time() {
+        let req = |look| LightingRequest {
+            look,
+            rgb: [1, 2, 3],
+            brightness: 100,
+            speed: 50,
+        };
+        assert!(resend_always(&req(Look::Static)));
+        assert!(resend_always(&req(Look::Off)));
+        assert!(!resend_always(&req(Look::Breathing)));
+        assert!(!resend_always(&req(Look::Spectrum)));
+        assert!(!resend_always(&req(Look::Cycle)));
+    }
 
     #[test]
     fn recipes_are_read() {
