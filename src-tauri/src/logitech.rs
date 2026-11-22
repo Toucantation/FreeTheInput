@@ -150,6 +150,7 @@ fn input_collections(api: &HidApi) -> Vec<crate::inputs::Collection> {
                     hidapi::BusType::Bluetooth => crate::inputs::Bus::Bluetooth,
                     _ => crate::inputs::Bus::Other,
                 },
+                interface: i.interface_number(),
             })
         })
         .collect()
@@ -1808,14 +1809,25 @@ pub fn diagnostics() -> String {
         }
     }
     let _ = writeln!(out, "\nKeyboards and mice (any make):");
-    for d in crate::inputs::group(&input_collections(&api)) {
+    let collections = input_collections(&api);
+    for d in crate::inputs::group(&collections) {
         let hidden = crate::inputs::hidden_because(&d)
             .map(|why| format!(" · not shown: {why}"))
             .unwrap_or_default();
+        let parts: Vec<String> = collections
+            .iter()
+            .filter(|c| c.vendor_id == d.vendor_id && c.product_id == d.product_id)
+            .map(|c| format!("{:?}@{}", c.kind, c.interface))
+            .collect();
         let _ = writeln!(
             out,
-            "  {:?} · {} · {:04x}:{:04x} · {:?}{hidden}",
-            d.kind, d.name, d.vendor_id, d.product_id, d.bus
+            "  {:?} · {} · {:04x}:{:04x} · {:?} · parts {}{hidden}",
+            d.kind,
+            d.name,
+            d.vendor_id,
+            d.product_id,
+            d.bus,
+            parts.join(" ")
         );
     }
     let _ = writeln!(out, "\nLogitech HID interfaces:");

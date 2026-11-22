@@ -23,6 +23,8 @@ pub struct Collection {
     pub product: String,
     pub manufacturer: String,
     pub bus: Bus,
+    /// USB interface number (-1 when not known, e.g. Bluetooth).
+    pub interface: i32,
 }
 
 /// HID usage page and usages for keyboards and mice.
@@ -59,6 +61,25 @@ impl InputDevice {
         };
         format!("hid-{:04x}-{:04x}-{kind}", self.vendor_id, self.product_id)
     }
+}
+
+/// The kind of a device's first interface (the lowest number; when that's
+/// not known, the first listed).
+fn primary_kind(same: &[&Collection]) -> DeviceKind {
+    same.iter()
+        .enumerate()
+        .min_by_key(|(n, o)| {
+            (
+                if o.interface < 0 {
+                    i32::MAX
+                } else {
+                    o.interface
+                },
+                *n,
+            )
+        })
+        .map(|(_, o)| o.kind)
+        .unwrap_or(DeviceKind::Keyboard)
 }
 
 /// Why a device isn't shown as a card, if it isn't.
@@ -104,10 +125,18 @@ pub fn group(collections: &[Collection]) -> Vec<InputDevice> {
         let lower = product.to_lowercase();
         let named_keyboard = lower.contains("keyboard") || lower.contains("kbd");
         let named_mouse = lower.contains("mouse") || lower.contains("trackball");
+        // A receiver or dongle can really be a keyboard and a mouse at once.
+        let named_combo = ["receiver", "dongle", "combo"]
+            .iter()
+            .any(|w| lower.contains(w));
         let kinds: Vec<DeviceKind> = match (has(DeviceKind::Keyboard), has(DeviceKind::Mouse)) {
             (true, true) if named_keyboard && !named_mouse => vec![DeviceKind::Keyboard],
             (true, true) if named_mouse && !named_keyboard => vec![DeviceKind::Mouse],
-            (true, true) => vec![DeviceKind::Keyboard, DeviceKind::Mouse],
+            (true, true) if named_combo => vec![DeviceKind::Keyboard, DeviceKind::Mouse],
+            // Otherwise it's what its first interface is: a keyboard starts
+            // with its keyboard, a mouse with its mouse; the other part is
+            // for extra keys (media keys, macro keys, mouse keys).
+            (true, true) => vec![primary_kind(&same)],
             (true, false) => vec![DeviceKind::Keyboard],
             (false, true) => vec![DeviceKind::Mouse],
             (false, false) => Vec::new(),
@@ -167,7 +196,13 @@ mod tests {
     use super::*;
 
     fn c(vid: u16, pid: u16, kind: DeviceKind, product: &str, bus: Bus) -> Collection {
+        // Keyboards' keyboard parts come first, mice's mouse parts.
+        let interface = match (kind, product.to_lowercase().contains("mouse")) {
+            (DeviceKind::Keyboard, false) | (DeviceKind::Mouse, true) => 0,
+            _ => 1,
+        };
         Collection {
+            interface,
             vendor_id: vid,
             product_id: pid,
             kind,
@@ -222,6 +257,28 @@ mod tests {
         assert_eq!(found[4].bus, Bus::Bluetooth);
         assert_eq!(found[0].id(), "hid-1532-0001-keyboard");
         assert_ne!(found[2].id(), found[3].id());
+    }
+
+    #[test]
+    fn a_keyboard_with_a_mouse_part_is_one_keyboard() {
+        use DeviceKind::{Keyboard, Mouse};
+        let at = |kind, interface, product: &str| Collection {
+            interface,
+            ..c(0x258a, 9, kind, product, Bus::Usb)
+        };
+        // Named neither keyboard nor mouse: the first interface decides.
+        let found = group(&[
+            at(Mouse, 2, "Gaming KB"),
+            at(Keyboard, 0, "Gaming KB"),
+            at(Keyboard, 1, "Gaming KB"),
+        ]);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].kind, Keyboard);
+        let found = group(&[at(Keyboard, 1, "Viper V2"), at(Mouse, 0, "Viper V2")]);
+        assert_eq!((found.len(), found[0].kind), (1, Mouse));
+        // Not known (Bluetooth): the first listed.
+        let found = group(&[at(Mouse, -1, "MX Thing"), at(Keyboard, -1, "MX Thing")]);
+        assert_eq!((found.len(), found[0].kind), (1, Mouse));
     }
 
     #[test]
