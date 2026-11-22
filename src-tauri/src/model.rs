@@ -65,8 +65,11 @@ pub struct AppSettings {
     /// those until G HUB sets them up).
     pub gkeys_as_fkeys: bool,
     /// How the keyboard is drawn in Map Keybinds; None until its size has
-    /// been picked.
+    /// been picked. Now only used for Logitech keyboards without their own
+    /// entry in `keyboard_layouts` (it's what earlier versions saved).
     pub keyboard_layout: Option<KeyboardLayout>,
+    /// Each keyboard's drawing, by its device id.
+    pub keyboard_layouts: std::collections::BTreeMap<String, KeyboardLayout>,
 }
 
 /// The keyboard drawing in Map Keybinds: its size, and the keys once the
@@ -95,6 +98,9 @@ pub struct LayoutKey {
     #[serde(default)]
     pub shape: String,
 }
+
+/// Most keyboards whose layouts are kept.
+pub const MAX_KEYBOARD_LAYOUTS: usize = 32;
 
 /// Most keys an edited layout may have.
 pub const MAX_LAYOUT_KEYS: usize = 300;
@@ -142,6 +148,7 @@ impl Default for AppSettings {
             gkey_ids: Vec::new(),
             gkeys_as_fkeys: true,
             keyboard_layout: None,
+            keyboard_layouts: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -185,6 +192,13 @@ impl Store {
             profile.normalize();
         }
         if let Some(layout) = &mut self.settings.keyboard_layout {
+            layout.normalize();
+        }
+        // A few keyboards at most; drop the rest (oldest ids last is fine).
+        while self.settings.keyboard_layouts.len() > MAX_KEYBOARD_LAYOUTS {
+            self.settings.keyboard_layouts.pop_last();
+        }
+        for layout in self.settings.keyboard_layouts.values_mut() {
             layout.normalize();
         }
         let active_exists = self.profiles.iter().any(|p| p.id == self.active_profile_id);
@@ -638,8 +652,29 @@ mod tests {
             }]),
         });
         store.normalize();
-        let layout = store.settings.keyboard_layout.unwrap();
+        let layout = store.settings.keyboard_layout.clone().unwrap();
         assert_eq!(layout.size, "full");
+        // Per-keyboard layouts are kept sensible too.
+        store.settings.keyboard_layouts.insert(
+            "hid-1-2-keyboard".into(),
+            KeyboardLayout {
+                size: "compact".into(),
+                keys: None,
+            },
+        );
+        store.settings.keyboard_layouts.insert(
+            "x".into(),
+            KeyboardLayout {
+                size: "odd".into(),
+                keys: None,
+            },
+        );
+        store.normalize();
+        assert_eq!(
+            store.settings.keyboard_layouts["hid-1-2-keyboard"].size,
+            "compact"
+        );
+        assert_eq!(store.settings.keyboard_layouts["x"].size, "full");
         let k = &layout.keys.unwrap()[0];
         assert_eq!((k.x, k.y, k.w, k.h), (0.0, 0.0, 0.5, 6.0));
         assert_eq!(k.shape, "key");

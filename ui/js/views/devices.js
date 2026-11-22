@@ -35,7 +35,7 @@ export const devicesView = {
       ? devices
           .map(
             (d) => `
-        <article class="card device-card ${d.kind === 'keyboard' ? 'wide' : ''}">
+        <a class="card device-card ${d.kind === 'keyboard' ? 'wide' : ''}" href="#/profile/${encodeURIComponent(active.id)}/keybinds?device=${d.kind}&id=${encodeURIComponent(d.id)}" aria-label="${esc(d.name)}: change its ${d.kind === 'keyboard' ? 'keys' : 'buttons'}">
           <div class="row between gap-12" style="align-items:flex-start">
             <div class="stack gap-4">
               <span class="eyebrow">${d.kind === 'mouse' ? 'Mouse' : 'Keyboard'}</span>
@@ -45,7 +45,7 @@ export const devicesView = {
           </div>
           <div class="device-art">${d.kind === 'mouse' ? mouseSvg({ led: active.mouse.lighting.color }) : keyboardSvg({ led: active.keyboard.lighting.color })}</div>
           <span class="status"><span class="dot"></span>${deviceStatus(d)}</span>
-        </article>`,
+        </a>`,
           )
           .join('')
       : `<div class="empty grow">${ctx.sources.length ? 'No supported devices found. Plug one in, or check Settings.' : 'Looking for devices…'}</div>`;

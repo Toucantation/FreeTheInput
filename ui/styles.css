@@ -170,6 +170,8 @@ input[type="color"] { width: 44px; height: 44px; padding: 2px; border-radius: 50
 /* Devices & profiles */
 .device-grid { display: flex; flex-wrap: wrap; gap: 24px; }
 .device-card { flex: 0 1 360px; min-width: 260px; }
+a.device-card { color: inherit; text-decoration: none; transition: border-color .15s; }
+a.device-card:hover, a.device-card:focus-visible { border-color: var(--accent); }
 .device-card.wide { flex-basis: 460px; }
 .device-art { height: 170px; display: flex; align-items: center; justify-content: center; }
 .kb-svg { max-width: 100%; height: auto; }
