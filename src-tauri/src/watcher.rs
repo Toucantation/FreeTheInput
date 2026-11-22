@@ -157,10 +157,10 @@ fn resend_after_wake(app: &AppHandle) {
     notify(app);
 }
 
-/// Reads wireless devices' batteries every half minute; the window is told
+/// Reads wireless devices' batteries every 10 seconds; the window is told
 /// when a reading changes, so the device cards show it.
 fn watch_batteries(app: &AppHandle) {
-    const EVERY: Duration = Duration::from_secs(30);
+    const EVERY: Duration = Duration::from_secs(10);
     thread::sleep(Duration::from_secs(4));
     loop {
         let enabled = {

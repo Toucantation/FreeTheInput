@@ -71,6 +71,40 @@ fn remapped() -> &'static RwLock<HashSet<String>> {
     R.get_or_init(|| RwLock::new(HashSet::new()))
 }
 
+/// G-keys on keyboards that type F13–F21 for G1–G9 until G HUB sets them up
+/// (the G915 X out of the box).
+const GKEY_FKEYS: [(&str, &str); 9] = [
+    ("F13", "G1"),
+    ("F14", "G2"),
+    ("F15", "G3"),
+    ("F16", "G4"),
+    ("F17", "G5"),
+    ("F18", "G6"),
+    ("F19", "G7"),
+    ("F20", "G8"),
+    ("F21", "G9"),
+];
+
+static GKEY_FKEYS_ON: AtomicBool = AtomicBool::new(false);
+
+/// While on, F13–F21 count as G1–G9: a changed G-key is handled when its
+/// F-key comes in, and an unchanged one still types its F-key. On while a
+/// keyboard whose G-keys may type F13–F21 (G915 X) is connected.
+pub fn set_gkey_fkeys(on: bool) {
+    GKEY_FKEYS_ON.store(on, Ordering::SeqCst);
+}
+
+/// The key a physical key counts as: G1–G9 for F13–F21 while that's on.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn counts_as(code: &'static str) -> &'static str {
+    if GKEY_FKEYS_ON.load(Ordering::Relaxed) {
+        if let Some((_, g)) = GKEY_FKEYS.iter().find(|(f, _)| *f == code) {
+            return g;
+        }
+    }
+    code
+}
+
 /// The id the action engine uses for a keyboard key.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn input_id(code: &str) -> String {
@@ -105,7 +139,7 @@ mod win {
     use std::sync::{Mutex, OnceLock};
     use std::thread;
 
-    use super::{input_id, remapped, HEARD, HOOK_EVENTS, LISTENER, WATCHING};
+    use super::{counts_as, input_id, remapped, HEARD, HOOK_EVENTS, LISTENER, WATCHING};
     use crate::actions;
     use crate::inject::SIGNATURE;
     use crate::keys;
@@ -202,6 +236,8 @@ mod win {
                             let _ = q.send((name, down));
                         }
                     }
+                    // F13–F21 may really be G-keys (G915 X out of the box).
+                    let name = counts_as(name);
                     let changed = remapped().read().map(|r| r.contains(name)).unwrap_or(false);
                     if changed {
                         let down = wparam == WM_KEYDOWN || wparam == WM_SYSKEYDOWN;
@@ -252,5 +288,22 @@ mod win {
             }
         });
         result.as_ref().err().cloned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn f13_to_f21_count_as_gkeys_only_when_on() {
+        set_gkey_fkeys(false);
+        assert_eq!(counts_as("F13"), "F13");
+        set_gkey_fkeys(true);
+        assert_eq!(counts_as("F13"), "G1");
+        assert_eq!(counts_as("F21"), "G9");
+        assert_eq!(counts_as("F22"), "F22");
+        assert_eq!(counts_as("KeyA"), "KeyA");
+        set_gkey_fkeys(false);
     }
 }
