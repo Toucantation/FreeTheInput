@@ -247,7 +247,7 @@ pub fn scan(settings: &AppSettings, state: &SourceState, force: bool) -> DeviceS
                 && !lower.is_empty()
                 && (other.contains(&lower) || lower.contains(&other))
         });
-        if logitech_direct || shown_already {
+        if logitech_direct || shown_already || inputs::hidden_because(&d).is_some() {
             continue;
         }
         devices.push(input_device(&d));

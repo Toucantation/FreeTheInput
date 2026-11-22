@@ -1809,9 +1809,12 @@ pub fn diagnostics() -> String {
     }
     let _ = writeln!(out, "\nKeyboards and mice (any make):");
     for d in crate::inputs::group(&input_collections(&api)) {
+        let hidden = crate::inputs::hidden_because(&d)
+            .map(|why| format!(" · not shown: {why}"))
+            .unwrap_or_default();
         let _ = writeln!(
             out,
-            "  {:?} · {} · {:04x}:{:04x} · {:?}",
+            "  {:?} · {} · {:04x}:{:04x} · {:?}{hidden}",
             d.kind, d.name, d.vendor_id, d.product_id, d.bus
         );
     }

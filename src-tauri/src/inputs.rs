@@ -61,29 +61,45 @@ impl InputDevice {
     }
 }
 
-/// Groups collections into devices. A device that has both keyboard and
-/// mouse collections is one or the other by its name ("… Keyboard",
-/// "… Mouse"): gaming mice often have a keyboard collection for their
-/// macro keys, and keyboards a mouse one. Only when the name doesn't say
-/// (a receiver for a keyboard and a mouse, say) does it get both cards.
+/// Why a device isn't shown as a card, if it isn't.
+pub fn hidden_because(d: &InputDevice) -> Option<&'static str> {
+    if d.bus == Bus::Other {
+        // Software devices (remote-control apps, virtual drivers) aren't on
+        // USB or Bluetooth.
+        return Some("not on USB or Bluetooth (a software device)");
+    }
+    if d.name.to_lowercase().contains("virtual") {
+        return Some("a virtual (software) device");
+    }
+    None
+}
+
+/// Groups collections into devices, by vendor and product id: one device's
+/// collections don't always all carry its name. A device that has both
+/// keyboard and mouse collections is one or the other by its name
+/// ("… Keyboard", "… Mouse"): gaming mice often have a keyboard collection
+/// for their macro keys, and keyboards a mouse one. Only when the name
+/// doesn't say (a receiver for a keyboard and a mouse, say) does it get
+/// both cards.
 pub fn group(collections: &[Collection]) -> Vec<InputDevice> {
-    let mut seen: Vec<(u16, u16, String)> = Vec::new();
+    let mut seen: Vec<(u16, u16)> = Vec::new();
     let mut out = Vec::new();
     for c in collections {
-        let product = c.product.trim().to_string();
-        let key = (c.vendor_id, c.product_id, product.clone());
+        let key = (c.vendor_id, c.product_id);
         if seen.contains(&key) {
             continue;
         }
         seen.push(key);
         let same: Vec<&Collection> = collections
             .iter()
-            .filter(|o| {
-                o.vendor_id == c.vendor_id
-                    && o.product_id == c.product_id
-                    && o.product.trim() == product
-            })
+            .filter(|o| o.vendor_id == c.vendor_id && o.product_id == c.product_id)
             .collect();
+        let product = same
+            .iter()
+            .map(|o| o.product.trim())
+            .find(|p| !p.is_empty())
+            .unwrap_or("")
+            .to_string();
         let has = |k: DeviceKind| same.iter().any(|o| o.kind == k);
         let lower = product.to_lowercase();
         let named_keyboard = lower.contains("keyboard") || lower.contains("kbd");
@@ -185,6 +201,9 @@ mod tests {
             c(0x25a7, 3, Mouse, "2.4G Receiver", Bus::Usb),
             // Bluetooth, no name.
             c(0x05ac, 4, Keyboard, "", Bus::Bluetooth),
+            // A device whose second collection has no name: still one card.
+            c(0x046d, 5, Keyboard, "K120 Keyboard", Bus::Usb),
+            c(0x046d, 5, Keyboard, "", Bus::Usb),
         ];
         let found = group(&list);
         let names: Vec<(&str, DeviceKind)> =
@@ -197,10 +216,29 @@ mod tests {
                 ("2.4G Receiver (keyboard)", Keyboard),
                 ("2.4G Receiver (mouse)", Mouse),
                 ("Maker keyboard", Keyboard),
+                ("K120 Keyboard", Keyboard),
             ]
         );
         assert_eq!(found[4].bus, Bus::Bluetooth);
         assert_eq!(found[0].id(), "hid-1532-0001-keyboard");
         assert_ne!(found[2].id(), found[3].id());
+    }
+
+    #[test]
+    fn software_devices_are_hidden() {
+        use DeviceKind::{Keyboard, Mouse};
+        let found = group(&[
+            c(0x1234, 1, Keyboard, "Unified Virtual HID", Bus::Other),
+            c(0x1234, 1, Mouse, "Unified Virtual HID", Bus::Other),
+            c(0x1235, 2, Keyboard, "Some Virtual Keyboard", Bus::Usb),
+            c(0x1236, 3, Keyboard, "", Bus::Other),
+            c(0x1532, 4, Keyboard, "BlackWidow Keyboard", Bus::Usb),
+        ]);
+        let shown: Vec<&str> = found
+            .iter()
+            .filter(|d| hidden_because(d).is_none())
+            .map(|d| d.name.as_str())
+            .collect();
+        assert_eq!(shown, vec!["BlackWidow Keyboard"]);
     }
 }
