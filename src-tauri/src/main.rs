@@ -4,6 +4,7 @@
 mod actions;
 mod autostart;
 mod commands;
+mod crashlog;
 mod devices;
 mod games;
 mod hidpp;
@@ -39,6 +40,7 @@ fn main() {
                 Some(dir) => dir.clone(),
                 None => app.path().app_config_dir()?,
             };
+            crashlog::init(&config_dir);
             app.manage(store::AppState::load(config_dir, portable_dir.is_some()));
 
             // The window is created here (not from tauri.conf.json) so that in
@@ -108,6 +110,9 @@ fn main() {
             commands::logitech_diagnostics,
             commands::logitech_listen,
             commands::logitech_recipe,
+            commands::gkey_learn_start,
+            commands::gkey_learn_heard,
+            commands::gkey_learn_stop,
             commands::list_steam_games,
             commands::list_open_programs,
             commands::game_art,

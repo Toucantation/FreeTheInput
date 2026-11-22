@@ -57,6 +57,10 @@ pub struct AppSettings {
     pub start_with_computer: bool,
     /// Show a notification when the active profile changes.
     pub notify_profile_change: bool,
+    /// The number each G-key sends on keyboards that report them by number
+    /// (G915 X), G1 first, learned with "Set up G-keys" in Map Keybinds.
+    /// Empty: the usual numbers.
+    pub gkey_ids: Vec<u8>,
 }
 
 impl Default for AppSettings {
@@ -74,6 +78,7 @@ impl Default for AppSettings {
             close_to_tray: cfg!(windows),
             start_with_computer: false,
             notify_profile_change: true,
+            gkey_ids: Vec::new(),
         }
     }
 }

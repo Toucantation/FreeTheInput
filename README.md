@@ -39,8 +39,8 @@ Something not working? Go to **Settings → Devices → Run Logitech diagnostics
 
 - **Windows:** works with any keyboard, in every program, while FreeTheInput is running (a low-level keyboard hook). Programs running as administrator only see the change if FreeTheInput runs as administrator too.
 - **Linux:** not yet. Changes are saved in the profile.
-- **G-keys** (G1–G5 on the G915 and similar): change them on the keyboard drawing. Once any G-key is changed, FreeTheInput takes over the keyboard's G-keys (HID++ G-keys 0x8010) and handles them, on Windows and Linux. With none changed, they're handed back to the keyboard.
-  - **G915 X:** it has no 0x8010. It reports G1–G5 through 0x1B05 (as key numbers 05, 04, 06, 03, 02), but only after G HUB has set each G-key to a software action once; the keyboard remembers that. So: in G HUB, give G1–G5 any macro, quit G HUB (you can uninstall it), and FreeTheInput handles them from then on.
+- **G-keys** (G1–G5 on the G915 and similar): change them on the keyboard drawing, or press one. Once any G-key is changed, FreeTheInput takes over the keyboard's G-keys (HID++ G-keys 0x8010) and handles them, on Windows and Linux. With none changed, they're handed back to the keyboard.
+  - **G915 X:** it has no 0x8010, and has nine G-keys (G1–G5 down the left, G6–G9 along the top). It reports them through 0x1B05 as key numbers, but only after G HUB has set each G-key to a software action once; the keyboard remembers that. G HUB hands out the numbers as it sets the keys, so they differ from keyboard to keyboard. So: in G HUB, give G1–G9 any macro, quit G HUB (you can uninstall it), then in **Map Keybinds → Keyboard** click **Set up G-keys** and press G1 to G9 in order. FreeTheInput remembers which number is which. It always listens to them, so pressing one (also in **Change a key**) selects it. The diagnostics report shows the numbers heard and the ones in use.
 
 ## Game profiles
 

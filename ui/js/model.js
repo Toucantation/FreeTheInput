@@ -95,6 +95,7 @@
  * @property {boolean} closeToTray  Closing the window keeps FreeTheInput running in the tray.
  * @property {boolean} startWithComputer  Start in the tray when you log in.
  * @property {boolean} notifyProfileChange  Show a notification when the active profile changes.
+ * @property {number[]} gkeyIds  The number each G-key sends (G1 first), learned with "Set up G-keys". Empty: the usual ones.
  */
 
 /**
@@ -122,6 +123,7 @@
  * @property {boolean} supportsDpi
  * @property {boolean} supportsButtons
  * @property {boolean} supportsMacros
+ * @property {number} [gkeys]  G-keys FreeTheInput can read (keyboards), e.g. 9 on a G915 X.
  * @property {boolean} simulated
  * @property {'logitech'|'openrgb'|'demo'} source
  */
@@ -241,7 +243,7 @@ export function newMacro(name) {
 
 /** @returns {AppSettings} */
 export function defaultSettings() {
-  return { openrgbEnabled: true, openrgbHost: '127.0.0.1', openrgbPort: 6742, demoDevices: true, logitechEnabled: true, logitechDpiTakeover: true, keepLightsOn: true, autoAddGames: true, closeToTray: true, startWithComputer: false, notifyProfileChange: true };
+  return { openrgbEnabled: true, openrgbHost: '127.0.0.1', openrgbPort: 6742, demoDevices: true, logitechEnabled: true, logitechDpiTakeover: true, keepLightsOn: true, autoAddGames: true, closeToTray: true, startWithComputer: false, notifyProfileChange: true, gkeyIds: [] };
 }
 
 /** @returns {Store} */

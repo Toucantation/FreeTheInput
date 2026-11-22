@@ -56,6 +56,8 @@ pub struct Device {
     pub supports_dpi: bool,
     pub supports_buttons: bool,
     pub supports_macros: bool,
+    /// G-keys (keyboards) that FreeTheInput can read, e.g. 9 on a G915 X.
+    pub gkeys: u8,
     /// True for the pretend demo devices.
     pub simulated: bool,
     /// Which source found it: "openrgb" or "demo".
@@ -256,6 +258,7 @@ pub fn apply(
         // Before the lighting: it decides how the lights are taken.
         log.extend(logitech::keep_lights_on(&found, settings.keep_lights_on));
         let gkeys_changed = keyboard_codes.iter().any(|c| is_gkey(c));
+        logitech::set_gkey_table(&settings.gkey_ids);
         log.extend(logitech::apply_gkeys(&found, gkeys_changed));
         let m = &profile.mouse;
         let host = logitech::HostRequest {
@@ -371,6 +374,7 @@ fn logitech_device(f: &logitech::Found) -> Device {
         supports_dpi: dpi.is_some(),
         supports_buttons: f.buttons.is_some(),
         supports_macros: f.buttons.is_some(),
+        gkeys: f.gkeys.map(|g| g.count).unwrap_or(0),
         simulated: false,
         source: "logitech".into(),
     }
@@ -440,6 +444,7 @@ fn openrgb_devices(
             supports_dpi: false,
             supports_buttons: false,
             supports_macros: false,
+            gkeys: 0,
             simulated: false,
             source: "openrgb".into(),
         });
@@ -533,6 +538,7 @@ pub fn demo_mouse() -> Device {
         supports_dpi: true,
         supports_buttons: true,
         supports_macros: true,
+        gkeys: 0,
         simulated: true,
         source: "demo".into(),
     }
@@ -554,6 +560,7 @@ pub fn demo_keyboard() -> Device {
         supports_dpi: false,
         supports_buttons: true,
         supports_macros: true,
+        gkeys: 0,
         simulated: true,
         source: "demo".into(),
     }

@@ -140,6 +140,26 @@ pub async fn logitech_recipe(recipe: String) -> Result<String, String> {
         .map_err(|e| e.to_string())
 }
 
+/// Starts setting up G-keys (Map Keybinds): each G-key pressed from now on
+/// is recorded, and does nothing else.
+#[tauri::command]
+pub fn gkey_learn_start() {
+    logitech::learn_gkeys_start();
+}
+
+/// The G-key numbers recorded so far, in the order pressed (None when not
+/// setting up G-keys).
+#[tauri::command]
+pub fn gkey_learn_heard() -> Option<Vec<u8>> {
+    logitech::learn_gkeys_heard()
+}
+
+/// Stops setting up G-keys, returning what was recorded.
+#[tauri::command]
+pub fn gkey_learn_stop() -> Vec<u8> {
+    logitech::learn_gkeys_stop()
+}
+
 /// Records what Logitech devices send for a few seconds, for working out
 /// what an unknown key sends. Only listens.
 #[tauri::command]

@@ -5,9 +5,9 @@ import {
   DEFAULT_MOUSE_BUTTONS, MEDIA_FUNCTIONS, MOUSE_FUNCTIONS,
   allMacros, codeLabel, describeAction, getBinding, keyName, setBinding,
 } from '../model.js';
-import { onMouseButton } from '../api.js';
+import { gkeyLearnHeard, gkeyLearnStart, gkeyLearnStop, onMouseButton } from '../api.js';
 import { keyboardMap } from '../keyboard-layout.js';
-import { esc, icon, lastDevice, pageHeader, profileNav, rememberDevice, takeoverCard } from '../ui.js';
+import { esc, icon, lastDevice, pageHeader, profileNav, rememberDevice, takeoverCard, toast } from '../ui.js';
 
 /** @typedef {import('../model.js').Profile} Profile */
 /** @typedef {import('../model.js').Action} Action */
@@ -34,7 +34,35 @@ const state = {
   cat: '',
   /** '' | 'output' (keystroke to send) | 'input' (key to remap) */
   capturing: '',
+  /**
+   * While setting up G-keys: the key numbers pressed so far (G1 first) and
+   * how many G-keys the keyboard has.
+   * @type {{heard: number[], total: number} | null}
+   */
+  learn: null,
 };
+
+/** Asks the app what's been pressed while setting up G-keys. */
+let learnTimer = 0;
+
+/** Stops setting up G-keys; saves what was pressed if `save`. */
+async function endLearning(/** @type {import('../main.js').Ctx} */ ctx, save) {
+  window.clearInterval(learnTimer);
+  learnTimer = 0;
+  const ids = await gkeyLearnStop();
+  const learn = state.learn;
+  state.learn = null;
+  if (save && learn) {
+    const heard = ids.length ? ids : learn.heard;
+    if (heard.length) {
+      ctx.store.settings.gkeyIds = heard;
+      await ctx.commit();
+      toast(`G-keys set up: G1–G${heard.length}`);
+      return;
+    }
+  }
+  ctx.rerender();
+}
 
 /**
  * Set while this screen is open: called when a button is pressed on a mouse
@@ -45,6 +73,51 @@ let onPress = null;
 onMouseButton((e) => {
   if (onPress) onPress(e);
 });
+
+/**
+ * G-keys on the connected keyboard that are reported by number and need
+ * setting up (the G915 X's G1–G9); 0 if none.
+ * @param {import('../main.js').Ctx} ctx
+ */
+function gkeyCount(ctx) {
+  const kb = ctx.devices.find((d) => d.kind === 'keyboard' && (d.gkeys || 0) > 0);
+  return kb ? kb.gkeys || 0 : 0;
+}
+
+/**
+ * The G-key note above the keyboard drawing, with "Set up G-keys" for
+ * keyboards whose G-keys send numbers (G HUB hands them out, so FreeTheInput
+ * learns them: press G1, G2, … in order).
+ * @param {import('../main.js').Ctx} ctx
+ */
+function gkeyNote(ctx) {
+  const total = gkeyCount(ctx);
+  const learn = state.learn;
+  if (learn) {
+    const next = learn.heard.length + 1;
+    const dots = Array.from({ length: learn.total }, (_, n) => `<span class="keycap small" style="opacity:${n < learn.heard.length ? 1 : 0.35}">G${n + 1}</span>`).join('');
+    return `
+        <div class="notice" role="status" aria-live="polite">
+          <div class="row between" style="flex-wrap:wrap;gap:12px">
+            <b style="color:#fff">Press G${next} on your keyboard</b>
+            <span class="row" style="gap:8px">
+              <button type="button" class="btn" data-action="gkeys-done" ${learn.heard.length ? '' : 'disabled'}>Done</button>
+              <button type="button" class="btn" data-action="gkeys-cancel">Cancel</button>
+            </span>
+          </div>
+          <p class="muted small" style="margin:8px 0">Press each G-key once, in order. A key pressed again is skipped. If your keyboard has fewer G-keys, press Done after the last one. G-keys do nothing else until you're done.</p>
+          <div class="row" style="gap:6px;flex-wrap:wrap">${dots}</div>
+        </div>`;
+  }
+  const saved = ctx.store.settings.gkeyIds || [];
+  return `
+        <div class="row between" style="flex-wrap:wrap;gap:12px">
+          <p class="muted small" style="margin:0;flex:1 1 320px">${total
+            ? `G1–G${total} on your keyboard: press one, or click it here, to change it. ${saved.length ? `Set up (G1–G${saved.length}). If a G-key picks the wrong one, set them up again.` : 'Set them up first, so FreeTheInput knows which is which.'}`
+            : 'G1–G5 work on Logitech keyboards that have them (like the G915): press one, or click it here, to change it. On older keyboards, G-keys only report presses once one is changed, and then FreeTheInput handles all of them, so set the others too.'}</p>
+          ${total ? `<button type="button" class="btn" data-action="gkeys-setup">${saved.length ? 'Set up G-keys again' : 'Set up G-keys'}</button>` : ''}
+        </div>`;
+}
 
 /** @param {import('../main.js').Ctx} ctx */
 function context(ctx) {
@@ -267,12 +340,13 @@ export const keybindsView = {
       ${device === 'keyboard' ? `
       <section class="card" aria-labelledby="kbmap-h">
         <div class="card-head"><h2 id="kbmap-h">Keyboard</h2><span class="muted small">Click a key to change it · <span class="kb-legend"></span> changed</span></div>
-        <p class="muted small" style="margin:0">G1–G5 work on Logitech keyboards that have them (like the G915). Once one is changed, FreeTheInput handles all of them, so set the others too.</p>
+        ${gkeyNote(ctx)}
         ${keyboardMap({
           selected: input,
           changed: new Set(list.filter((b) => b.action.type !== 'default').map((b) => b.input)),
           describe: (code) => bindingText(ctx, p, getBinding(list, code)),
           esc,
+          gkeys: gkeyCount(ctx),
         })}
       </section>` : ''}
       <div class="grid-2">${left}${right}</div>
@@ -282,6 +356,35 @@ export const keybindsView = {
   },
 
   actions: {
+    async 'gkeys-setup'(_el, ctx) {
+      const total = gkeyCount(ctx);
+      if (!total || state.learn) return;
+      await gkeyLearnStart();
+      state.learn = { heard: [], total };
+      state.capturing = '';
+      window.clearInterval(learnTimer);
+      learnTimer = window.setInterval(async () => {
+        const heard = await gkeyLearnHeard();
+        const learn = state.learn;
+        if (!learn) return;
+        if (!heard) {
+          // The app stopped it (e.g. it restarted).
+          endLearning(ctx, false);
+          return;
+        }
+        if (heard.length === learn.heard.length) return;
+        learn.heard = heard;
+        if (heard.length >= learn.total) endLearning(ctx, true);
+        else ctx.rerender();
+      }, 150);
+      ctx.rerender();
+    },
+    'gkeys-done'(_el, ctx) {
+      return endLearning(ctx, true);
+    },
+    'gkeys-cancel'(_el, ctx) {
+      return endLearning(ctx, false);
+    },
     async takeover(_el, ctx) {
       ctx.store.settings.logitechDpiTakeover = !ctx.store.settings.logitechDpiTakeover;
       await ctx.commit();
@@ -359,6 +462,15 @@ export const keybindsView = {
     },
   },
 
+  // Leaving the screen cancels setting up G-keys.
+  leave() {
+    if (!state.learn) return;
+    window.clearInterval(learnTimer);
+    learnTimer = 0;
+    state.learn = null;
+    gkeyLearnStop();
+  },
+
   // Listens for key presses while a capture box is waiting for one.
   mount(_root, ctx) {
     /** @param {KeyboardEvent} e */
@@ -391,17 +503,21 @@ export const keybindsView = {
     // how you click around this screen).
     onPress = (e) => {
       const { device, buttons } = context(ctx);
-      if (!e.down || state.capturing) return;
-      // A G-key on the keyboard (only reported once FreeTheInput handles them).
+      if (!e.down) return;
+      // A G-key on the keyboard: selects it, also while "Change a key" waits
+      // for a key (G-keys don't reach the window as key presses).
       if (device === 'keyboard' && e.button.startsWith('kbd:')) {
+        if (state.capturing === 'output') return;
         const code = e.button.slice(4);
-        if (state.keySel !== code) {
+        if (state.keySel !== code || state.capturing) {
           state.keySel = code;
           state.cat = '';
+          state.capturing = '';
           ctx.rerender();
         }
         return;
       }
+      if (state.capturing) return;
       if (e.button === 'left' || device !== 'mouse') return;
       if (!buttons.some((b) => b.id === e.button) || state.mouseSel === e.button) return;
       state.mouseSel = e.button;
