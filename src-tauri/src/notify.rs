@@ -15,9 +15,12 @@ use tauri_plugin_notification::NotificationExt;
 
 use crate::store::AppState;
 
+/// When a notification was sent, and its text or why it failed.
+type Sent = (u64, Result<String, String>);
+
 /// How the last notification went, for the diagnostics report.
-fn last() -> &'static Mutex<Option<(u64, Result<String, String>)>> {
-    static L: OnceLock<Mutex<Option<(u64, Result<String, String>)>>> = OnceLock::new();
+fn last() -> &'static Mutex<Option<Sent>> {
+    static L: OnceLock<Mutex<Option<Sent>>> = OnceLock::new();
     L.get_or_init(|| Mutex::new(None))
 }
 
