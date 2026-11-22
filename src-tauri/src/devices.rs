@@ -15,6 +15,7 @@ use std::sync::Mutex;
 use serde::Serialize;
 
 use crate::actions;
+use crate::inputs;
 use crate::kbhook;
 use crate::logitech;
 use crate::model::{Action, AppSettings, Effect, Lighting, Macro, Profile};
@@ -62,7 +63,8 @@ pub struct Device {
     pub battery: Option<BatteryInfo>,
     /// True for the pretend demo devices.
     pub simulated: bool,
-    /// Which source found it: "openrgb" or "demo".
+    /// Which source found it: "logitech", "openrgb", "hid" (any other
+    /// keyboard or mouse) or "demo".
     pub source: String,
 }
 
@@ -159,8 +161,11 @@ pub fn scan(settings: &AppSettings, state: &SourceState, force: bool) -> DeviceS
     // Logitech first: a device controlled directly isn't also shown (and
     // controlled) through OpenRGB.
     let mut direct_models = Vec::new();
+    // Logitech products shown (or handled) directly, by product id.
+    let mut direct_ids: Vec<u16> = Vec::new();
     if settings.logitech_enabled {
         let (found, detail) = logitech::scan(&state.logitech, force);
+        direct_ids.extend(found.iter().map(|f| f.product_id));
         // Devices only found for "keep lights on" aren't listed.
         for f in found
             .iter()
@@ -221,6 +226,43 @@ pub fn scan(settings: &AppSettings, state: &SourceState, force: bool) -> DeviceS
             "Turned off in Settings.".into(),
         ));
     }
+
+    // Every other keyboard and mouse, any make: shown so you can see it's
+    // there (keyboard keys can be changed on any keyboard on Windows).
+    // Tests don't look at the machine's own devices.
+    let collections = if cfg!(test) {
+        Vec::new()
+    } else {
+        logitech::hid_inputs()
+    };
+    let mut others = 0usize;
+    for d in inputs::group(&collections) {
+        let logitech_direct = settings.logitech_enabled
+            && d.vendor_id == logitech::VENDOR_ID
+            && (direct_ids.contains(&d.product_id) || logitech::is_receiver(d.product_id, &d.name));
+        let lower = d.name.to_lowercase();
+        let shown_already = devices.iter().any(|x: &Device| {
+            let other = x.name.to_lowercase();
+            x.kind == d.kind
+                && !lower.is_empty()
+                && (other.contains(&lower) || lower.contains(&other))
+        });
+        if logitech_direct || shown_already {
+            continue;
+        }
+        devices.push(input_device(&d));
+        others += 1;
+    }
+    sources.push(status(
+        "inputs",
+        "Other keyboards and mice",
+        others > 0,
+        match others {
+            0 => "None besides the ones above.".into(),
+            1 => "1 more keyboard or mouse. Changed keyboard keys work on any keyboard (Windows).".into(),
+            n => format!("{n} more keyboards and mice. Changed keyboard keys work on any keyboard (Windows)."),
+        },
+    ));
 
     // Demo devices only fill in while no real mouse or keyboard is connected.
     if settings.demo_devices {
@@ -361,6 +403,36 @@ fn status(id: &str, name: &str, connected: bool, detail: String) -> SourceStatus
 
 // ---------------------------------------------------------------------------
 // Logitech (direct)
+
+/// A card for a keyboard or mouse FreeTheInput only knows is there.
+fn input_device(d: &inputs::InputDevice) -> Device {
+    let keyboard = d.kind == DeviceKind::Keyboard;
+    Device {
+        id: d.id(),
+        kind: d.kind,
+        name: d.name.clone(),
+        vendor: d.manufacturer.clone(),
+        connection: match d.bus {
+            inputs::Bus::Usb => "usb".into(),
+            inputs::Bus::Bluetooth => "bluetooth".into(),
+            inputs::Bus::Other => "other".into(),
+        },
+        max_dpi: None,
+        min_dpi: None,
+        dpi_step: None,
+        polling_rates: Vec::new(),
+        buttons: Vec::new(),
+        supports_lighting: false,
+        supports_dpi: false,
+        // Keyboard keys can be changed on any keyboard (Windows).
+        supports_buttons: keyboard && cfg!(windows),
+        supports_macros: keyboard && cfg!(windows),
+        gkeys: 0,
+        battery: None,
+        simulated: false,
+        source: "hid".into(),
+    }
+}
 
 fn logitech_device(f: &logitech::Found) -> Device {
     let dpi = f.dpi.as_ref();
@@ -685,7 +757,7 @@ mod tests {
         assert_eq!(scan.devices.len(), 2);
         assert!(scan.devices.iter().all(|d| d.simulated));
         let ids: Vec<&str> = scan.sources.iter().map(|x| x.id.as_str()).collect();
-        assert_eq!(ids, vec!["logitech", "openrgb", "demo"]);
+        assert_eq!(ids, vec!["logitech", "openrgb", "inputs", "demo"]);
         assert!(!scan.sources[1].connected);
     }
 

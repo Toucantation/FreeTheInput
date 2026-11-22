@@ -1,0 +1,206 @@
+//! Every keyboard and mouse plugged in, whatever the make, so each gets a
+//! card on the Connected Devices screen. They're found as HID "keyboard"
+//! (usage page 1, usage 6) and "mouse" (usage page 1, usage 2) collections;
+//! one device usually has several, so they're grouped by device.
+
+use crate::devices::DeviceKind;
+
+/// How a device is connected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bus {
+    Usb,
+    Bluetooth,
+    Other,
+}
+
+/// One keyboard or mouse collection reported by the system.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Collection {
+    pub vendor_id: u16,
+    pub product_id: u16,
+    /// Keyboard (usage 6) or mouse (usage 2).
+    pub kind: DeviceKind,
+    pub product: String,
+    pub manufacturer: String,
+    pub bus: Bus,
+}
+
+/// HID usage page and usages for keyboards and mice.
+pub const GENERIC_DESKTOP: u16 = 0x01;
+pub const USAGE_MOUSE: u16 = 0x02;
+pub const USAGE_KEYBOARD: u16 = 0x06;
+
+/// Which kind a collection is, if it's a keyboard or a mouse.
+pub fn kind_of(usage_page: u16, usage: u16) -> Option<DeviceKind> {
+    match (usage_page, usage) {
+        (GENERIC_DESKTOP, USAGE_KEYBOARD) => Some(DeviceKind::Keyboard),
+        (GENERIC_DESKTOP, USAGE_MOUSE) => Some(DeviceKind::Mouse),
+        _ => None,
+    }
+}
+
+/// A keyboard or mouse to show.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InputDevice {
+    pub vendor_id: u16,
+    pub product_id: u16,
+    pub kind: DeviceKind,
+    pub name: String,
+    pub manufacturer: String,
+    pub bus: Bus,
+}
+
+impl InputDevice {
+    /// A stable id for the device's card.
+    pub fn id(&self) -> String {
+        let kind = match self.kind {
+            DeviceKind::Keyboard => "keyboard",
+            DeviceKind::Mouse => "mouse",
+        };
+        format!("hid-{:04x}-{:04x}-{kind}", self.vendor_id, self.product_id)
+    }
+}
+
+/// Groups collections into devices. A device that has both keyboard and
+/// mouse collections is one or the other by its name ("… Keyboard",
+/// "… Mouse"): gaming mice often have a keyboard collection for their
+/// macro keys, and keyboards a mouse one. Only when the name doesn't say
+/// (a receiver for a keyboard and a mouse, say) does it get both cards.
+pub fn group(collections: &[Collection]) -> Vec<InputDevice> {
+    let mut seen: Vec<(u16, u16, String)> = Vec::new();
+    let mut out = Vec::new();
+    for c in collections {
+        let product = c.product.trim().to_string();
+        let key = (c.vendor_id, c.product_id, product.clone());
+        if seen.contains(&key) {
+            continue;
+        }
+        seen.push(key);
+        let same: Vec<&Collection> = collections
+            .iter()
+            .filter(|o| {
+                o.vendor_id == c.vendor_id
+                    && o.product_id == c.product_id
+                    && o.product.trim() == product
+            })
+            .collect();
+        let has = |k: DeviceKind| same.iter().any(|o| o.kind == k);
+        let lower = product.to_lowercase();
+        let named_keyboard = lower.contains("keyboard") || lower.contains("kbd");
+        let named_mouse = lower.contains("mouse") || lower.contains("trackball");
+        let kinds: Vec<DeviceKind> = match (has(DeviceKind::Keyboard), has(DeviceKind::Mouse)) {
+            (true, true) if named_keyboard && !named_mouse => vec![DeviceKind::Keyboard],
+            (true, true) if named_mouse && !named_keyboard => vec![DeviceKind::Mouse],
+            (true, true) => vec![DeviceKind::Keyboard, DeviceKind::Mouse],
+            (true, false) => vec![DeviceKind::Keyboard],
+            (false, true) => vec![DeviceKind::Mouse],
+            (false, false) => Vec::new(),
+        };
+        let both = kinds.len() > 1;
+        // Bluetooth wins: some systems list a Bluetooth device's collections
+        // with an unknown bus too.
+        let bus = if same.iter().any(|o| o.bus == Bus::Bluetooth) {
+            Bus::Bluetooth
+        } else if same.iter().any(|o| o.bus == Bus::Usb) {
+            Bus::Usb
+        } else {
+            Bus::Other
+        };
+        let manufacturer = same
+            .iter()
+            .map(|o| o.manufacturer.trim())
+            .find(|m| !m.is_empty())
+            .unwrap_or("")
+            .to_string();
+        for kind in kinds {
+            let what = match kind {
+                DeviceKind::Keyboard => "keyboard",
+                DeviceKind::Mouse => "mouse",
+            };
+            let name = if product.is_empty() {
+                let maker = if manufacturer.is_empty() {
+                    match bus {
+                        Bus::Bluetooth => "Bluetooth",
+                        Bus::Usb => "USB",
+                        Bus::Other => "Other",
+                    }
+                } else {
+                    manufacturer.as_str()
+                };
+                format!("{maker} {what}")
+            } else if both {
+                format!("{product} ({what})")
+            } else {
+                product.clone()
+            };
+            out.push(InputDevice {
+                vendor_id: c.vendor_id,
+                product_id: c.product_id,
+                kind,
+                name,
+                manufacturer: manufacturer.clone(),
+                bus,
+            });
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn c(vid: u16, pid: u16, kind: DeviceKind, product: &str, bus: Bus) -> Collection {
+        Collection {
+            vendor_id: vid,
+            product_id: pid,
+            kind,
+            product: product.into(),
+            manufacturer: "Maker".into(),
+            bus,
+        }
+    }
+
+    #[test]
+    fn kinds_come_from_usages() {
+        assert_eq!(kind_of(1, 6), Some(DeviceKind::Keyboard));
+        assert_eq!(kind_of(1, 2), Some(DeviceKind::Mouse));
+        assert_eq!(kind_of(0x0C, 1), None);
+        assert_eq!(kind_of(0xFF00, 6), None);
+    }
+
+    #[test]
+    fn devices_are_grouped_and_named() {
+        use DeviceKind::{Keyboard, Mouse};
+        let list = vec![
+            // A keyboard with two keyboard collections and a mouse one.
+            c(0x1532, 1, Keyboard, "BlackWidow Keyboard", Bus::Usb),
+            c(0x1532, 1, Keyboard, "BlackWidow Keyboard", Bus::Usb),
+            c(0x1532, 1, Mouse, "BlackWidow Keyboard", Bus::Usb),
+            // A gaming mouse with a keyboard collection for its macros.
+            c(0x1038, 2, Mouse, "Rival 3 Gaming Mouse", Bus::Usb),
+            c(0x1038, 2, Keyboard, "Rival 3 Gaming Mouse", Bus::Usb),
+            // A receiver for a keyboard and a mouse.
+            c(0x25a7, 3, Keyboard, "2.4G Receiver", Bus::Usb),
+            c(0x25a7, 3, Mouse, "2.4G Receiver", Bus::Usb),
+            // Bluetooth, no name.
+            c(0x05ac, 4, Keyboard, "", Bus::Bluetooth),
+        ];
+        let found = group(&list);
+        let names: Vec<(&str, DeviceKind)> =
+            found.iter().map(|d| (d.name.as_str(), d.kind)).collect();
+        assert_eq!(
+            names,
+            vec![
+                ("BlackWidow Keyboard", Keyboard),
+                ("Rival 3 Gaming Mouse", Mouse),
+                ("2.4G Receiver (keyboard)", Keyboard),
+                ("2.4G Receiver (mouse)", Mouse),
+                ("Maker keyboard", Keyboard),
+            ]
+        );
+        assert_eq!(found[4].bus, Bus::Bluetooth);
+        assert_eq!(found[0].id(), "hid-1532-0001-keyboard");
+        assert_ne!(found[2].id(), found[3].id());
+    }
+}

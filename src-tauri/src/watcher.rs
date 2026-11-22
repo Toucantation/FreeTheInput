@@ -196,6 +196,7 @@ fn run(app: AppHandle) {
     let mut openrgb: Option<(openrgb::Client, String, u16)> = None;
     let mut next_connect = Instant::now();
     let mut usb: Option<BTreeSet<String>> = None;
+    let mut inputs: Option<BTreeSet<String>> = None;
 
     loop {
         let settings = {
@@ -254,5 +255,20 @@ fn run(app: AppHandle) {
         } else {
             usb = None;
         }
+
+        // Any keyboard or mouse plugged in or unplugged.
+        let now: BTreeSet<String> = logitech::hid_inputs()
+            .into_iter()
+            .map(|c| {
+                format!(
+                    "{:04x}:{:04x}:{:?}:{}",
+                    c.vendor_id, c.product_id, c.kind, c.product
+                )
+            })
+            .collect();
+        if inputs.as_ref().is_some_and(|before| *before != now) {
+            notify(&app);
+        }
+        inputs = Some(now);
     }
 }

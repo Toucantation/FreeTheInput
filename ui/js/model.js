@@ -127,7 +127,7 @@
  * @property {number} [gkeys]  G-keys FreeTheInput can read (keyboards), e.g. 9 on a G915 X.
  * @property {{percent: number|null, charging: boolean, full: boolean, powered?: boolean} | null} [battery]  Last battery reading (wireless devices).
  * @property {boolean} simulated
- * @property {'logitech'|'openrgb'|'demo'} source
+ * @property {'logitech'|'openrgb'|'hid'|'demo'} source  Where it was found: "hid" is any other keyboard or mouse.
  */
 
 /**

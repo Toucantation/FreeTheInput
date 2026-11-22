@@ -13,6 +13,10 @@
 - **Manage Lighting**: effects, colors, brightness and speed for mouse, keyboard or both, with a live preview
 - **Settings**: export and import all profiles as one JSON file, reset everything
 
+## Any keyboard or mouse
+
+Every keyboard and mouse plugged in (USB or Bluetooth, any make) gets a card on **Connected Devices**, found through the system's HID keyboard and mouse collections. Cards come and go within a few seconds of plugging in and unplugging. A device that's also controlled directly (Logitech) or through OpenRGB is shown once. Changed keyboard keys work on any keyboard on Windows. For other makes' mice, FreeTheInput only shows that they're there for now. The diagnostics report lists every keyboard and mouse found.
+
 ## Logitech devices (direct)
 
 FreeTheInput talks to Logitech mice and keyboards itself, over USB or through their wireless receiver (Lightspeed, Unifying, Bolt), using Logitech's HID++ protocol. That's how a wireless mouse like the G903 gets lighting effects without a cable, which OpenRGB can't do.

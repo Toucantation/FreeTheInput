@@ -9,6 +9,7 @@ mod devices;
 mod games;
 mod hidpp;
 mod inject;
+mod inputs;
 mod kbhook;
 mod keys;
 mod logitech;
