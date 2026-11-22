@@ -38,6 +38,8 @@ Something not working? Go to **Settings → Devices → Run Logitech diagnostics
 
 **Map Keybinds → Keyboard** changes what a key does: another key or combination, a mouse function (including DPI up/down/cycle for a controlled mouse), a media key, a program, a macro, or nothing. Every other key works as normal.
 
+- **Your keyboard's layout:** the first time, Map Keybinds → Keyboard asks whether it's a full-size keyboard (with a number pad) or compact, and draws it to match (with G-keys when the keyboard has them). **Edit layout** lets you make the drawing match your keyboard: drag keys to where they are, drag a key's corner (or type a width and height) to resize it, make it round, change its label, **Add key** and press the key on your keyboard (G-keys too), or remove keys. Arrow keys nudge the selected key. **Start over** asks for the size again. The layout is saved in the settings.
+
 - **Windows:** works with any keyboard, in every program, while FreeTheInput is running (a low-level keyboard hook). Programs running as administrator only see the change if FreeTheInput runs as administrator too.
 - **Linux:** not yet. Changes are saved in the profile.
 - **G-keys** (G1–G5 on the G915 and similar): change them on the keyboard drawing, or press one. Once any G-key is changed, FreeTheInput takes over the keyboard's G-keys (HID++ G-keys 0x8010) and handles them, on Windows and Linux. With none changed, they're handed back to the keyboard.

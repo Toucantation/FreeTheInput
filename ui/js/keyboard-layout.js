@@ -60,36 +60,91 @@ row(5.5, [
 // The two tall numpad keys.
 KEYS.push(['NumpadAdd', '+', 21.5, 2.5, 1, 2], ['NumpadEnter', 'Enter', 21.5, 4.5, 1, 2]);
 
-// Logitech G-keys down the left side (G915 and similar), the rest moved right.
+/**
+ * A key on the drawing, in key units (1 = one letter key).
+ * @typedef {{code: string, label: string, x: number, y: number, w: number, h: number, shape?: string}} LayoutKey
+ */
+
+/** Short labels for the keys of the standard layout, by code. */
+const LABELS = new Map(KEYS.map((k) => [k[0], k[1]]));
+
+/** A short label for a key code, for the drawing. */
+export function shortLabel(/** @type {string} */ code) {
+  if (LABELS.has(code)) return LABELS.get(code) || '';
+  if (/^G\d+$/.test(code)) return code;
+  if (/^F\d+$/.test(code)) return code;
+  const media = /** @type {Record<string, string>} */ ({
+    AudioVolumeUp: 'Vol+', AudioVolumeDown: 'Vol−', AudioVolumeMute: 'Mute', MediaPlayPause: 'Play',
+    MediaTrackNext: 'Next', MediaTrackPrevious: 'Prev', MediaStop: 'Stop', IntlBackslash: '\\',
+  });
+  return media[code] || code.replace(/^(Key|Digit|Numpad)/, '').slice(0, 8);
+}
+
+/** Room for the G-key column on the left. */
 const G_COLUMN = 1.25;
-for (const k of KEYS) k[2] += G_COLUMN;
-for (let n = 1; n <= 5; n++) KEYS.push([`G${n}`, `G${n}`, 0, 0.5 + n, 1, 1]);
 
-const WIDTH = 22.5 + G_COLUMN;
+/**
+ * The keyboard drawn for a size: "full" (with a number pad) or "compact"
+ * (without). `gkeys` G-keys go down the left (G1–G5) and, past five, along
+ * the top (G6 and up), as on the G915 X.
+ * @param {string} size
+ * @param {number} gkeys
+ * @returns {LayoutKey[]}
+ */
+export function defaultLayout(size, gkeys) {
+  const compact = size === 'compact';
+  const left = gkeys > 0 ? G_COLUMN : 0;
+  const extra = Math.max(0, Math.min(gkeys - 5, 8));
+  const top = extra ? 1.25 : 0;
+  /** @type {LayoutKey[]} */
+  const keys = KEYS
+    .filter(([code]) => !(compact && /^Num/.test(code)))
+    .map(([code, label, x, y, w = 1, h = 1]) => ({ code, label, x: x + left, y: y + top, w, h, shape: 'key' }));
+  for (let n = 1; n <= Math.min(gkeys, 5); n++) keys.push({ code: `G${n}`, label: `G${n}`, x: 0, y: top + 0.5 + n, w: 1, h: 1, shape: 'key' });
+  for (let n = 0; n < extra; n++) keys.push({ code: `G${n + 6}`, label: `G${n + 6}`, x: left + n, y: 0, w: 1, h: 1, shape: 'key' });
+  return keys;
+}
 
-/** Every key code on the drawing. */
-export const KEY_CODES = KEYS.map((k) => k[0]);
+/**
+ * The keys to draw: the edited layout if there is one, else the one for the
+ * chosen size.
+ * @param {{size: string, keys?: LayoutKey[] | null} | null | undefined} saved
+ * @param {number} gkeys
+ */
+export function layoutKeys(saved, gkeys) {
+  return saved && saved.keys && saved.keys.length ? saved.keys : defaultLayout(saved ? saved.size : 'full', gkeys);
+}
+
+/** How wide and tall the keys reach, in key units. @param {LayoutKey[]} keys */
+export function layoutSize(keys) {
+  let w = 1;
+  let h = 1;
+  for (const k of keys) {
+    w = Math.max(w, k.x + k.w);
+    h = Math.max(h, k.y + k.h);
+  }
+  return { w, h };
+}
+
+/** Where a key sits, as percentages of a `w` × `h` drawing. */
+export function keyStyle(/** @type {LayoutKey} */ k, /** @type {number} */ w, /** @type {number} */ h) {
+  return `left:${(k.x / w) * 100}%;top:${(k.y / h) * 100}%;width:${(k.w / w) * 100}%;height:${(k.h / h) * 100}%`;
+}
 
 /**
  * The keyboard drawing. Each key is a button with data-action="select" and
- * data-input set to its code. With more than 5 G-keys (the G915 X has 9),
- * G6 and up are drawn in a strip along the top, as on the keyboard.
- * @param {{selected: string, changed: Set<string>, describe: (code: string) => string, esc: (s: string) => string, gkeys?: number}} o
+ * data-input set to its code.
+ * @param {{keys: LayoutKey[], selected: string, changed: Set<string>, describe: (code: string) => string, esc: (s: string) => string}} o
  */
 export function keyboardMap(o) {
-  const extra = Math.max(0, Math.min((o.gkeys || 5) - 5, 8));
-  const top = extra ? 1.25 : 0;
-  /** @type {[string, string, number, number, number?, number?][]} */
-  const all = KEYS.map(([code, label, x, y, w, h]) => [code, label, x, y + top, w, h]);
-  for (let n = 0; n < extra; n++) all.push([`G${n + 6}`, `G${n + 6}`, G_COLUMN + n, 0, 1, 1]);
-  const HEIGHT = 6.5 + top;
-  const keys = all.map(([code, label, x, y, w = 1, h = 1]) => {
+  const { w: WIDTH, h: HEIGHT } = layoutSize(o.keys);
+  const keys = o.keys.filter((k) => k.code).map((k) => {
+    const { code, label } = k;
     const changed = o.changed.has(code);
-    const cls = ['kb-key', changed ? 'changed' : '', code === o.selected ? 'selected' : ''].join(' ').trim();
-    const style = `left:${(x / WIDTH) * 100}%;top:${(y / HEIGHT) * 100}%;width:${(w / WIDTH) * 100}%;height:${(h / HEIGHT) * 100}%`;
+    const cls = ['kb-key', k.shape === 'circle' ? 'circle' : '', changed ? 'changed' : '', code === o.selected ? 'selected' : ''].filter(Boolean).join(' ');
     const name = label || 'Space';
     const title = changed ? `${name}: ${o.describe(code)}` : name;
-    return `<button type="button" class="${cls}" style="${style}" data-action="select" data-input="${o.esc(code)}" title="${o.esc(title)}" aria-label="${o.esc(title)}" aria-pressed="${code === o.selected}"><span>${o.esc(label)}</span></button>`;
+    return `<button type="button" class="${cls}" style="${keyStyle(k, WIDTH, HEIGHT)}" data-action="select" data-input="${o.esc(code)}" title="${o.esc(title)}" aria-label="${o.esc(title)}" aria-pressed="${code === o.selected}"><span>${o.esc(label)}</span></button>`;
   }).join('');
   return `<div class="kb-map" style="aspect-ratio:${WIDTH} / ${HEIGHT}" role="group" aria-label="Keyboard: click a key to change it">${keys}</div>`;
 }
