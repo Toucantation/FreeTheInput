@@ -1801,6 +1801,7 @@ pub fn diagnostics() -> String {
         std::env::consts::OS,
         std::env::consts::ARCH
     );
+    let _ = writeln!(out, "{}", crate::notify::status());
     let crashes = crate::crashlog::recent(3);
     if !crashes.is_empty() {
         let _ = writeln!(out, "Recent crashes (crash.log in the settings folder):");

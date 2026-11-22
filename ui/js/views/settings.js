@@ -252,9 +252,12 @@ export const settingsView = {
           <div class="setting-row">
             <div class="stack gap-4">
               <span class="label" id="notify-l">Notify me when the profile changes</span>
-              <span class="muted small">Shows a notification like “Profile 2 profile now active” when the active profile changes, from the tray, a game starting or this window.</span>
+              <span class="muted small">Shows a notification like “Profile 2 profile now active” when the active profile changes, from the tray, a game starting or this window. Nothing showing up? Send a test one. If it doesn't appear, check Windows Settings → System → Notifications (FreeTheInput, and Do not disturb).</span>
             </div>
-            ${toggle({ action: 'notify', checked: s.notifyProfileChange, labelledBy: 'notify-l' })}
+            <span class="row gap-12" style="align-items:center">
+              <button type="button" class="btn small" data-action="notify-test">Send a test notification</button>
+              ${toggle({ action: 'notify', checked: s.notifyProfileChange, labelledBy: 'notify-l' })}
+            </span>
           </div>
           <div class="setting-row" style="padding-top:14px;border-top:1px solid var(--line)">
             <span class="label">Start over</span>
@@ -375,6 +378,14 @@ export const settingsView = {
     async 'gkey-fkeys'(_el, ctx) {
       ctx.store.settings.gkeysAsFkeys = ctx.store.settings.gkeysAsFkeys !== true;
       await ctx.commit();
+    },
+    async 'notify-test'() {
+      try {
+        await api.notifyTest();
+        toast('Test notification sent. If it didn’t appear, check Windows notification settings for FreeTheInput.', 'info', 7000);
+      } catch (e) {
+        toast(`Couldn't show a notification: ${e instanceof Error ? e.message : String(e)}`, 'error');
+      }
     },
     async notify(_el, ctx) {
       ctx.store.settings.notifyProfileChange = !ctx.store.settings.notifyProfileChange;

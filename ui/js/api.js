@@ -102,6 +102,12 @@ export async function applyProfile(profileId) {
  * A read-only report of every Logitech receiver and device, for support.
  * @returns {Promise<string>}
  */
+/** Shows a test notification; rejects with the reason it couldn't. */
+export async function notifyTest() {
+  if (isDesktop) await invoke('notify_test');
+  else throw new Error('Notifications are only available in the desktop app.');
+}
+
 export async function logitechDiagnostics() {
   if (isDesktop) return invoke('logitech_diagnostics');
   return 'Logitech diagnostics are only available in the desktop app.';

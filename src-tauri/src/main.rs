@@ -42,6 +42,13 @@ fn main() {
                 Some(dir) => dir.clone(),
                 None => home_dir.clone(),
             };
+            // Lets Windows show FreeTheInput's notifications (the portable
+            // copy has no Start menu shortcut to do it).
+            {
+                let handle = app.handle().clone();
+                let dir = config_dir.clone();
+                std::thread::spawn(move || notify::register(&handle, &dir));
+            }
             crashlog::init(&config_dir);
             // A new portable copy starts with the settings used last.
             let carried_from = portable_dir
@@ -122,6 +129,7 @@ fn main() {
             commands::gkey_learn_start,
             commands::gkey_learn_heard,
             commands::gkey_learn_stop,
+            commands::notify_test,
             commands::list_steam_games,
             commands::list_open_programs,
             commands::game_art,
