@@ -6,7 +6,9 @@ import { esc, icon, pageHeader, profileNav, rememberDevice, segmented, takeoverC
 
 /** @param {import('../main.js').Ctx} ctx */
 function mouseInfo(ctx) {
-  const device = ctx.devices.find((d) => d.kind === 'mouse');
+  // The mouse whose column or card this was opened from, else the first one.
+  const id = ctx.query.get('id');
+  const device = ctx.devices.find((d) => d.kind === 'mouse' && d.id === id) || ctx.devices.find((d) => d.kind === 'mouse');
   return {
     name: device ? device.name : 'Mouse',
     minDpi: (device && device.minDpi) || MIN_DPI,

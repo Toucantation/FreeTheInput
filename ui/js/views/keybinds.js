@@ -7,6 +7,7 @@ import {
 } from '../model.js';
 import { gkeyLearnHeard, gkeyLearnStart, gkeyLearnStop, onMouseButton } from '../api.js';
 import { keyboardMap, layoutKeys } from '../keyboard-layout.js';
+import { KEY_LIST, bestKey, keyChoice, matchRank } from '../key-list.js';
 import {
   editing, editorActions, editorCard, editorChanges, editorGkey, editorKey, leaveEditor, mountEditor, openEditor, savedLayout,
   sizePrompt, useKeyboard,
@@ -49,6 +50,9 @@ const state = {
   mouseId: '',
   /** The device id in the address last used (from a device's card). */
   cardId: '',
+  /** What's typed in the keystroke list's search box, and on which tab. */
+  keySearch: '',
+  searchFor: '',
 };
 
 /**
@@ -60,6 +64,65 @@ const state = {
 function picked(ctx, kind) {
   const id = kind === 'keyboard' ? state.kbId : state.mouseId;
   return ctx.devices.find((d) => d.kind === kind && d.id === id) || ctx.devices.find((d) => d.kind === kind);
+}
+
+/**
+ * The list of keys to pick a keystroke from, grouped, with the ones not
+ * matching the search hidden and the best match marked.
+ * @param {string} current  The key assigned now, if any.
+ */
+function keyListHtml(current) {
+  const best = bestKey(state.keySearch);
+  const cur = current.toLowerCase();
+  /** @type {Map<string, string[]>} */
+  const groups = new Map();
+  for (const k of KEY_LIST) {
+    const hidden = matchRank(k, state.keySearch) < 0;
+    const on = k.key.toLowerCase() === cur;
+    const cls = ['key-opt', best && best.key === k.key ? 'best' : ''].filter(Boolean).join(' ');
+    const html = `<button type="button" class="${cls}" role="option" aria-selected="${on}" data-action="pick-key" data-value="${esc(k.key)}" data-group="${esc(k.group)}"${hidden ? ' hidden' : ''}>${esc(k.label)}</button>`;
+    groups.set(k.group, [...(groups.get(k.group) || []), html]);
+  }
+  return [...groups.entries()]
+    .map(([g, items]) => `<div class="key-group" data-group="${esc(g)}"><span class="eyebrow">${esc(g)}</span><div class="key-opts">${items.join('')}</div></div>`)
+    .join('');
+}
+
+/**
+ * Filters the key list in place as the search changes (no redraw, so typing
+ * isn't interrupted), marks the best match and scrolls to it.
+ * @param {ParentNode} root
+ */
+function filterKeyList(root) {
+  const best = bestKey(state.keySearch);
+  root.querySelectorAll('.key-opt').forEach((el) => {
+    if (!(el instanceof HTMLElement)) return;
+    const k = KEY_LIST.find((x) => x.key === el.dataset.value);
+    el.hidden = !k || matchRank(k, state.keySearch) < 0;
+    el.classList.toggle('best', !!best && best.key === el.dataset.value);
+  });
+  root.querySelectorAll('.key-group').forEach((g) => {
+    if (g instanceof HTMLElement) g.hidden = !g.querySelector('.key-opt:not([hidden])');
+  });
+  const none = root.querySelector('.key-none');
+  if (none instanceof HTMLElement) none.hidden = !!root.querySelector('.key-opt:not([hidden])');
+  const mark = root.querySelector('.key-opt.best');
+  if (mark instanceof HTMLElement) mark.scrollIntoView({ block: 'nearest' });
+}
+
+/**
+ * Assigns a keystroke from the list, keeping the modifiers already set.
+ * @param {import('../main.js').Ctx} ctx
+ * @param {string} key
+ */
+function pickKey(ctx, key) {
+  const { list, input } = context(ctx);
+  const b = getBinding(list, input);
+  const was = b && b.action.type === 'keystroke' ? b.action : null;
+  setBinding(list, input, { type: 'keystroke', key, ctrl: !!(was && was.ctrl), shift: !!(was && was.shift), alt: !!(was && was.alt) });
+  state.capturing = '';
+  state.cat = '';
+  return ctx.commit();
 }
 
 /**
@@ -125,6 +188,9 @@ function gkeyCount(ctx) {
  * @param {import('../main.js').Ctx} ctx
  */
 function gkeyNote(ctx) {
+  const board = picked(ctx, 'keyboard');
+  // Only Logitech keyboards have G-keys.
+  if (board && board.source !== 'logitech' && !board.gkeys && !state.learn) return '';
   const total = gkeyCount(ctx);
   const learn = state.learn;
   if (learn) {
@@ -157,6 +223,11 @@ function gkeyNote(ctx) {
 function context(ctx) {
   const p = /** @type {Profile} */ (ctx.profile());
   const device = ctx.query.get('device') === 'keyboard' ? 'keyboard' : 'mouse';
+  // A search typed for the other tab doesn't carry over.
+  if (state.searchFor !== device) {
+    state.searchFor = device;
+    state.keySearch = '';
+  }
   // Opened from a device's card: that device.
   const fromCard = ctx.query.get('id') || '';
   if (fromCard !== state.cardId && ctx.devices.some((d) => d.id === fromCard && d.kind === device)) {
@@ -341,7 +412,7 @@ export const keybindsView = {
         const hasKey = action.type === 'keystroke' && action.key;
         const listening = state.capturing === 'output';
         const caps = hasKey
-          ? [action.ctrl && 'Ctrl', action.shift && 'Shift', action.alt && 'Alt', action.key]
+          ? [action.ctrl && 'Ctrl', action.shift && 'Shift', action.alt && 'Alt', (keyChoice(action.key) || { label: action.key }).label]
               .filter(Boolean)
               .map((k) => `<span class="keycap">${esc(k)}</span>`)
               .join('<span class="plus">+</span>')
@@ -356,7 +427,13 @@ export const keybindsView = {
           <button type="button" class="capture ${listening ? 'listening' : ''}" data-action="capture-output">
             ${listening ? '<b>Press a key now…</b><span class="small">Esc to cancel</span>' : caps ? `<span class="row wrap gap-8" style="justify-content:center">${caps}</span><span class="small">Click to change</span>` : '<b>Click, then press a key</b>'}
           </button>
-          <div class="row wrap gap-8"><span class="label" style="margin-right:4px">Add modifier</span>${mods}</div>`;
+          <div class="row wrap gap-8"><span class="label" style="margin-right:4px">Add modifier</span>${mods}</div>
+          <div class="field">
+            <label class="label" for="key-search">Or pick a key from the list</label>
+            <input id="key-search" class="input" type="search" placeholder="Search keys, e.g. F24 or volume" value="${esc(state.keySearch)}" data-input="key-search" autocomplete="off" spellcheck="false" aria-controls="key-list">
+            <div class="key-list" id="key-list" role="listbox" aria-label="Keys">${keyListHtml(hasKey ? action.key : '')}<p class="muted small key-none"${KEY_LIST.some((x) => matchRank(x, state.keySearch) >= 0) ? ' hidden' : ''}>No key matches “${esc(state.keySearch)}”.</p></div>
+            <span class="muted small">Type to search, then press Enter or click a key.</span>
+          </div>`;
       } else if (cat === 'mouseFunction' || cat === 'media') {
         const options = cat === 'media' ? MEDIA_FUNCTIONS : MOUSE_FUNCTIONS;
         panel = `<div class="opt-grid" role="radiogroup" aria-label="${cat === 'media' ? 'Media controls' : 'Mouse functions'}">${options
@@ -431,6 +508,13 @@ export const keybindsView = {
   actions: {
     ...editorActions,
     ...editorChanges,
+    'key-search'(el) {
+      state.keySearch = el instanceof HTMLInputElement ? el.value : '';
+      filterKeyList(el.closest('.card') || document);
+    },
+    'pick-key'(el, ctx) {
+      return pickKey(ctx, el.dataset.value || '');
+    },
     'pick-keyboard'(el, ctx) {
       state.kbId = el instanceof HTMLSelectElement ? el.value : '';
       state.keySel = '';
@@ -487,6 +571,7 @@ export const keybindsView = {
       else state.keySel = input;
       state.cat = '';
       state.capturing = '';
+      state.keySearch = '';
       ctx.rerender();
     },
     category(el, ctx) {
@@ -556,6 +641,7 @@ export const keybindsView = {
   // Leaving the screen cancels setting up G-keys.
   leave() {
     leaveEditor();
+    state.keySearch = '';
     if (!state.learn) return;
     window.clearInterval(learnTimer);
     learnTimer = 0;
@@ -567,6 +653,15 @@ export const keybindsView = {
   mount(root, ctx) {
     /** @param {KeyboardEvent} e */
     const onKey = (e) => {
+      // The keystroke search box: Enter picks the best match; other keys type.
+      if (e.target instanceof HTMLInputElement && e.target.dataset.input === 'key-search') {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          const best = bestKey(state.keySearch);
+          if (best) pickKey(ctx, best.key);
+        }
+        return;
+      }
       if (editorKey(e, ctx, (code) => pressedCode(ctx, code))) return;
       if (!state.capturing) return;
       e.preventDefault();
