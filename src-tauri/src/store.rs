@@ -16,6 +16,43 @@ pub struct AppState {
     pub portable: bool,
     /// What the device sources remember between calls (see devices.rs).
     pub sources: Arc<SourceState>,
+    /// Where a new portable copy's settings were brought over from.
+    pub carried_from: Option<PathBuf>,
+}
+
+/// In the usual settings folder: where the FreeTheInput that ran last keeps
+/// its settings, so a new portable copy can start with them.
+const LAST_DATA_NOTE: &str = "last-data-folder.txt";
+
+/// Notes that `config_dir` holds the settings in use (in `home_dir`, the
+/// usual settings folder).
+pub fn note_data_folder(config_dir: &Path, home_dir: &Path) {
+    if fs::create_dir_all(home_dir).is_ok() {
+        let _ = fs::write(
+            home_dir.join(LAST_DATA_NOTE),
+            config_dir.to_string_lossy().as_bytes(),
+        );
+    }
+}
+
+/// A new portable copy (no settings in `config_dir` yet) starts with the
+/// settings of the FreeTheInput used last, or of the installed one. Returns
+/// where they came from.
+pub fn carry_over(config_dir: &Path, home_dir: &Path) -> Option<PathBuf> {
+    if config_dir.join(STORE_FILE).exists() {
+        return None;
+    }
+    let noted = fs::read_to_string(home_dir.join(LAST_DATA_NOTE))
+        .ok()
+        .map(|s| PathBuf::from(s.trim()))
+        .filter(|p| !p.as_os_str().is_empty());
+    let from = [noted, Some(home_dir.to_path_buf())]
+        .into_iter()
+        .flatten()
+        .find(|dir| dir != config_dir && dir.join(STORE_FILE).is_file())?;
+    fs::create_dir_all(config_dir).ok()?;
+    fs::copy(from.join(STORE_FILE), config_dir.join(STORE_FILE)).ok()?;
+    Some(from)
 }
 
 impl AppState {
@@ -48,6 +85,7 @@ impl AppState {
             path,
             portable,
             sources: Arc::new(SourceState::default()),
+            carried_from: None,
         }
     }
 
@@ -109,6 +147,34 @@ mod tests {
         let again = AppState::load(dir.clone(), false);
         assert!(again.store.lock().unwrap().settings.logitech_dpi_takeover);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_new_portable_copy_starts_with_the_last_settings() {
+        let home = temp_dir("carry-home");
+        let old = temp_dir("carry-old");
+        let new = temp_dir("carry-new");
+        fs::create_dir_all(&old).unwrap();
+        fs::write(old.join(STORE_FILE), "saved").unwrap();
+        // Nothing noted and no installed settings: nothing to bring over.
+        assert_eq!(carry_over(&new, &home), None);
+
+        note_data_folder(&old, &home);
+        assert_eq!(carry_over(&new, &home), Some(old.clone()));
+        assert_eq!(fs::read_to_string(new.join(STORE_FILE)).unwrap(), "saved");
+        // Only once: the new copy now has its own.
+        fs::write(old.join(STORE_FILE), "changed").unwrap();
+        assert_eq!(carry_over(&new, &home), None);
+        assert_eq!(carry_over(&old, &home), None);
+
+        // The installed settings are used when nothing else is noted.
+        let other = temp_dir("carry-other");
+        fs::remove_file(home.join(LAST_DATA_NOTE)).unwrap();
+        fs::write(home.join(STORE_FILE), "installed").unwrap();
+        assert_eq!(carry_over(&other, &home), Some(home.clone()));
+        for d in [home, old, new, other] {
+            let _ = fs::remove_dir_all(d);
+        }
     }
 
     #[test]
