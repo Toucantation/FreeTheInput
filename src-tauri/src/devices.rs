@@ -74,6 +74,8 @@ pub struct BatteryInfo {
     pub percent: Option<u8>,
     pub charging: bool,
     pub full: bool,
+    /// Getting power (cable or POWERPLAY pad), charging or not.
+    pub powered: bool,
 }
 
 /// Whether a source is working, for the Settings screen.
@@ -391,6 +393,7 @@ fn logitech_device(f: &logitech::Found) -> Device {
             percent: b.percent,
             charging: b.charging,
             full: b.full,
+            powered: b.powered,
         }),
         simulated: false,
         source: "logitech".into(),

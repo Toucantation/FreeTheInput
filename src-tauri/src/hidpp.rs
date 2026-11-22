@@ -921,6 +921,9 @@ pub struct Battery {
     pub charging: bool,
     /// Plugged in and full.
     pub full: bool,
+    /// Getting power (cable or a POWERPLAY pad), whether or not it's
+    /// charging just now: a full or topped-up battery isn't charging.
+    pub powered: bool,
 }
 
 /// Rough charge left for a Li-ion cell at `mv` millivolts, as Logitech's
@@ -963,6 +966,7 @@ pub fn parse_battery_status(p: &[u8]) -> Battery {
         // 1 recharging, 2 almost full, 4 slow recharge; 3 full.
         charging: matches!(status, 1 | 2 | 4),
         full: status == 3,
+        powered: matches!(status, 1..=4),
     }
 }
 
@@ -977,6 +981,7 @@ pub fn parse_battery_voltage(p: &[u8]) -> Battery {
         percent: (mv > 0).then(|| voltage_percent(mv)),
         charging: powered && state == 0,
         full: powered && state == 1,
+        powered,
     }
 }
 
@@ -988,6 +993,7 @@ pub fn parse_unified_battery(p: &[u8]) -> Battery {
         percent: (p[0] <= 100 && p[0] > 0).then_some(p[0]),
         charging: matches!(p[2], 1 | 2),
         full: p[2] == 3,
+        powered: p[3] != 0 || matches!(p[2], 1..=3),
     }
 }
 
@@ -1552,9 +1558,10 @@ mod tests {
         let full = parse_battery_voltage(&[0x10, 0x5A, 0x81]);
         assert!(full.full && !full.charging);
         assert_eq!(full.percent, Some(100));
-        // Plugged in but not charging (e.g. too warm).
+        // On power but not charging (topped up on a POWERPLAY pad).
         let idle = parse_battery_voltage(&[0x0F, 0x50, 0x82]);
-        assert!(!idle.charging && !idle.full);
+        assert!(!idle.charging && !idle.full && idle.powered);
+        assert!(!parse_battery_voltage(&[0x0F, 0x50, 0x00]).powered);
         assert_eq!(voltage_percent(3400), 0);
         assert_eq!(voltage_percent(4300), 100);
         assert_eq!(voltage_percent(3811), 50);
@@ -1567,6 +1574,8 @@ mod tests {
         let u = parse_unified_battery(&[82, 0x08, 2, 1]);
         assert_eq!((u.percent, u.charging, u.full), (Some(82), true, false));
         assert!(parse_unified_battery(&[100, 0x08, 3, 1]).full);
+        assert!(parse_unified_battery(&[90, 0x08, 0, 1]).powered);
+        assert!(!parse_unified_battery(&[90, 0x08, 0, 0]).powered);
     }
 
     #[test]
