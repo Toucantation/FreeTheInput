@@ -4,6 +4,25 @@
 import { TILE_COLORS, newProfile, profileArt, uniqueName } from '../model.js';
 import { batteryBadge, esc, icon, keyboardSvg, mouseSvg } from '../ui.js';
 
+/**
+ * The line at the bottom of a device card: how it's connected and what
+ * FreeTheInput can change on it.
+ * @param {import('../model.js').Device} d
+ */
+function deviceStatus(d) {
+  if (d.simulated) return 'Simulated device';
+  if (d.source === 'logitech') {
+    const can = [d.supportsLighting && 'lighting', d.supportsDpi && 'DPI', d.supportsButtons && 'buttons'].filter(Boolean).join(', ') || 'found';
+    return `Connected directly${d.connection === 'wireless receiver' ? ' (wireless)' : ''} · ${can}`;
+  }
+  if (d.source === 'hid') {
+    const how = d.connection === 'bluetooth' ? 'Bluetooth' : d.connection === 'usb' ? 'USB' : '';
+    const can = d.kind === 'keyboard' && d.supportsButtons ? 'key changes' : 'recognized';
+    return `Connected${how ? ` (${how})` : ''} · ${can}`;
+  }
+  return 'Connected via OpenRGB · lighting';
+}
+
 /** @type {import('../main.js').View} */
 export const devicesView = {
   nav: 'devices',
@@ -16,7 +35,7 @@ export const devicesView = {
       ? devices
           .map(
             (d) => `
-        <article class="card device-card ${d.kind === 'keyboard' ? 'wide' : ''}">
+        <a class="card device-card ${d.kind === 'keyboard' ? 'wide' : ''}" href="#/profile/${encodeURIComponent(active.id)}/keybinds?device=${d.kind}&id=${encodeURIComponent(d.id)}" aria-label="${esc(d.name)}: change its ${d.kind === 'keyboard' ? 'keys' : 'buttons'}">
           <div class="row between gap-12" style="align-items:flex-start">
             <div class="stack gap-4">
               <span class="eyebrow">${d.kind === 'mouse' ? 'Mouse' : 'Keyboard'}</span>
@@ -25,8 +44,8 @@ export const devicesView = {
             ${batteryBadge(d.battery)}
           </div>
           <div class="device-art">${d.kind === 'mouse' ? mouseSvg({ led: active.mouse.lighting.color }) : keyboardSvg({ led: active.keyboard.lighting.color })}</div>
-          <span class="status"><span class="dot"></span>${d.simulated ? 'Simulated device' : d.source === 'logitech' ? `Connected directly${d.connection === 'wireless receiver' ? ' (wireless)' : ''} · ${[d.supportsLighting && 'lighting', d.supportsDpi && 'DPI', d.supportsButtons && 'buttons'].filter(Boolean).join(', ') || 'found'}` : 'Connected via OpenRGB · lighting'}</span>
-        </article>`,
+          <span class="status"><span class="dot"></span>${deviceStatus(d)}</span>
+        </a>`,
           )
           .join('')
       : `<div class="empty grow">${ctx.sources.length ? 'No supported devices found. Plug one in, or check Settings.' : 'Looking for devices…'}</div>`;

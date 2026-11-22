@@ -102,6 +102,12 @@ fn interfaces(api: &HidApi) -> Vec<Interface> {
     out
 }
 
+/// Whether a Logitech product is one of its wireless receivers (whose mice
+/// and keyboards are found through it).
+pub fn is_receiver(product_id: u16, name: &str) -> bool {
+    RECEIVER_IDS.contains(&product_id) || name.to_ascii_lowercase().contains("receiver")
+}
+
 /// Paths of all Logitech HID++ interfaces: cheap to read, so it's used to
 /// notice plugging and unplugging.
 pub fn interface_paths() -> BTreeSet<String> {
@@ -114,6 +120,39 @@ pub fn interface_paths() -> BTreeSet<String> {
     interfaces(&api)
         .into_iter()
         .map(|i| i.path.to_string_lossy().into_owned())
+        .collect()
+}
+
+/// Every keyboard and mouse collection the system lists, any make (see
+/// inputs.rs). Only lists them; nothing is opened.
+pub fn hid_inputs() -> Vec<crate::inputs::Collection> {
+    let Ok(mut api) = api() else {
+        return Vec::new();
+    };
+    if api.refresh_devices().is_err() {
+        return Vec::new();
+    }
+    input_collections(&api)
+}
+
+fn input_collections(api: &HidApi) -> Vec<crate::inputs::Collection> {
+    api.device_list()
+        .filter_map(|i| {
+            let kind = crate::inputs::kind_of(i.usage_page(), i.usage())?;
+            Some(crate::inputs::Collection {
+                vendor_id: i.vendor_id(),
+                product_id: i.product_id(),
+                kind,
+                product: i.product_string().unwrap_or("").to_string(),
+                manufacturer: i.manufacturer_string().unwrap_or("").to_string(),
+                bus: match i.bus_type() {
+                    hidapi::BusType::Usb => crate::inputs::Bus::Usb,
+                    hidapi::BusType::Bluetooth => crate::inputs::Bus::Bluetooth,
+                    _ => crate::inputs::Bus::Other,
+                },
+                interface: i.interface_number(),
+            })
+        })
         .collect()
 }
 
@@ -1768,6 +1807,28 @@ pub fn diagnostics() -> String {
         for c in crashes {
             let _ = writeln!(out, "  {c}");
         }
+    }
+    let _ = writeln!(out, "\nKeyboards and mice (any make):");
+    let collections = input_collections(&api);
+    for d in crate::inputs::group(&collections) {
+        let hidden = crate::inputs::hidden_because(&d)
+            .map(|why| format!(" · not shown: {why}"))
+            .unwrap_or_default();
+        let parts: Vec<String> = collections
+            .iter()
+            .filter(|c| c.vendor_id == d.vendor_id && c.product_id == d.product_id)
+            .map(|c| format!("{:?}@{}", c.kind, c.interface))
+            .collect();
+        let _ = writeln!(
+            out,
+            "  {:?} · {} · {:04x}:{:04x} · {:?} · parts {}{hidden}",
+            d.kind,
+            d.name,
+            d.vendor_id,
+            d.product_id,
+            d.bus,
+            parts.join(" ")
+        );
     }
     let _ = writeln!(out, "\nLogitech HID interfaces:");
     let mut any = false;

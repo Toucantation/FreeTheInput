@@ -55,6 +55,51 @@ function setZoom(/** @type {number} */ z, /** @type {ParentNode} */ root) {
 
 const snap = (/** @type {number} */ v) => Math.round(v / SNAP) * SNAP;
 
+/** The keyboard being drawn and edited. */
+const kb = { id: '', source: '' };
+
+/**
+ * Sets which keyboard the drawing and the editor are for.
+ * @param {{id: string, source: string} | undefined} device
+ */
+export function useKeyboard(device) {
+  if (device && device.id !== kb.id && ed.open) closeEditor();
+  kb.id = device ? device.id : '';
+  kb.source = device ? device.source : '';
+}
+
+/**
+ * The saved layout of the keyboard in use: its own, or for a Logitech
+ * keyboard, the one earlier versions saved for "the keyboard".
+ * @param {Ctx} ctx
+ */
+export function savedLayout(ctx) {
+  const s = ctx.store.settings;
+  const own = s.keyboardLayouts && kb.id ? s.keyboardLayouts[kb.id] : undefined;
+  if (own) return own;
+  return kb.source === 'logitech' || !kb.id ? s.keyboardLayout || null : null;
+}
+
+/**
+ * Saves (or, with null, forgets) the layout of the keyboard in use.
+ * @param {Ctx} ctx
+ * @param {{size: string, keys: LayoutKey[] | null} | null} layout
+ */
+function saveLayout(ctx, layout) {
+  const s = ctx.store.settings;
+  if (!kb.id) {
+    s.keyboardLayout = layout;
+    return;
+  }
+  const all = { ...(s.keyboardLayouts || {}) };
+  if (layout) all[kb.id] = layout;
+  else delete all[kb.id];
+  s.keyboardLayouts = all;
+  // The old shared layout stood in for Logitech keyboards; once one has its
+  // own (or starts over), that's what counts.
+  if (kb.source === 'logitech') s.keyboardLayout = null;
+}
+
 /** Whether the layout editor is open. */
 export function editing() {
   return ed.open;
@@ -163,7 +208,7 @@ export function editorCard(esc, labelOf) {
  * @param {number} gkeys
  */
 export function openEditor(ctx, gkeys) {
-  const saved = ctx.store.settings.keyboardLayout;
+  const saved = savedLayout(ctx);
   ed.size = saved ? saved.size : 'full';
   ed.keys = layoutKeys(saved, gkeys).map((k) => ({ ...k, shape: k.shape || 'key' }));
   ed.sel = -1;
@@ -206,7 +251,7 @@ const valueOf = (el) => (el instanceof HTMLInputElement ? el.value : '');
  */
 export const editorActions = {
   async 'layout-size'(el, ctx) {
-    ctx.store.settings.keyboardLayout = { size: el.dataset.value === 'compact' ? 'compact' : 'full', keys: null };
+    saveLayout(ctx, { size: el.dataset.value === 'compact' ? 'compact' : 'full', keys: null });
     await ctx.commit();
   },
   'layout-add'(_el, ctx) {
@@ -251,7 +296,7 @@ export const editorActions = {
     }
     closeEditor();
     // Asks for the size again.
-    ctx.store.settings.keyboardLayout = null;
+    saveLayout(ctx, null);
     await ctx.commit();
   },
   'layout-zoom'(el) {
@@ -269,7 +314,7 @@ export const editorActions = {
   async 'layout-save'(_el, ctx) {
     const keys = ed.keys.filter((k) => k.code);
     const dropped = ed.keys.length - keys.length;
-    ctx.store.settings.keyboardLayout = { size: ed.size, keys };
+    saveLayout(ctx, { size: ed.size, keys });
     closeEditor();
     await ctx.commit();
     toast(dropped ? `Layout saved. ${dropped} key${dropped === 1 ? '' : 's'} with no key pressed for ${dropped === 1 ? 'it was' : 'them were'} left out.` : 'Layout saved.');

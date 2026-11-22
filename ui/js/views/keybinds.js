@@ -8,7 +8,8 @@ import {
 import { gkeyLearnHeard, gkeyLearnStart, gkeyLearnStop, onMouseButton } from '../api.js';
 import { keyboardMap, layoutKeys } from '../keyboard-layout.js';
 import {
-  editing, editorActions, editorCard, editorChanges, editorGkey, editorKey, leaveEditor, mountEditor, openEditor, sizePrompt,
+  editing, editorActions, editorCard, editorChanges, editorGkey, editorKey, leaveEditor, mountEditor, openEditor, savedLayout,
+  sizePrompt, useKeyboard,
 } from './layout-editor.js';
 import { esc, icon, lastDevice, pageHeader, profileNav, rememberDevice, takeoverCard, toast } from '../ui.js';
 
@@ -43,7 +44,37 @@ const state = {
    * @type {{heard: number[], total: number} | null}
    */
   learn: null,
+  /** The keyboard and the mouse being edited (device ids); '' = the first. */
+  kbId: '',
+  mouseId: '',
+  /** The device id in the address last used (from a device's card). */
+  cardId: '',
 };
+
+/**
+ * The keyboard or mouse being edited: the one picked (from its card or the
+ * picker), else the first one found.
+ * @param {import('../main.js').Ctx} ctx
+ * @param {'mouse'|'keyboard'} kind
+ */
+function picked(ctx, kind) {
+  const id = kind === 'keyboard' ? state.kbId : state.mouseId;
+  return ctx.devices.find((d) => d.kind === kind && d.id === id) || ctx.devices.find((d) => d.kind === kind);
+}
+
+/**
+ * A picker for which keyboard or mouse to edit, when there's more than one.
+ * @param {import('../main.js').Ctx} ctx
+ * @param {'mouse'|'keyboard'} kind
+ */
+function devicePicker(ctx, kind) {
+  const all = ctx.devices.filter((d) => d.kind === kind);
+  if (all.length < 2) return '';
+  const current = picked(ctx, kind);
+  return `<select class="input" style="width:auto;min-height:36px" data-change="pick-${kind}" aria-label="Which ${kind}">${all
+    .map((d) => `<option value="${esc(d.id)}"${current && d.id === current.id ? ' selected' : ''}>${esc(d.name)}</option>`)
+    .join('')}</select>`;
+}
 
 /** Asks the app what's been pressed while setting up G-keys. */
 let learnTimer = 0;
@@ -83,7 +114,7 @@ onMouseButton((e) => {
  * @param {import('../main.js').Ctx} ctx
  */
 function gkeyCount(ctx) {
-  const kb = ctx.devices.find((d) => d.kind === 'keyboard' && (d.gkeys || 0) > 0);
+  const kb = picked(ctx, 'keyboard');
   return kb ? kb.gkeys || 0 : 0;
 }
 
@@ -126,18 +157,25 @@ function gkeyNote(ctx) {
 function context(ctx) {
   const p = /** @type {Profile} */ (ctx.profile());
   const device = ctx.query.get('device') === 'keyboard' ? 'keyboard' : 'mouse';
+  // Opened from a device's card: that device.
+  const fromCard = ctx.query.get('id') || '';
+  if (fromCard !== state.cardId && ctx.devices.some((d) => d.id === fromCard && d.kind === device)) {
+    state.cardId = fromCard;
+    if (device === 'keyboard') state.kbId = fromCard;
+    else state.mouseId = fromCard;
+  }
   // "Both" (from Lighting) still covers the mouse, so it's kept.
   if (device === 'keyboard' || lastDevice() !== 'both') rememberDevice(device);
-  const mouse = ctx.devices.find((d) => d.kind === 'mouse');
+  const mouse = picked(ctx, 'mouse');
   const buttons = mouse && mouse.buttons.length ? mouse.buttons : DEFAULT_MOUSE_BUTTONS;
   if (device === 'mouse' && !buttons.some((b) => b.id === state.mouseSel)) state.mouseSel = buttons[0].id;
   const list = device === 'mouse' ? p.mouse.bindings : p.keyboard.remaps;
   const input = device === 'mouse' ? state.mouseSel : state.keySel;
-  const deviceInfo = ctx.devices.find((d) => d.kind === device);
+  const deviceInfo = picked(ctx, device);
   // A real Logitech mouse whose buttons FreeTheInput can take over.
   const logitech = device === 'mouse' && !!mouse && mouse.source === 'logitech' && mouse.supportsButtons;
   return {
-    p, device, buttons, list, input, logitech,
+    p, device, buttons, list, input, logitech, mouse,
     takeover: ctx.store.settings.logitechDpiTakeover,
     deviceName: deviceInfo ? deviceInfo.name : device,
   };
@@ -174,12 +212,17 @@ function bindingText(ctx, p, binding) {
  * @param {string} input
  */
 function keyboardCard(ctx, p, list, input) {
-  if (editing()) return editorCard(esc, codeLabel);
-  const layout = ctx.store.settings.keyboardLayout;
-  if (!layout) return sizePrompt();
+  const board = picked(ctx, 'keyboard');
+  useKeyboard(board);
+  const picker = devicePicker(ctx, 'keyboard');
+  const pickerRow = picker ? `<div class="row wrap gap-12" style="align-items:center"><span class="muted small">Keyboard:</span>${picker}</div>` : '';
+  if (editing()) return pickerRow + editorCard(esc, codeLabel);
+  const layout = savedLayout(ctx);
+  if (!layout) return pickerRow + sizePrompt();
   return `
+      ${pickerRow}
       <section class="card" aria-labelledby="kbmap-h">
-        <div class="card-head"><h2 id="kbmap-h">Keyboard</h2><span class="row wrap gap-12" style="align-items:center"><span class="muted small">Click a key to change it · <span class="kb-legend"></span> changed</span><button type="button" class="btn small" data-action="layout-edit">Edit layout</button></span></div>
+        <div class="card-head"><h2 id="kbmap-h">${esc(board ? board.name : 'Keyboard')}</h2><span class="row wrap gap-12" style="align-items:center"><span class="muted small">Click a key to change it · <span class="kb-legend"></span> changed</span><button type="button" class="btn small" data-action="layout-edit">Edit layout</button></span></div>
         ${gkeyNote(ctx)}
         ${keyboardMap({
           keys: layoutKeys(layout, gkeyCount(ctx)),
@@ -207,7 +250,7 @@ export const keybindsView = {
   nav: 'devices',
 
   render(ctx) {
-    const { p, device, buttons, list, input, deviceName, logitech, takeover } = context(ctx);
+    const { p, device, buttons, list, input, deviceName, logitech, takeover, mouse } = context(ctx);
     const base = `#/profile/${encodeURIComponent(p.id)}`;
     const binding = input ? getBinding(list, input) : undefined;
     const action = binding ? binding.action : /** @type {Action} */ ({ type: 'default' });
@@ -234,7 +277,8 @@ export const keybindsView = {
         .join('');
       left = `
         <section class="card" aria-labelledby="btns-h">
-          <div class="card-head"><h2 id="btns-h">Buttons</h2><span class="muted small">${logitech && takeover ? 'Pick a button, or press it on your mouse' : 'Pick a button to change it'}</span></div>
+          <div class="card-head"><h2 id="btns-h">Buttons</h2><span class="row wrap gap-12" style="align-items:center">${devicePicker(ctx, 'mouse')}<span class="muted small">${logitech && takeover ? 'Pick a button, or press it on your mouse' : 'Pick a button to change it'}</span></span></div>
+          ${mouse && mouse.source === 'hid' ? `<div class="notice">FreeTheInput recognizes your ${esc(mouse.name)}, but can't change its buttons yet. Changes made here are saved in the profile.</div>` : ''}
           <div class="row wrap gap-24">
             <div class="mouse-map">
               <svg aria-hidden="true" width="200" height="300" viewBox="0 0 200 300" fill="none">
@@ -268,7 +312,7 @@ export const keybindsView = {
           <div class="card-head"><h2 id="keys-h">Changed keys</h2><span class="muted small">Every other key works as normal</span></div>
           ${ctx.info && ctx.info.os === 'linux'
             ? '<div class="notice">Changing keys doesn\'t work on Linux yet. Changes are saved in the profile for when it does.</div>'
-            : '<p class="muted small">Works on any keyboard, in every program, while FreeTheInput is running. Programs running as administrator only see the change if FreeTheInput runs as administrator too.</p>'}
+            : `<p class="muted small">Works on any keyboard, in every program, while FreeTheInput is running.${ctx.devices.filter((d) => d.kind === 'keyboard').length > 1 ? ' A changed key changes on <b>every</b> keyboard (Windows doesn\'t say which keyboard a key came from).' : ''} Programs running as administrator only see the change if FreeTheInput runs as administrator too.</p>`}
           <div class="stack gap-8" role="radiogroup" aria-labelledby="keys-h">${rows || '<div class="empty">No keys changed in this profile yet.</div>'}</div>
           <button type="button" class="capture ${listening ? 'listening' : ''}" data-action="capture-input">
             ${listening ? '<b>Press the key you want to change…</b><span class="small">Esc to cancel</span>' : `${icon('plus', 20, 'var(--accent)')}<b>Change a key</b><span class="small">Click, then press the key on your keyboard</span>`}
@@ -387,6 +431,17 @@ export const keybindsView = {
   actions: {
     ...editorActions,
     ...editorChanges,
+    'pick-keyboard'(el, ctx) {
+      state.kbId = el instanceof HTMLSelectElement ? el.value : '';
+      state.keySel = '';
+      state.cat = '';
+      ctx.rerender();
+    },
+    'pick-mouse'(el, ctx) {
+      state.mouseId = el instanceof HTMLSelectElement ? el.value : '';
+      state.cat = '';
+      ctx.rerender();
+    },
     'layout-edit'(_el, ctx) {
       openEditor(ctx, gkeyCount(ctx));
       state.capturing = '';
