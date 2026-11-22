@@ -15,7 +15,7 @@
 
 ## Any keyboard or mouse
 
-Every keyboard and mouse plugged in (USB or Bluetooth, any make) gets a card on **Connected Devices**, found through the system's HID keyboard and mouse collections. Cards come and go within a few seconds of plugging in and unplugging. A device that's also controlled directly (Logitech) or through OpenRGB is shown once. Software devices (virtual keyboards and mice from remote-control apps and drivers, anything not on USB or Bluetooth) aren't shown; the diagnostics report lists them as "not shown". Click a card to open Map Keybinds for that keyboard or mouse. With more than one keyboard, Map Keybinds has a picker, and each keyboard has its own layout (size and **Edit layout**). Changed keyboard keys work on any keyboard on Windows, and on every keyboard at once: Windows doesn't say which keyboard a key came from. For other makes' mice, FreeTheInput only shows that they're there for now. The diagnostics report lists every keyboard and mouse found.
+Every keyboard and mouse plugged in (USB or Bluetooth, any make) gets a card on **Connected Devices**, found through the system's HID keyboard and mouse collections. Cards come and go within a few seconds of plugging in and unplugging. A device that's also controlled directly (Logitech) or through OpenRGB is shown once. Software devices (virtual keyboards and mice from remote-control apps and drivers, anything not on USB or Bluetooth) aren't shown; the diagnostics report lists them as "not shown". Click a card to open Map Keybinds for that keyboard or mouse. Edit Profile shows a column for every connected mouse and keyboard. With more than one keyboard, Map Keybinds has a picker, and each keyboard has its own layout (size and **Edit layout**). Changed keyboard keys work on any keyboard on Windows, and on every keyboard at once: Windows doesn't say which keyboard a key came from. For other makes' mice, FreeTheInput only shows that they're there for now. The diagnostics report lists every keyboard and mouse found.
 
 ## Logitech devices (direct)
 
@@ -41,6 +41,8 @@ Something not working? Go to **Settings → Devices → Run Logitech diagnostics
 ## Changing keyboard keys
 
 **Map Keybinds → Keyboard** changes what a key does: another key or combination, a mouse function (including DPI up/down/cycle for a controlled mouse), a media key, a program, a macro, or nothing. Every other key works as normal.
+
+- **Keystrokes:** press the key to send, or pick it from the list under it: every key FreeTheInput can send (letters, numbers, F1–F24, arrows, modifiers, media keys…), with a search box. Type "f24" and F24 is marked; press Enter or click it. Ctrl, Shift and Alt can be added either way. The same list is there for mouse buttons.
 
 - **Your keyboard's layout:** the first time, Map Keybinds → Keyboard asks whether it's a full-size keyboard (with a number pad) or compact, and draws it to match (with G-keys when the keyboard has them). **Edit layout** lets you make the drawing match your keyboard: drag keys to where they are, drag a key's corner (or type a width and height) to resize it, make it round, change its label, **Add key** and press the key on your keyboard (G-keys too), or remove keys. Arrow keys nudge the selected key. Zoom the grid with −/+, the slider or Ctrl + scroll (50–300 %), and **Fit** to go back. **Start over** asks for the size again. The layout is saved in the settings.
 

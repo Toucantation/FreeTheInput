@@ -448,6 +448,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_key_in_the_pick_list_can_be_sent() {
+        // The list in Map Keybinds (ui/js/key-list.js): letters, digits and
+        // F1–F24 are made in code there; the rest are written out.
+        let js = include_str!("../../ui/js/key-list.js");
+        let mut names: Vec<String> = ('A'..='Z').chain('0'..='9').map(String::from).collect();
+        names.extend((1..=24).map(|n| format!("F{n}")));
+        for quote in ['\'', '"'] {
+            let start = format!("key: {quote}");
+            let mut rest = js;
+            while let Some(at) = rest.find(&start) {
+                let after = &rest[at + start.len()..];
+                let end = after.find(quote).unwrap();
+                names.push(after[..end].replace("\\\\", "\\"));
+                rest = &after[end..];
+            }
+        }
+        assert!(names.len() > 90, "found {} keys", names.len());
+        for name in &names {
+            assert!(
+                lookup(name).is_some(),
+                "{name:?} is in the pick list but can't be sent"
+            );
+        }
+    }
+
+    #[test]
     fn lighting_zones_follow_hid_usages() {
         assert_eq!(lighting_zone("KeyA"), Some(0x01));
         assert_eq!(lighting_zone("KeyQ"), Some(0x11));
