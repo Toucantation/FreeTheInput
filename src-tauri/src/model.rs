@@ -64,6 +64,64 @@ pub struct AppSettings {
     /// Read F13–F21 as G1–G9 while a G915 X is connected (its G-keys type
     /// those until G HUB sets them up).
     pub gkeys_as_fkeys: bool,
+    /// How the keyboard is drawn in Map Keybinds; None until its size has
+    /// been picked.
+    pub keyboard_layout: Option<KeyboardLayout>,
+}
+
+/// The keyboard drawing in Map Keybinds: its size, and the keys once the
+/// layout has been edited (until then it's drawn from the size).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyboardLayout {
+    /// "full" (with a number pad) or "compact".
+    pub size: String,
+    #[serde(default)]
+    pub keys: Option<Vec<LayoutKey>>,
+}
+
+/// One key on an edited keyboard drawing, in key units (1 = a letter key).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LayoutKey {
+    /// KeyboardEvent.code, or G1–G9.
+    pub code: String,
+    pub label: String,
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    /// "key" (rounded) or "circle".
+    #[serde(default)]
+    pub shape: String,
+}
+
+/// Most keys an edited layout may have.
+pub const MAX_LAYOUT_KEYS: usize = 300;
+
+impl KeyboardLayout {
+    /// Keeps sizes, positions and labels sensible.
+    fn normalize(&mut self) {
+        if self.size != "compact" {
+            self.size = "full".into();
+        }
+        if let Some(keys) = &mut self.keys {
+            keys.truncate(MAX_LAYOUT_KEYS);
+            for k in keys.iter_mut() {
+                let fix =
+                    |v: f32, lo: f32, hi: f32| if v.is_finite() { v.clamp(lo, hi) } else { lo };
+                k.x = fix(k.x, 0.0, 60.0);
+                k.y = fix(k.y, 0.0, 30.0);
+                k.w = fix(k.w, 0.5, 12.0);
+                k.h = fix(k.h, 0.5, 6.0);
+                if k.shape != "circle" {
+                    k.shape = "key".into();
+                }
+                k.label = k.label.chars().take(12).collect();
+                k.code = k.code.chars().take(40).collect();
+            }
+        }
+    }
 }
 
 impl Default for AppSettings {
@@ -83,6 +141,7 @@ impl Default for AppSettings {
             notify_profile_change: true,
             gkey_ids: Vec::new(),
             gkeys_as_fkeys: true,
+            keyboard_layout: None,
         }
     }
 }
@@ -124,6 +183,9 @@ impl Store {
         }
         for profile in &mut self.profiles {
             profile.normalize();
+        }
+        if let Some(layout) = &mut self.settings.keyboard_layout {
+            layout.normalize();
         }
         let active_exists = self.profiles.iter().any(|p| p.id == self.active_profile_id);
         if !active_exists {
@@ -559,6 +621,30 @@ fn is_hex_color(value: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keyboard_layout_is_kept_sensible() {
+        let mut store = Store::new_default();
+        store.settings.keyboard_layout = Some(KeyboardLayout {
+            size: "weird".into(),
+            keys: Some(vec![LayoutKey {
+                code: "KeyA".into(),
+                label: "A very long label indeed".into(),
+                x: -3.0,
+                y: f32::NAN,
+                w: 0.0,
+                h: 99.0,
+                shape: "star".into(),
+            }]),
+        });
+        store.normalize();
+        let layout = store.settings.keyboard_layout.unwrap();
+        assert_eq!(layout.size, "full");
+        let k = &layout.keys.unwrap()[0];
+        assert_eq!((k.x, k.y, k.w, k.h), (0.0, 0.0, 0.5, 6.0));
+        assert_eq!(k.shape, "key");
+        assert_eq!(k.label.chars().count(), 12);
+    }
 
     #[test]
     fn default_store_round_trips() {
