@@ -41,6 +41,9 @@ pub mod feature {
     pub const ONBOARD_PROFILES: u16 = 0x8100;
     pub const MOUSE_BUTTON_SPY: u16 = 0x8110;
     pub const WIRELESS_STATUS: u16 = 0x1D4B;
+    pub const BATTERY_STATUS: u16 = 0x1000;
+    pub const BATTERY_VOLTAGE: u16 = 0x1001;
+    pub const UNIFIED_BATTERY: u16 = 0x1004;
     pub const GKEYS: u16 = 0x8010;
     pub const REPROG_CONTROLS_V4: u16 = 0x1B04;
     pub const REPROG_CONTROLS_V5: u16 = 0x1B05;
@@ -55,6 +58,7 @@ pub fn feature_name(id: u16) -> &'static str {
         0x0003 => "Firmware info",
         0x0005 => "Device name",
         0x1000 => "Battery",
+        0x1001 => "Battery voltage",
         0x1004 => "Unified battery",
         0x1814 => "Change host",
         0x1B04 => "Reprogrammable buttons v4",
@@ -896,6 +900,108 @@ pub fn key_id_gkeys_held(report: &[u8], slot: u8, index: u8, table: &[u8]) -> Op
     })
 }
 
+/// Which battery feature a device has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BatteryFeature {
+    /// 0x1000: a percentage and a charging state.
+    Status,
+    /// 0x1001: the voltage (the G903 and other older Lightspeed mice); the
+    /// percentage is worked out from it.
+    Voltage,
+    /// 0x1004: a percentage and a charging state (newer devices).
+    Unified,
+}
+
+/// A battery reading.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Battery {
+    /// Charge left, 0–100, when known.
+    pub percent: Option<u8>,
+    /// Plugged in and charging.
+    pub charging: bool,
+    /// Plugged in and full.
+    pub full: bool,
+}
+
+/// Rough charge left for a Li-ion cell at `mv` millivolts, as Logitech's
+/// own tables have it (also used by Solaar).
+pub fn voltage_percent(mv: u16) -> u8 {
+    const CURVE: [(u16, u8); 13] = [
+        (4186, 100),
+        (4067, 90),
+        (3989, 80),
+        (3922, 70),
+        (3859, 60),
+        (3811, 50),
+        (3778, 40),
+        (3751, 30),
+        (3717, 20),
+        (3671, 10),
+        (3646, 5),
+        (3579, 2),
+        (3500, 0),
+    ];
+    if mv >= CURVE[0].0 {
+        return 100;
+    }
+    for pair in CURVE.windows(2) {
+        let ((hi_mv, hi_pc), (lo_mv, lo_pc)) = (pair[0], pair[1]);
+        if mv >= lo_mv {
+            let span = u32::from(hi_mv - lo_mv);
+            let part = u32::from(mv - lo_mv) * u32::from(hi_pc - lo_pc);
+            return lo_pc + (part / span.max(1)) as u8;
+        }
+    }
+    0
+}
+
+/// Reads a 0x1000 answer: [level %, next level %, status].
+pub fn parse_battery_status(p: &[u8]) -> Battery {
+    let status = p[2];
+    Battery {
+        percent: (p[0] > 0 && p[0] <= 100).then_some(p[0]),
+        // 1 recharging, 2 almost full, 4 slow recharge; 3 full.
+        charging: matches!(status, 1 | 2 | 4),
+        full: status == 3,
+    }
+}
+
+/// Reads a 0x1001 answer: [voltage (mV, big-endian), flags]. Flag 0x80:
+/// external power; then the low bits: 0 charging, 1 full, 2 not charging.
+pub fn parse_battery_voltage(p: &[u8]) -> Battery {
+    let mv = be16(p[0], p[1]);
+    let flags = p[2];
+    let powered = flags & 0x80 != 0;
+    let state = flags & 0x07;
+    Battery {
+        percent: (mv > 0).then(|| voltage_percent(mv)),
+        charging: powered && state == 0,
+        full: powered && state == 1,
+    }
+}
+
+/// Reads a 0x1004 status answer: [charge %, level flags, charging status,
+/// external power]. Charging status: 0 discharging, 1 charging, 2 slow
+/// charging, 3 complete, 4 error.
+pub fn parse_unified_battery(p: &[u8]) -> Battery {
+    Battery {
+        percent: (p[0] <= 100 && p[0] > 0).then_some(p[0]),
+        charging: matches!(p[2], 1 | 2),
+        full: p[2] == 3,
+    }
+}
+
+impl Device<'_> {
+    /// Reads the battery through whichever battery feature the device has.
+    pub fn battery(&mut self, feature: BatteryFeature, index: u8) -> Result<Battery, Error> {
+        Ok(match feature {
+            BatteryFeature::Status => parse_battery_status(&self.call(index, 0, &[])?),
+            BatteryFeature::Voltage => parse_battery_voltage(&self.call(index, 0, &[])?),
+            BatteryFeature::Unified => parse_unified_battery(&self.call(index, 1, &[])?),
+        })
+    }
+}
+
 /// Whether `report` is a "wireless status" notice (feature 0x1D4B) from the
 /// device in `slot`: it reconnected and may have forgotten its settings.
 pub fn reconnected(report: &[u8], slot: u8, status_index: u8) -> bool {
@@ -1433,6 +1539,34 @@ mod tests {
             dev.send_pipelined(0x07, &[(6, zones), (6, bad), (7, [0; 16])], 4),
             Ok(false)
         );
+    }
+
+    #[test]
+    fn battery_readings() {
+        // G903-style voltage: 3.92 V on battery, about 70 %.
+        let b = parse_battery_voltage(&[0x0F, 0x50, 0x00]);
+        assert_eq!(b.percent, Some(69));
+        assert!(!b.charging && !b.full);
+        // Plugged in and charging, then full.
+        assert!(parse_battery_voltage(&[0x0F, 0x50, 0x80]).charging);
+        let full = parse_battery_voltage(&[0x10, 0x5A, 0x81]);
+        assert!(full.full && !full.charging);
+        assert_eq!(full.percent, Some(100));
+        // Plugged in but not charging (e.g. too warm).
+        let idle = parse_battery_voltage(&[0x0F, 0x50, 0x82]);
+        assert!(!idle.charging && !idle.full);
+        assert_eq!(voltage_percent(3400), 0);
+        assert_eq!(voltage_percent(4300), 100);
+        assert_eq!(voltage_percent(3811), 50);
+
+        let b = parse_battery_status(&[55, 50, 1]);
+        assert_eq!((b.percent, b.charging, b.full), (Some(55), true, false));
+        assert!(parse_battery_status(&[100, 0, 3]).full);
+        assert_eq!(parse_battery_status(&[0, 0, 0]).percent, None);
+
+        let u = parse_unified_battery(&[82, 0x08, 2, 1]);
+        assert_eq!((u.percent, u.charging, u.full), (Some(82), true, false));
+        assert!(parse_unified_battery(&[100, 0x08, 3, 1]).full);
     }
 
     #[test]

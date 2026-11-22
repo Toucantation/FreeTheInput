@@ -72,6 +72,10 @@ pub fn start(app: AppHandle) {
             .name("idle-watcher".into())
             .spawn(move || idle::watch(|| resend_after_wake(&for_idle)));
     }
+    let for_battery = app.clone();
+    let _ = thread::Builder::new()
+        .name("battery-watcher".into())
+        .spawn(move || watch_batteries(&for_battery));
     logitech::spawn_wake_listener(move || resend_after_wake(&app));
     logitech::spawn_keep_lights_on();
     logitech::spawn_lighting_refresh();
@@ -151,6 +155,37 @@ fn resend_after_wake(app: &AppHandle) {
         let _ = devices::apply(&settings, &profile, &shared, &state.sources);
     }
     notify(app);
+}
+
+/// Reads wireless devices' batteries every half minute; the window is told
+/// when a reading changes, so the device cards show it.
+fn watch_batteries(app: &AppHandle) {
+    const EVERY: Duration = Duration::from_secs(30);
+    thread::sleep(Duration::from_secs(4));
+    loop {
+        let enabled = {
+            let state = app.state::<AppState>();
+            let enabled = state
+                .store
+                .lock()
+                .map(|s| s.settings.logitech_enabled)
+                .unwrap_or(false);
+            enabled.then(|| {
+                state
+                    .sources
+                    .logitech
+                    .lock()
+                    .map(|c| c.found())
+                    .unwrap_or_default()
+            })
+        };
+        if let Some(found) = enabled {
+            if logitech::read_batteries(&found) {
+                notify(app);
+            }
+        }
+        thread::sleep(EVERY);
+    }
 }
 
 fn notify(app: &AppHandle) {

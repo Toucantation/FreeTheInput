@@ -141,6 +141,8 @@ pub struct Found {
     /// Per-key lighting (0x8081) on keyboards: feature index and the zones
     /// it has. Used for reactive lighting.
     pub per_key: Option<(u8, Vec<u8>)>,
+    /// Battery feature and its index, on wireless devices.
+    pub battery: Option<(hidpp::BatteryFeature, u8)>,
 }
 
 /// How a keyboard reports its G-keys.
@@ -443,6 +445,14 @@ fn probe_slot(
     if lighting.is_none() && dpi.is_none() && rgb_index.is_none() && gkeys.is_none() {
         return Ok(None);
     }
+    let battery = if let Some(i) = dev.feature_index(feature::UNIFIED_BATTERY)? {
+        Some((hidpp::BatteryFeature::Unified, i))
+    } else if let Some(i) = dev.feature_index(feature::BATTERY_STATUS)? {
+        Some((hidpp::BatteryFeature::Status, i))
+    } else {
+        dev.feature_index(feature::BATTERY_VOLTAGE)?
+            .map(|i| (hidpp::BatteryFeature::Voltage, i))
+    };
     Ok(Some(Found {
         path: iface.path.clone(),
         product_id: iface.product_id,
@@ -461,7 +471,60 @@ fn probe_slot(
         rgb_index,
         gkeys,
         per_key,
+        battery,
     }))
+}
+
+/// The last battery reading of each device (by key).
+fn batteries() -> &'static Mutex<HashMap<String, hidpp::Battery>> {
+    static B: OnceLock<Mutex<HashMap<String, hidpp::Battery>>> = OnceLock::new();
+    B.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// A device's last battery reading, if it has a battery.
+pub fn battery_of(key: &str) -> Option<hidpp::Battery> {
+    batteries().lock().ok().and_then(|b| b.get(key).copied())
+}
+
+/// Reads the battery of every found device that has one. A device that
+/// doesn't answer (asleep, switched off) keeps its last reading. Returns
+/// whether any reading changed.
+pub fn read_batteries(found: &[Found]) -> bool {
+    let with_battery: Vec<&Found> = found.iter().filter(|f| f.battery.is_some()).collect();
+    if with_battery.is_empty() {
+        return false;
+    }
+    let mut readings = Vec::new();
+    {
+        let Ok(api) = api() else { return false };
+        for f in with_battery {
+            let Some((feature, index)) = f.battery else {
+                continue;
+            };
+            let Ok(d) = api.open_path(&f.path) else {
+                continue;
+            };
+            let mut t = HidTransport(d);
+            let mut dev = HidppDevice {
+                transport: &mut t,
+                index: f.slot,
+                timeout: PROBE_TIMEOUT,
+            };
+            if let Ok(b) = dev.battery(feature, index) {
+                readings.push((f.key(), b));
+            }
+        }
+    }
+    let Ok(mut known) = batteries().lock() else {
+        return false;
+    };
+    let mut changed = false;
+    for (key, b) in readings {
+        if known.insert(key, b) != Some(b) {
+            changed = true;
+        }
+    }
+    changed
 }
 
 /// What "keep lights on" last set on each device (key → on).
@@ -2644,6 +2707,24 @@ fn describe_slot(out: &mut String, t: &mut HidTransport, slot: u8) {
             "    Per-key lighting: {line} (feature index {pk:#04x})"
         );
     }
+    for (id, kind) in [
+        (feature::UNIFIED_BATTERY, hidpp::BatteryFeature::Unified),
+        (feature::BATTERY_STATUS, hidpp::BatteryFeature::Status),
+        (feature::BATTERY_VOLTAGE, hidpp::BatteryFeature::Voltage),
+    ] {
+        if let Ok(Some(index)) = dev.feature_index(id) {
+            let raw = dev.read_raw(
+                index,
+                if id == feature::UNIFIED_BATTERY { 1 } else { 0 },
+                &[],
+            );
+            let line = match raw {
+                Ok(p) => format!("{:?} · {}", dev.battery(kind, index), hidpp::hex(&p[..4])),
+                Err(e) => e.to_string(),
+            };
+            let _ = writeln!(out, "    Battery {id:#06x} (index {index:#04x}): {line}");
+        }
+    }
     if let Ok(Some(spy)) = dev.feature_index(feature::MOUSE_BUTTON_SPY) {
         let line = match dev.spy_count(spy) {
             Ok(n) => match dev.spy_mapping(spy, n) {
@@ -2844,6 +2925,7 @@ mod tests {
             rgb_index: None,
             gkeys: None,
             per_key: None,
+            battery: None,
         };
         let req = HostRequest {
             takeover: true,
@@ -2903,6 +2985,7 @@ mod tests {
             rgb_index: None,
             gkeys: None,
             per_key: None,
+            battery: None,
         };
         assert!(f.is_mouse() && !f.is_keyboard());
         f.kind = 0;
