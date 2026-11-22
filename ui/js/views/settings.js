@@ -119,6 +119,13 @@ export const settingsView = {
             </div>
             ${toggle({ action: 'lights', checked: s.keepLightsOn, labelledBy: 'lights-l' })}
           </div>
+          <div class="setting-row">
+            <div class="stack gap-4">
+              <span class="label" id="fkeys-l">Read F13–F21 as G-keys</span>
+              <span class="muted small">Out of the box, a G915 X's G1–G9 type F13–F21. With this on, FreeTheInput treats those as G1–G9 while a G915 X is connected, so G-keys you change in Map Keybinds work. Turn it off if you use F13–F21 as their own keys. G-keys set up in G HUB work either way.</span>
+            </div>
+            ${toggle({ action: 'gkey-fkeys', checked: s.gkeysAsFkeys !== false, labelledBy: 'fkeys-l' })}
+          </div>
           <div class="row wrap gap-12">
             <button type="button" class="btn" data-action="diagnose"${busy ? ' disabled' : ''}>${busy === 'diagnose' ? 'Checking devices…' : 'Run Logitech diagnostics'}</button>
             ${diagnostics ? `<button type="button" class="btn" data-action="copy-diag"${busy ? ' disabled' : ''}>Copy report</button>
@@ -363,6 +370,10 @@ export const settingsView = {
     },
     async tray(_el, ctx) {
       ctx.store.settings.closeToTray = !ctx.store.settings.closeToTray;
+      await ctx.commit();
+    },
+    async 'gkey-fkeys'(_el, ctx) {
+      ctx.store.settings.gkeysAsFkeys = ctx.store.settings.gkeysAsFkeys === false;
       await ctx.commit();
     },
     async notify(_el, ctx) {

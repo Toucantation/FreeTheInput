@@ -61,6 +61,9 @@ pub struct AppSettings {
     /// (G915 X), G1 first, learned with "Set up G-keys" in Map Keybinds.
     /// Empty: the usual numbers.
     pub gkey_ids: Vec<u8>,
+    /// Read F13–F21 as G1–G9 while a G915 X is connected (its G-keys type
+    /// those until G HUB sets them up).
+    pub gkeys_as_fkeys: bool,
 }
 
 impl Default for AppSettings {
@@ -79,6 +82,7 @@ impl Default for AppSettings {
             start_with_computer: false,
             notify_profile_change: true,
             gkey_ids: Vec::new(),
+            gkeys_as_fkeys: true,
         }
     }
 }
