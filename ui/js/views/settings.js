@@ -203,7 +203,7 @@ export const settingsView = {
             ${info.portable ? '<span class="badge">Portable</span>' : '<span class="chip">Installed</span>'}
           </div>
           <p class="muted small">${info.portable
-            ? 'Settings are kept in the FreeTheInput-data folder next to the app, so you can carry it on a USB stick.'
+            ? 'Settings are kept in the FreeTheInput-data folder next to the app, so you can carry it on a USB stick. A new portable copy (say, a newer version unzipped into another folder) starts with the settings of the copy you used last.'
             : 'To run portable instead, use the portable download, or put an empty portable.txt file next to the app.'}</p>
           <div class="field">
             <span class="label">Saved in</span>

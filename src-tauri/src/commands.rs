@@ -179,6 +179,8 @@ pub struct AppInfo {
     pub os: String,
     /// Whether the tray icon is showing (some Linux desktops have none).
     pub tray: bool,
+    /// Where a new portable copy's settings were brought over from.
+    pub carried_from: Option<String>,
 }
 
 #[tauri::command]
@@ -189,5 +191,6 @@ pub fn app_info(app: tauri::AppHandle, state: State<'_, AppState>) -> AppInfo {
         portable: state.portable,
         os: std::env::consts::OS.to_string(),
         tray: tray::available(),
+        carried_from: state.carried_from.as_ref().map(|p| p.display().to_string()),
     }
 }

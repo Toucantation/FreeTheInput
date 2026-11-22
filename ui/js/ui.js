@@ -226,8 +226,9 @@ let toastTimer = 0;
  * Shows a short message at the bottom of the window.
  * @param {string} message
  * @param {'info'|'error'} [kind]
+ * @param {number} [ms]  How long it shows (default: 2.2 s, errors 6 s).
  */
-export function toast(message, kind = 'info') {
+export function toast(message, kind = 'info', ms = 0) {
   const el = document.getElementById('toast');
   if (!el) return;
   el.textContent = message;
@@ -236,7 +237,7 @@ export function toast(message, kind = 'info') {
   window.clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => {
     el.hidden = true;
-  }, kind === 'error' ? 6000 : 2200);
+  }, ms || (kind === 'error' ? 6000 : 2200));
 }
 
 /**

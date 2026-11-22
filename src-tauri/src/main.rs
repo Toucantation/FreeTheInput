@@ -36,12 +36,20 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .setup(move |app| {
             let portable_dir = portable::data_dir();
+            let home_dir = app.path().app_config_dir()?;
             let config_dir = match &portable_dir {
                 Some(dir) => dir.clone(),
-                None => app.path().app_config_dir()?,
+                None => home_dir.clone(),
             };
             crashlog::init(&config_dir);
-            app.manage(store::AppState::load(config_dir, portable_dir.is_some()));
+            // A new portable copy starts with the settings used last.
+            let carried_from = portable_dir
+                .as_ref()
+                .and_then(|dir| store::carry_over(dir, &home_dir));
+            store::note_data_folder(&config_dir, &home_dir);
+            let mut state = store::AppState::load(config_dir, portable_dir.is_some());
+            state.carried_from = carried_from;
+            app.manage(state);
 
             // The window is created here (not from tauri.conf.json) so that in
             // portable mode the web view's cache also stays next to the app.

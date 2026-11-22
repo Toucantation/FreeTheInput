@@ -307,6 +307,9 @@ async function start() {
   if (version) version.textContent = `FTI Ver. ${ctx.info.version}`;
   if (!api.isDesktop) document.body.classList.add('browser-preview');
   render();
+  if (ctx.info.carriedFrom) {
+    toast(`New portable copy: brought over your settings from ${ctx.info.carriedFrom}`, 'info', 8000);
+  }
   await rescan();
 }
 
