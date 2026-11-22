@@ -6,7 +6,10 @@ import {
   allMacros, codeLabel, describeAction, getBinding, keyName, setBinding,
 } from '../model.js';
 import { gkeyLearnHeard, gkeyLearnStart, gkeyLearnStop, onMouseButton } from '../api.js';
-import { keyboardMap } from '../keyboard-layout.js';
+import { keyboardMap, layoutKeys } from '../keyboard-layout.js';
+import {
+  editing, editorActions, editorCard, editorChanges, editorGkey, editorKey, leaveEditor, mountEditor, openEditor, sizePrompt,
+} from './layout-editor.js';
 import { esc, icon, lastDevice, pageHeader, profileNav, rememberDevice, takeoverCard, toast } from '../ui.js';
 
 /** @typedef {import('../model.js').Profile} Profile */
@@ -160,6 +163,43 @@ function bindingText(ctx, p, binding) {
   if (!binding) return 'Default';
   const desc = describeAction(binding.action, ctx.store, p);
   return binding.label ? `${binding.label} · ${desc}` : desc;
+}
+
+/**
+ * The keyboard card: the size question the first time, the layout editor,
+ * or the keyboard drawing to pick keys on.
+ * @param {import('../main.js').Ctx} ctx
+ * @param {Profile} p
+ * @param {import('../model.js').Binding[]} list
+ * @param {string} input
+ */
+function keyboardCard(ctx, p, list, input) {
+  if (editing()) return editorCard(esc, codeLabel);
+  const layout = ctx.store.settings.keyboardLayout;
+  if (!layout) return sizePrompt();
+  return `
+      <section class="card" aria-labelledby="kbmap-h">
+        <div class="card-head"><h2 id="kbmap-h">Keyboard</h2><span class="row wrap gap-12" style="align-items:center"><span class="muted small">Click a key to change it · <span class="kb-legend"></span> changed</span><button type="button" class="btn small" data-action="layout-edit">Edit layout</button></span></div>
+        ${gkeyNote(ctx)}
+        ${keyboardMap({
+          keys: layoutKeys(layout, gkeyCount(ctx)),
+          selected: input,
+          changed: new Set(list.filter((b) => b.action.type !== 'default').map((b) => b.input)),
+          describe: (code) => bindingText(ctx, p, getBinding(list, code)),
+          esc,
+        })}
+      </section>`;
+}
+
+/**
+ * The code a key press stands for: F13–F21 are G1–G9 on a G915 X out of the
+ * box (unless that's switched off in Settings).
+ * @param {import('../main.js').Ctx} ctx
+ * @param {string} code
+ */
+function pressedCode(ctx, code) {
+  const f = /^F(1[3-9]|2[01])$/.exec(code);
+  return f && gkeyCount(ctx) && ctx.store.settings.gkeysAsFkeys !== false ? `G${Number(f[1]) - 12}` : code;
 }
 
 /** @type {import('../main.js').View} */
@@ -337,18 +377,7 @@ export const keybindsView = {
           <a role="radio" aria-checked="${device === 'keyboard'}" href="${base}/keybinds?device=keyboard" style="display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:9px;text-decoration:none;font-weight:600;font-size:14px;color:${device === 'keyboard' ? '#fff' : 'var(--muted-2)'};background:${device === 'keyboard' ? '#232B3B' : 'transparent'}">Keyboard</a>
         </div>`,
       })}
-      ${device === 'keyboard' ? `
-      <section class="card" aria-labelledby="kbmap-h">
-        <div class="card-head"><h2 id="kbmap-h">Keyboard</h2><span class="muted small">Click a key to change it · <span class="kb-legend"></span> changed</span></div>
-        ${gkeyNote(ctx)}
-        ${keyboardMap({
-          selected: input,
-          changed: new Set(list.filter((b) => b.action.type !== 'default').map((b) => b.input)),
-          describe: (code) => bindingText(ctx, p, getBinding(list, code)),
-          esc,
-          gkeys: gkeyCount(ctx),
-        })}
-      </section>` : ''}
+      ${device === 'keyboard' ? keyboardCard(ctx, p, list, input) : ''}
       <div class="grid-2">${left}${right}</div>
       <div class="footer-bar">
         <span class="status"><span class="dot"></span>Changes to ${esc(deviceName)} save as you make them</span>
@@ -356,6 +385,13 @@ export const keybindsView = {
   },
 
   actions: {
+    ...editorActions,
+    ...editorChanges,
+    'layout-edit'(_el, ctx) {
+      openEditor(ctx, gkeyCount(ctx));
+      state.capturing = '';
+      ctx.rerender();
+    },
     async 'gkeys-setup'(_el, ctx) {
       const total = gkeyCount(ctx);
       if (!total || state.learn) return;
@@ -464,6 +500,7 @@ export const keybindsView = {
 
   // Leaving the screen cancels setting up G-keys.
   leave() {
+    leaveEditor();
     if (!state.learn) return;
     window.clearInterval(learnTimer);
     learnTimer = 0;
@@ -472,9 +509,10 @@ export const keybindsView = {
   },
 
   // Listens for key presses while a capture box is waiting for one.
-  mount(_root, ctx) {
+  mount(root, ctx) {
     /** @param {KeyboardEvent} e */
     const onKey = (e) => {
+      if (editorKey(e, ctx, (code) => pressedCode(ctx, code))) return;
       if (!state.capturing) return;
       e.preventDefault();
       e.stopPropagation();
@@ -485,9 +523,7 @@ export const keybindsView = {
       }
       if (state.capturing === 'input') {
         // A G915 X's G-keys type F13–F21 until G HUB sets them up.
-        const f = /^F(1[3-9]|2[01])$/.exec(e.code);
-        const asG = f && gkeyCount(ctx) && ctx.store.settings.gkeysAsFkeys !== false;
-        state.keySel = asG && f ? `G${Number(f[1]) - 12}` : e.code || e.key;
+        state.keySel = e.code ? pressedCode(ctx, e.code) : e.key;
         state.cat = '';
         state.capturing = '';
         ctx.rerender();
@@ -510,8 +546,9 @@ export const keybindsView = {
       // A G-key on the keyboard: selects it, also while "Change a key" waits
       // for a key (G-keys don't reach the window as key presses).
       if (device === 'keyboard' && e.button.startsWith('kbd:')) {
-        if (state.capturing === 'output') return;
         const code = e.button.slice(4);
+        if (editorGkey(code, ctx)) return;
+        if (state.capturing === 'output' || editing()) return;
         if (state.keySel !== code || state.capturing) {
           state.keySel = code;
           state.cat = '';
@@ -527,9 +564,11 @@ export const keybindsView = {
       state.cat = '';
       ctx.rerender();
     };
+    const stopEditor = mountEditor(root, ctx);
     return () => {
       window.removeEventListener('keydown', onKey, true);
       onPress = null;
+      stopEditor();
     };
   },
 };
