@@ -35,7 +35,23 @@ const ed = {
   listening: false,
   /** "Start over" was pressed once; press again to confirm. */
   confirmReset: false,
+  /** How big the grid is drawn: 1 = the width of the card. */
+  zoom: 1,
 };
+
+const ZOOM_MIN = 0.5;
+const ZOOM_MAX = 3;
+
+/** Sets the zoom and resizes the grid in place (no redraw, so a slider being dragged keeps working). */
+function setZoom(/** @type {number} */ z, /** @type {ParentNode} */ root) {
+  ed.zoom = Math.round(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)) * 100) / 100;
+  const map = root.querySelector('.kb-map.editing');
+  if (map instanceof HTMLElement) map.style.width = `${ed.zoom * 100}%`;
+  const slider = root.querySelector('[data-input="layout-zoom-set"]');
+  if (slider instanceof HTMLInputElement && Number(slider.value) !== ed.zoom * 100) slider.value = String(ed.zoom * 100);
+  const text = root.querySelector('.kb-zoom-value');
+  if (text) text.textContent = `${Math.round(ed.zoom * 100)}%`;
+}
 
 const snap = (/** @type {number} */ v) => Math.round(v / SNAP) * SNAP;
 
@@ -126,7 +142,18 @@ export function editorCard(esc, labelOf) {
           </span>
         </div>
         ${panel}
-        <div class="kb-map editing" style="aspect-ratio:${W} / ${H};--grid-w:${W};--grid-h:${H}" data-w="${W}" data-h="${H}">${keys}</div>
+        <div class="row wrap gap-8" style="align-items:center">
+          <span class="muted small">Zoom</span>
+          <button type="button" class="btn small" data-action="layout-zoom" data-value="out" aria-label="Zoom out">−</button>
+          <input type="range" min="${ZOOM_MIN * 100}" max="${ZOOM_MAX * 100}" step="10" value="${ed.zoom * 100}" data-input="layout-zoom-set" aria-label="Zoom" style="width:160px;accent-color:var(--accent)">
+          <button type="button" class="btn small" data-action="layout-zoom" data-value="in" aria-label="Zoom in">+</button>
+          <span class="kb-zoom-value muted small" style="min-width:40px">${Math.round(ed.zoom * 100)}%</span>
+          <button type="button" class="btn small" data-action="layout-zoom" data-value="fit">Fit</button>
+          <span class="muted small">or Ctrl + scroll over the keyboard</span>
+        </div>
+        <div class="kb-zoom">
+          <div class="kb-map editing" style="width:${ed.zoom * 100}%;aspect-ratio:${W} / ${H};--grid-w:${W};--grid-h:${H}" data-w="${W}" data-h="${H}">${keys}</div>
+        </div>
       </section>`;
 }
 
@@ -169,6 +196,9 @@ function assign(code, ctx) {
   }
   ctx.rerender();
 }
+
+/** The value of an editor field. @param {HTMLElement} el */
+const valueOf = (el) => (el instanceof HTMLInputElement ? el.value : '');
 
 /**
  * The editor's actions (merged into the Map Keybinds view's actions).
@@ -224,6 +254,14 @@ export const editorActions = {
     ctx.store.settings.keyboardLayout = null;
     await ctx.commit();
   },
+  'layout-zoom'(el) {
+    const how = el.dataset.value;
+    const root = el.closest('section') || document;
+    setZoom(how === 'fit' ? 1 : ed.zoom + (how === 'in' ? 0.25 : -0.25), root);
+  },
+  'layout-zoom-set'(el) {
+    setZoom(Number(valueOf(el)) / 100 || 1, el.closest('section') || document);
+  },
   'layout-cancel'(_el, ctx) {
     closeEditor();
     ctx.rerender();
@@ -237,9 +275,6 @@ export const editorActions = {
     toast(dropped ? `Layout saved. ${dropped} key${dropped === 1 ? '' : 's'} with no key pressed for ${dropped === 1 ? 'it was' : 'them were'} left out.` : 'Layout saved.');
   },
 };
-
-/** The value of an editor field. @param {HTMLElement} el */
-const valueOf = (el) => (el instanceof HTMLInputElement ? el.value : '');
 
 /**
  * The editor's text fields (merged into the view's handlers, as data-change).
@@ -379,8 +414,18 @@ export function mountEditor(root, ctx) {
     el.addEventListener('pointerup', up);
     el.addEventListener('pointercancel', up);
   };
+  /** Ctrl + scroll over the grid zooms. @param {WheelEvent} e */
+  const wheel = (e) => {
+    if (!ed.open || !e.ctrlKey || !(e.target instanceof Element) || !e.target.closest('.kb-zoom')) return;
+    e.preventDefault();
+    setZoom(ed.zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1), root);
+  };
   root.addEventListener('pointerdown', down);
-  return () => root.removeEventListener('pointerdown', down);
+  root.addEventListener('wheel', wheel, { passive: false });
+  return () => {
+    root.removeEventListener('pointerdown', down);
+    root.removeEventListener('wheel', wheel);
+  };
 }
 
 /** Leaving Map Keybinds closes the editor. */
