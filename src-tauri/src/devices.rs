@@ -58,10 +58,22 @@ pub struct Device {
     pub supports_macros: bool,
     /// G-keys (keyboards) that FreeTheInput can read, e.g. 9 on a G915 X.
     pub gkeys: u8,
+    /// The last battery reading, for wireless devices that report one.
+    pub battery: Option<BatteryInfo>,
     /// True for the pretend demo devices.
     pub simulated: bool,
     /// Which source found it: "openrgb" or "demo".
     pub source: String,
+}
+
+/// A battery reading, for the device cards.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BatteryInfo {
+    /// Charge left, 0–100, when known.
+    pub percent: Option<u8>,
+    pub charging: bool,
+    pub full: bool,
 }
 
 /// Whether a source is working, for the Settings screen.
@@ -375,6 +387,11 @@ fn logitech_device(f: &logitech::Found) -> Device {
         supports_buttons: f.buttons.is_some(),
         supports_macros: f.buttons.is_some(),
         gkeys: f.gkeys.map(|g| g.count).unwrap_or(0),
+        battery: logitech::battery_of(&f.key()).map(|b| BatteryInfo {
+            percent: b.percent,
+            charging: b.charging,
+            full: b.full,
+        }),
         simulated: false,
         source: "logitech".into(),
     }
@@ -445,6 +462,7 @@ fn openrgb_devices(
             supports_buttons: false,
             supports_macros: false,
             gkeys: 0,
+            battery: None,
             simulated: false,
             source: "openrgb".into(),
         });
@@ -539,6 +557,7 @@ pub fn demo_mouse() -> Device {
         supports_buttons: true,
         supports_macros: true,
         gkeys: 0,
+        battery: None,
         simulated: true,
         source: "demo".into(),
     }
@@ -561,6 +580,7 @@ pub fn demo_keyboard() -> Device {
         supports_buttons: true,
         supports_macros: true,
         gkeys: 0,
+        battery: None,
         simulated: true,
         source: "demo".into(),
     }

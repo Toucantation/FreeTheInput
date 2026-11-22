@@ -124,6 +124,7 @@
  * @property {boolean} supportsButtons
  * @property {boolean} supportsMacros
  * @property {number} [gkeys]  G-keys FreeTheInput can read (keyboards), e.g. 9 on a G915 X.
+ * @property {{percent: number|null, charging: boolean, full: boolean} | null} [battery]  Last battery reading (wireless devices).
  * @property {boolean} simulated
  * @property {'logitech'|'openrgb'|'demo'} source
  */

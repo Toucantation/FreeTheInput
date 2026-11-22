@@ -2,7 +2,7 @@
 // Home screen: connected devices and the profile grid.
 
 import { TILE_COLORS, newProfile, profileArt, uniqueName } from '../model.js';
-import { esc, icon, keyboardSvg, mouseSvg } from '../ui.js';
+import { batteryBadge, esc, icon, keyboardSvg, mouseSvg } from '../ui.js';
 
 /** @type {import('../main.js').View} */
 export const devicesView = {
@@ -17,9 +17,12 @@ export const devicesView = {
           .map(
             (d) => `
         <article class="card device-card ${d.kind === 'keyboard' ? 'wide' : ''}">
-          <div class="stack gap-4">
-            <span class="eyebrow">${d.kind === 'mouse' ? 'Mouse' : 'Keyboard'}</span>
-            <h3>${esc(d.name)}</h3>
+          <div class="row between gap-12" style="align-items:flex-start">
+            <div class="stack gap-4">
+              <span class="eyebrow">${d.kind === 'mouse' ? 'Mouse' : 'Keyboard'}</span>
+              <h3>${esc(d.name)}</h3>
+            </div>
+            ${batteryBadge(d.battery)}
           </div>
           <div class="device-art">${d.kind === 'mouse' ? mouseSvg({ led: active.mouse.lighting.color }) : keyboardSvg({ led: active.keyboard.lighting.color })}</div>
           <span class="status"><span class="dot"></span>${d.simulated ? 'Simulated device' : d.source === 'logitech' ? `Connected directly${d.connection === 'wireless receiver' ? ' (wireless)' : ''} · ${[d.supportsLighting && 'lighting', d.supportsDpi && 'DPI', d.supportsButtons && 'buttons'].filter(Boolean).join(', ') || 'found'}` : 'Connected via OpenRGB · lighting'}</span>

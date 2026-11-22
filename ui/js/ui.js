@@ -49,6 +49,31 @@ export function icon(name, size = 20, color = 'currentColor') {
 }
 
 /**
+ * A device's battery: a small battery drawing filled to the charge left,
+ * with a lightning bolt while it charges, and the percentage.
+ * @param {{percent: number|null, charging: boolean, full: boolean} | null | undefined} b
+ */
+export function batteryBadge(b) {
+  if (!b) return '';
+  const pct = b.full ? 100 : b.percent;
+  const low = !b.charging && !b.full && pct !== null && pct <= 15;
+  const color = b.charging || b.full ? 'var(--accent)' : low ? '#FF6B6B' : pct !== null && pct <= 30 ? '#F5B83D' : '#E7EAF0';
+  const fill = pct === null ? 0 : Math.max(1.5, (pct / 100) * 15);
+  const text = b.full ? 'Full' : b.charging ? `Charging${pct !== null ? ` · ${pct}%` : ''}` : pct !== null ? `${pct}%` : 'Battery';
+  const label = b.full ? 'Battery full, plugged in' : b.charging ? `Battery charging${pct !== null ? `, ${pct}%` : ''}` : pct !== null ? `Battery ${pct}%${low ? ', low' : ''}` : 'Battery level not known';
+  return `
+    <span class="battery" role="img" aria-label="${label}" title="${label}" style="display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:13px;color:${color};white-space:nowrap">
+      <svg aria-hidden="true" width="26" height="14" viewBox="0 0 26 14" fill="none">
+        <rect x="1" y="1" width="21" height="12" rx="3" stroke="${color}" stroke-width="1.6"/>
+        <rect x="23" y="4.5" width="2" height="5" rx="1" fill="${color}"/>
+        <rect x="4" y="4" width="${fill}" height="6" rx="1.2" fill="${color}" opacity="${b.charging ? 0.45 : 1}"/>
+        ${b.charging ? '<path d="M12.8 2.6L8.6 7.6h3l-1 3.8 4.3-5.1h-3z" fill="#fff" stroke="#0E1117" stroke-width=".7" stroke-linejoin="round"/>' : ''}
+      </svg>
+      ${text}
+    </span>`;
+}
+
+/**
  * An on/off switch.
  * @param {{action: string, checked: boolean, labelledBy?: string, label?: string, disabled?: boolean, extra?: string}} o
  */
