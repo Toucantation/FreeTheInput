@@ -146,7 +146,8 @@ impl Default for AppSettings {
             start_with_computer: false,
             notify_profile_change: true,
             gkey_ids: Vec::new(),
-            gkeys_as_fkeys: true,
+            // Off unless asked for: F13–F21 are left alone.
+            gkeys_as_fkeys: false,
             keyboard_layout: None,
             keyboard_layouts: std::collections::BTreeMap::new(),
         }
