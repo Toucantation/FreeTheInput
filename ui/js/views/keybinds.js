@@ -113,7 +113,7 @@ function gkeyNote(ctx) {
   return `
         <div class="row between" style="flex-wrap:wrap;gap:12px">
           <p class="muted small" style="margin:0;flex:1 1 320px">${total
-            ? `G1–G${total} on your keyboard: press one, or click it here, to change it. ${saved.length ? `Set up (G1–G${saved.length}). If a G-key picks the wrong one, set them up again.` : 'Set them up first, so FreeTheInput knows which is which.'}`
+            ? `G1–G${total} on your keyboard: press one, or click it here, to change it. Out of the box they type F13–F${12 + total}, which FreeTheInput reads as G1–G${total}. If G HUB has set them up, they send numbers instead: ${saved.length ? `set up here (G1–G${saved.length}). If a G-key picks the wrong one, set them up again.` : 'click Set up G-keys once so FreeTheInput knows which is which.'}`
             : 'G1–G5 work on Logitech keyboards that have them (like the G915): press one, or click it here, to change it. On older keyboards, G-keys only report presses once one is changed, and then FreeTheInput handles all of them, so set the others too.'}</p>
           ${total ? `<button type="button" class="btn" data-action="gkeys-setup">${saved.length ? 'Set up G-keys again' : 'Set up G-keys'}</button>` : ''}
         </div>`;
@@ -484,7 +484,9 @@ export const keybindsView = {
         return;
       }
       if (state.capturing === 'input') {
-        state.keySel = e.code || e.key;
+        // A G915 X's G-keys type F13–F21 until G HUB sets them up.
+        const f = /^F(1[3-9]|2[01])$/.exec(e.code);
+        state.keySel = f && gkeyCount(ctx) ? `G${Number(f[1]) - 12}` : e.code || e.key;
         state.cat = '';
         state.capturing = '';
         ctx.rerender();

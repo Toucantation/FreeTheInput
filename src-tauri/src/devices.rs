@@ -262,6 +262,8 @@ pub fn apply(
     let keyboard_codes = setup.keyboard_codes();
     let mut capturing = false;
     let mut direct_models = Vec::new();
+    // G915 X G-keys type F13–F21 until G HUB sets them up.
+    let mut gkey_fkeys = false;
     if settings.logitech_enabled {
         let found = state.logitech.lock().map(|c| c.found()).unwrap_or_default();
         for f in found.iter().filter(|f| f.lighting.is_some()) {
@@ -271,6 +273,10 @@ pub fn apply(
         log.extend(logitech::keep_lights_on(&found, settings.keep_lights_on));
         let gkeys_changed = keyboard_codes.iter().any(|c| is_gkey(c));
         logitech::set_gkey_table(&settings.gkey_ids);
+        gkey_fkeys = found.iter().any(|f| {
+            f.gkeys
+                .is_some_and(|g| g.kind == logitech::GkeyKind::KeyIds)
+        });
         log.extend(logitech::apply_gkeys(&found, gkeys_changed));
         let m = &profile.mouse;
         let host = logitech::HostRequest {
@@ -316,8 +322,13 @@ pub fn apply(
             log.push(format!("Buttons and keys: {problem}"));
         }
     }
-    // G-keys are handled above; the keyboard hook takes the ordinary keys.
-    let ordinary: HashSet<String> = keyboard_codes.into_iter().filter(|c| !is_gkey(c)).collect();
+    // G-keys are handled above; the keyboard hook takes the ordinary keys,
+    // and the G-keys too on keyboards where they may type F13–F21.
+    kbhook::set_gkey_fkeys(gkey_fkeys);
+    let ordinary: HashSet<String> = keyboard_codes
+        .into_iter()
+        .filter(|c| gkey_fkeys || !is_gkey(c))
+        .collect();
     if let Some(note) = kbhook::set_remapped(ordinary) {
         log.push(format!("Keyboard: {note}"));
     }
