@@ -275,10 +275,11 @@ pub fn apply(
         log.extend(logitech::keep_lights_on(&found, settings.keep_lights_on));
         let gkeys_changed = keyboard_codes.iter().any(|c| is_gkey(c));
         logitech::set_gkey_table(&settings.gkey_ids);
-        gkey_fkeys = found.iter().any(|f| {
-            f.gkeys
-                .is_some_and(|g| g.kind == logitech::GkeyKind::KeyIds)
-        });
+        gkey_fkeys = settings.gkeys_as_fkeys
+            && found.iter().any(|f| {
+                f.gkeys
+                    .is_some_and(|g| g.kind == logitech::GkeyKind::KeyIds)
+            });
         log.extend(logitech::apply_gkeys(&found, gkeys_changed));
         let m = &profile.mouse;
         let host = logitech::HostRequest {
