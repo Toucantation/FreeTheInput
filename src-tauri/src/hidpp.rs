@@ -857,16 +857,20 @@ pub fn gkeys_held(report: &[u8], slot: u8, gkey_index: u8) -> Option<u32> {
     is_gkey.then(|| u32::from_le_bytes([report[4], report[5], report[6], report[7]]))
 }
 
-/// Key numbers newer keyboards (the G915 X) send for G1–G5 through 0x1B05,
-/// in G-key order: G1 = 0x05, G2 = 0x04, G3 = 0x06, G4 = 0x03, G5 = 0x02.
-/// Worked out on a G915 X; the keys report this way once G HUB has set them
-/// to a software action (it stores that on the keyboard).
+/// Key numbers newer keyboards (the G915 X) sent for G1–G5 through 0x1B05
+/// on one G915 X: G1 = 0x05, G2 = 0x04, G3 = 0x06, G4 = 0x03, G5 = 0x02.
+/// The keys report once G HUB has set them to a software action, and G HUB
+/// hands out the numbers as it sets them, so they differ between keyboards:
+/// the real ones are learned in Map Keybinds ("Set up G-keys"). These are
+/// only used until then.
 pub const KEY_ID_GKEYS: [u8; 5] = [0x05, 0x04, 0x06, 0x03, 0x02];
 
-/// Which G-keys a 0x1B05 event says are held, as bits (G1 = bit 0), or None
-/// if `report` isn't such an event. The event lists the keys held now; an
-/// empty list means all were released.
-pub fn key_id_gkeys_held(report: &[u8], slot: u8, index: u8) -> Option<u32> {
+/// G-keys on keyboards that report them by number (the G915 X has G1–G9).
+pub const KEY_ID_GKEY_COUNT: u8 = 9;
+
+/// The key numbers a 0x1B05 event says are held, or None if `report` isn't
+/// such an event. An empty list means all were released.
+pub fn key_ids_held(report: &[u8], slot: u8, index: u8) -> Option<Vec<u8>> {
     let is_event = report.len() >= 5
         && report[0] == REPORT_LONG
         && report[1] == slot
@@ -875,7 +879,19 @@ pub fn key_id_gkeys_held(report: &[u8], slot: u8, index: u8) -> Option<u32> {
     is_event.then(|| {
         report[4..report.len().min(20)]
             .iter()
-            .filter_map(|id| KEY_ID_GKEYS.iter().position(|g| g == id))
+            .copied()
+            .filter(|id| *id != 0)
+            .collect()
+    })
+}
+
+/// Which G-keys a 0x1B05 event says are held, as bits (G1 = bit 0), or None
+/// if `report` isn't such an event. `table` lists each G-key's number, G1
+/// first.
+pub fn key_id_gkeys_held(report: &[u8], slot: u8, index: u8, table: &[u8]) -> Option<u32> {
+    key_ids_held(report, slot, index).map(|ids| {
+        ids.iter()
+            .filter_map(|id| table.iter().take(32).position(|g| g == id))
             .fold(0u32, |mask, bit| mask | (1 << bit))
     })
 }
@@ -1423,19 +1439,35 @@ mod tests {
     fn key_id_gkeys_are_read() {
         let mut r = [0u8; 20];
         r[..5].copy_from_slice(&[0x11, 0xFF, 0x0D, 0x00, 0x05]);
-        assert_eq!(key_id_gkeys_held(&r, 0xFF, 0x0D), Some(0b00001));
+        assert_eq!(
+            key_id_gkeys_held(&r, 0xFF, 0x0D, &KEY_ID_GKEYS),
+            Some(0b00001)
+        );
         r[4] = 0x02;
-        assert_eq!(key_id_gkeys_held(&r, 0xFF, 0x0D), Some(0b10000));
+        assert_eq!(
+            key_id_gkeys_held(&r, 0xFF, 0x0D, &KEY_ID_GKEYS),
+            Some(0b10000)
+        );
         r[5] = 0x06;
-        assert_eq!(key_id_gkeys_held(&r, 0xFF, 0x0D), Some(0b10100));
+        assert_eq!(
+            key_id_gkeys_held(&r, 0xFF, 0x0D, &KEY_ID_GKEYS),
+            Some(0b10100)
+        );
         r[4] = 0;
         r[5] = 0;
-        assert_eq!(key_id_gkeys_held(&r, 0xFF, 0x0D), Some(0));
+        assert_eq!(key_id_gkeys_held(&r, 0xFF, 0x0D, &KEY_ID_GKEYS), Some(0));
         // An answer (software id set) or another feature isn't an event.
         r[3] = 0x1B;
-        assert_eq!(key_id_gkeys_held(&r, 0xFF, 0x0D), None);
+        assert_eq!(key_id_gkeys_held(&r, 0xFF, 0x0D, &KEY_ID_GKEYS), None);
         r[3] = 0;
-        assert_eq!(key_id_gkeys_held(&r, 0xFF, 0x0E), None);
+        assert_eq!(key_id_gkeys_held(&r, 0xFF, 0x0E, &KEY_ID_GKEYS), None);
+        // A learned table: the same number can be another G-key.
+        r[4] = 0x05;
+        assert_eq!(
+            key_id_gkeys_held(&r, 0xFF, 0x0D, &[0x03, 0x02, 0x01, 0x05]),
+            Some(0b1000)
+        );
+        assert_eq!(key_ids_held(&r, 0xFF, 0x0D), Some(vec![0x05]));
     }
 
     const T: Duration = Duration::from_millis(50);

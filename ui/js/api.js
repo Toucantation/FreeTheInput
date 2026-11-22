@@ -127,6 +127,27 @@ export async function logitechListen(seconds) {
   return 'Listening is only available in the desktop app.';
 }
 
+/** Starts setting up G-keys: each G-key pressed from now on is recorded. */
+export async function gkeyLearnStart() {
+  if (isDesktop) await invoke('gkey_learn_start');
+}
+
+/**
+ * The G-key numbers recorded so far, in the order pressed; null when not
+ * setting up G-keys.
+ * @returns {Promise<number[]|null>}
+ */
+export async function gkeyLearnHeard() {
+  if (isDesktop) return invoke('gkey_learn_heard');
+  return null;
+}
+
+/** Stops setting up G-keys. @returns {Promise<number[]>} */
+export async function gkeyLearnStop() {
+  if (isDesktop) return invoke('gkey_learn_stop');
+  return [];
+}
+
 /**
  * Calls `callback` whenever the app notices devices being plugged in,
  * unplugged, or OpenRGB's device list changing.

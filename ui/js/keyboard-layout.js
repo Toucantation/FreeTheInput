@@ -66,18 +66,24 @@ for (const k of KEYS) k[2] += G_COLUMN;
 for (let n = 1; n <= 5; n++) KEYS.push([`G${n}`, `G${n}`, 0, 0.5 + n, 1, 1]);
 
 const WIDTH = 22.5 + G_COLUMN;
-const HEIGHT = 6.5;
 
 /** Every key code on the drawing. */
 export const KEY_CODES = KEYS.map((k) => k[0]);
 
 /**
  * The keyboard drawing. Each key is a button with data-action="select" and
- * data-input set to its code.
- * @param {{selected: string, changed: Set<string>, describe: (code: string) => string, esc: (s: string) => string}} o
+ * data-input set to its code. With more than 5 G-keys (the G915 X has 9),
+ * G6 and up are drawn in a strip along the top, as on the keyboard.
+ * @param {{selected: string, changed: Set<string>, describe: (code: string) => string, esc: (s: string) => string, gkeys?: number}} o
  */
 export function keyboardMap(o) {
-  const keys = KEYS.map(([code, label, x, y, w = 1, h = 1]) => {
+  const extra = Math.max(0, Math.min((o.gkeys || 5) - 5, 8));
+  const top = extra ? 1.25 : 0;
+  /** @type {[string, string, number, number, number?, number?][]} */
+  const all = KEYS.map(([code, label, x, y, w, h]) => [code, label, x, y + top, w, h]);
+  for (let n = 0; n < extra; n++) all.push([`G${n + 6}`, `G${n + 6}`, G_COLUMN + n, 0, 1, 1]);
+  const HEIGHT = 6.5 + top;
+  const keys = all.map(([code, label, x, y, w = 1, h = 1]) => {
     const changed = o.changed.has(code);
     const cls = ['kb-key', changed ? 'changed' : '', code === o.selected ? 'selected' : ''].join(' ').trim();
     const style = `left:${(x / WIDTH) * 100}%;top:${(y / HEIGHT) * 100}%;width:${(w / WIDTH) * 100}%;height:${(h / HEIGHT) * 100}%`;

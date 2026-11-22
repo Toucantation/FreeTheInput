@@ -392,7 +392,7 @@ fn probe_slot(
             .feature_index(feature::REPROG_CONTROLS_V5)?
             .map(|index| GkeyCaps {
                 index,
-                count: hidpp::KEY_ID_GKEYS.len() as u8,
+                count: hidpp::KEY_ID_GKEY_COUNT,
                 kind: GkeyKind::KeyIds,
             }),
         (g, _) => g,
@@ -746,6 +746,70 @@ fn last_gkey_report() -> &'static Mutex<Option<String>> {
     R.get_or_init(|| Mutex::new(None))
 }
 
+/// Which number each G-key sends on keyboards that report them by number
+/// (0x1B05), G1 first: learned in Map Keybinds, or the usual G915 X ones.
+fn gkey_table() -> &'static Mutex<Vec<u8>> {
+    static T: OnceLock<Mutex<Vec<u8>>> = OnceLock::new();
+    T.get_or_init(|| Mutex::new(hidpp::KEY_ID_GKEYS.to_vec()))
+}
+
+/// Uses `ids` (G1 first, from the settings) for G-keys reported by number;
+/// none means the usual G915 X numbers.
+pub fn set_gkey_table(ids: &[u8]) {
+    if let Ok(mut t) = gkey_table().lock() {
+        *t = if ids.is_empty() {
+            hidpp::KEY_ID_GKEYS.to_vec()
+        } else {
+            ids.iter().copied().take(32).collect()
+        };
+    }
+}
+
+/// While G-keys are being set up: the key numbers pressed so far, in order.
+/// G-key presses do nothing else meanwhile.
+fn gkey_learning() -> &'static Mutex<Option<Vec<u8>>> {
+    static L: OnceLock<Mutex<Option<Vec<u8>>>> = OnceLock::new();
+    L.get_or_init(|| Mutex::new(None))
+}
+
+/// Starts setting up G-keys: each G-key pressed from now on is recorded.
+pub fn learn_gkeys_start() {
+    if let Ok(mut l) = gkey_learning().lock() {
+        *l = Some(Vec::new());
+    }
+}
+
+/// The key numbers recorded so far, or None if not setting up G-keys.
+pub fn learn_gkeys_heard() -> Option<Vec<u8>> {
+    gkey_learning().lock().ok().and_then(|l| l.clone())
+}
+
+/// Stops setting up G-keys, returning what was recorded.
+pub fn learn_gkeys_stop() -> Vec<u8> {
+    gkey_learning()
+        .lock()
+        .ok()
+        .and_then(|mut l| l.take())
+        .unwrap_or_default()
+}
+
+/// Records the keys in a G-key event while setting up G-keys. Returns
+/// whether G-keys are being set up (so the event does nothing else).
+fn learn_gkeys(ids: &[u8]) -> bool {
+    let Ok(mut l) = gkey_learning().lock() else {
+        return false;
+    };
+    let Some(heard) = l.as_mut() else {
+        return false;
+    };
+    for id in ids {
+        if !heard.contains(id) && heard.len() < 32 {
+            heard.push(*id);
+        }
+    }
+    true
+}
+
 /// Key numbers heard in 0x1B05 G-key events, in the order first pressed:
 /// how a keyboard's G-keys (like the G915 X's G6–G9) are found out.
 fn gkey_ids_heard() -> &'static Mutex<Vec<u8>> {
@@ -786,16 +850,15 @@ fn gkey_status() -> String {
     } else {
         handled.join(", ")
     };
+    let table = gkey_table().lock().map(|t| t.clone()).unwrap_or_default();
     let ids: Vec<String> = gkey_ids_heard()
         .lock()
         .map(|ids| {
             ids.iter()
-                .map(
-                    |id| match hidpp::KEY_ID_GKEYS.iter().position(|g| g == id) {
-                        Some(n) => format!("{id:02x} (G{})", n + 1),
-                        None => format!("{id:02x} (new)"),
-                    },
-                )
+                .map(|id| match table.iter().position(|g| g == id) {
+                    Some(n) => format!("{id:02x} (G{})", n + 1),
+                    None => format!("{id:02x} (new)"),
+                })
                 .collect()
         })
         .unwrap_or_default();
@@ -804,8 +867,14 @@ fn gkey_status() -> String {
     } else {
         ids.join(", ")
     };
+    let table: Vec<String> = table
+        .iter()
+        .enumerate()
+        .map(|(n, id)| format!("G{}={id:02x}", n + 1))
+        .collect();
     format!(
-        "G-keys handled now: {handled}; last G-key report: {last}\nG-key numbers heard since FreeTheInput started, in the order first pressed: {ids}"
+        "G-keys handled now: {handled}; last G-key report: {last}\nG-key numbers heard since FreeTheInput started, in the order first pressed: {ids}\nG-key numbers used (0x1B05 keyboards): {}",
+        table.join(" ")
     )
 }
 
@@ -846,7 +915,18 @@ fn spawn_gkey_listener(
                             }
                             let held_now = match kind {
                                 GkeyKind::Mask => hidpp::gkeys_held(&r, slot, index),
-                                GkeyKind::KeyIds => hidpp::key_id_gkeys_held(&r, slot, index),
+                                GkeyKind::KeyIds => {
+                                    let ids = hidpp::key_ids_held(&r, slot, index);
+                                    if ids.as_deref().is_some_and(learn_gkeys) {
+                                        // Setting up G-keys: let go of any
+                                        // held one, do nothing else.
+                                        release_all(&mut held);
+                                        continue;
+                                    }
+                                    let table =
+                                        gkey_table().lock().map(|t| t.clone()).unwrap_or_default();
+                                    hidpp::key_id_gkeys_held(&r, slot, index, &table)
+                                }
                             };
                             if let Some(now) = held_now {
                                 for bit in 0..count.min(32) {
