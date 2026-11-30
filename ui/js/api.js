@@ -102,6 +102,27 @@ export async function applyProfile(profileId) {
  * A read-only report of every Logitech receiver and device, for support.
  * @returns {Promise<string>}
  */
+/**
+ * A Corsair Commander and what it reports (corsair.rs).
+ * @typedef {{name: string, productId: number, firmware: string, fans: {fan: number, connected: boolean, rpm: number}[], pumpRpm: number|null, temps: (number|null)[], rgbPorts: (number|null)[], error: string|null}} Commander
+ */
+
+/**
+ * Every Corsair Commander plugged in and its fan speeds and temperatures.
+ * The browser preview shows a pretend Commander Core XT.
+ * @returns {Promise<Commander[]>}
+ */
+export async function coolingStatus() {
+  if (isDesktop) return invoke('cooling_status');
+  const t = Date.now() / 1000;
+  const wobble = (/** @type {number} */ base, /** @type {number} */ n) => Math.round(base + Math.sin(t / 3 + n) * 40);
+  return [{
+    name: 'Commander Core XT', productId: 0x0c2a, firmware: '2.10.219',
+    fans: [1, 2, 3, 4, 5, 6].map((fan) => ({ fan, connected: fan <= 3, rpm: fan <= 3 ? wobble(1150, fan) : 0 })),
+    pumpRpm: null, temps: [31.5 + Math.sin(t / 10), null], rgbPorts: [24, null], error: null,
+  }];
+}
+
 export async function logitechDiagnostics() {
   if (isDesktop) return invoke('logitech_diagnostics');
   return 'Logitech diagnostics are only available in the desktop app.';

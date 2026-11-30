@@ -123,6 +123,75 @@ pub fn interface_paths() -> BTreeSet<String> {
         .collect()
 }
 
+/// Every Corsair Commander plugged in, and what it reports (corsair.rs).
+/// Read at most every 1.5 seconds; nothing is opened while iCUE runs.
+pub fn corsair_commanders() -> Vec<crate::corsair::Commander> {
+    use std::time::{Duration, Instant};
+    type Cached = Option<(Instant, Vec<crate::corsair::Commander>)>;
+    static LAST: OnceLock<Mutex<Cached>> = OnceLock::new();
+    let last = LAST.get_or_init(|| Mutex::new(None));
+    if let Ok(l) = last.lock() {
+        if let Some((at, list)) = &*l {
+            if at.elapsed() < Duration::from_millis(1500) {
+                return list.clone();
+            }
+        }
+    }
+    let list = match api() {
+        Ok(mut api) => {
+            if api.refresh_devices().is_err() {
+                return Vec::new();
+            }
+            read_commanders(&api)
+        }
+        Err(_) => Vec::new(),
+    };
+    if let Ok(mut l) = last.lock() {
+        *l = Some((Instant::now(), list.clone()));
+    }
+    list
+}
+
+fn read_commanders(api: &HidApi) -> Vec<crate::corsair::Commander> {
+    let found: Vec<(CString, u16, &'static str, bool)> = api
+        .device_list()
+        .filter(|i| {
+            i.vendor_id() == crate::corsair::VENDOR_ID
+                && i.interface_number() == crate::corsair::INTERFACE
+        })
+        .filter_map(|i| {
+            crate::corsair::model(i.product_id())
+                .map(|(name, pump)| (i.path().to_owned(), i.product_id(), name, pump))
+        })
+        .collect();
+    if found.is_empty() {
+        return Vec::new();
+    }
+    let icue = crate::corsair::icue_running();
+    found
+        .into_iter()
+        .map(|(path, pid, name, pump)| {
+            if icue {
+                return crate::corsair::Commander {
+                    name: name.into(),
+                    product_id: pid,
+                    error: Some("iCUE is running. Close iCUE (from its tray icon) so FreeTheInput can read this controller.".into()),
+                    ..Default::default()
+                };
+            }
+            match api.open_path(&path) {
+                Ok(mut dev) => crate::corsair::read_status(&mut dev, name, pid, pump),
+                Err(e) => crate::corsair::Commander {
+                    name: name.into(),
+                    product_id: pid,
+                    error: Some(format!("Couldn't open it: {e}")),
+                    ..Default::default()
+                },
+            }
+        })
+        .collect()
+}
+
 /// Every keyboard and mouse collection the system lists, any make (see
 /// inputs.rs). Only lists them; nothing is opened.
 pub fn hid_inputs() -> Vec<crate::inputs::Collection> {
@@ -1806,6 +1875,59 @@ pub fn diagnostics() -> String {
         let _ = writeln!(out, "Recent crashes (crash.log in the settings folder):");
         for c in crashes {
             let _ = writeln!(out, "  {c}");
+        }
+    }
+    let _ = writeln!(out, "\nCorsair Commanders:");
+    let commanders = read_commanders(&api);
+    if commanders.is_empty() {
+        let _ = writeln!(out, "  none found");
+    }
+    for c in commanders {
+        let _ = writeln!(
+            out,
+            "  {} ({:04x}) · firmware {}",
+            c.name,
+            c.product_id,
+            if c.firmware.is_empty() {
+                "?"
+            } else {
+                &c.firmware
+            }
+        );
+        if let Some(e) = &c.error {
+            let _ = writeln!(out, "    {e}");
+        }
+        if let Some(p) = c.pump_rpm {
+            let _ = writeln!(out, "    Pump {p} rpm");
+        }
+        for f in &c.fans {
+            let _ = writeln!(
+                out,
+                "    Fan {}: {} · {} rpm",
+                f.fan,
+                if f.connected { "connected" } else { "empty" },
+                f.rpm
+            );
+        }
+        for (i, t) in c.temps.iter().enumerate() {
+            match t {
+                Some(t) => {
+                    let _ = writeln!(out, "    Temperature sensor {}: {t:.1} °C", i + 1);
+                }
+                None => {
+                    let _ = writeln!(out, "    Temperature sensor {}: not plugged in", i + 1);
+                }
+            }
+        }
+        for (i, leds) in c.rgb_ports.iter().enumerate() {
+            match leds {
+                Some(n) => {
+                    let _ = writeln!(out, "    RGB port {}: {n} LEDs", i + 1);
+                }
+                None => {
+                    let _ = writeln!(out, "    RGB port {}: nothing", i + 1);
+                }
+            }
         }
     }
     let _ = writeln!(out, "\nKeyboards and mice (any make):");

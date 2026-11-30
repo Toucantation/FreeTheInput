@@ -13,6 +13,10 @@
 - **Manage Lighting**: effects, colors, brightness and speed for mouse, keyboard or both, with a live preview
 - **Settings**: export and import all profiles as one JSON file, reset everything
 
+## Corsair Commander (fans)
+
+A Corsair **Commander Core XT** (also Commander Core and Commander ST) gets a card under **Cooling** on Connected Devices. It shows each fan port's speed, both temperature sensors, the firmware and the LEDs on each RGB port, refreshed every 2 seconds while that screen is open. It's read-only for now: fan speed control is coming next. The protocol is the one [liquidctl](https://github.com/liquidctl/liquidctl) documents (firmware 2.x only). Each reading wakes the controller and puts it back to sleep, which returns it to its own settings. Nothing is read while iCUE is running, so close iCUE from its tray icon. The diagnostics report lists every Commander and what it reports.
+
 ## Any keyboard or mouse
 
 Every keyboard and mouse plugged in (USB or Bluetooth, any make) gets a card on **Connected Devices**, found through the system's HID keyboard and mouse collections. Cards come and go within a few seconds of plugging in and unplugging. A device that's also controlled directly (Logitech) or through OpenRGB is shown once. Software devices (virtual keyboards and mice from remote-control apps and drivers, anything not on USB or Bluetooth) aren't shown; the diagnostics report lists them as "not shown". Click a card to open Map Keybinds for that keyboard or mouse. Edit Profile shows a column for every connected mouse and keyboard. With more than one keyboard, Map Keybinds has a picker, and each keyboard has its own layout (size and **Edit layout**). Changed keyboard keys work on any keyboard on Windows, and on every keyboard at once: Windows doesn't say which keyboard a key came from. For other makes' mice, FreeTheInput only shows that they're there for now. The diagnostics report lists every keyboard and mouse found.

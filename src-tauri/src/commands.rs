@@ -194,3 +194,11 @@ pub fn app_info(app: tauri::AppHandle, state: State<'_, AppState>) -> AppInfo {
         carried_from: state.carried_from.as_ref().map(|p| p.display().to_string()),
     }
 }
+
+/// Every Corsair Commander and what it reports: fans, temperatures, LEDs.
+#[tauri::command]
+pub async fn cooling_status() -> Result<Vec<crate::corsair::Commander>, String> {
+    tauri::async_runtime::spawn_blocking(logitech::corsair_commanders)
+        .await
+        .map_err(|e| e.to_string())
+}
