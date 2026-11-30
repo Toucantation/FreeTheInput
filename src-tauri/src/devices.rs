@@ -302,7 +302,13 @@ pub fn apply(
     let mouse = lighting_request(&profile.mouse.lighting);
     let keyboard = lighting_request(&profile.keyboard.lighting);
 
-    let setup = actions::Setup::from_profile(profile, shared_macros);
+    let mut setup = actions::Setup::from_profile(profile, shared_macros);
+    // "Always use one DPI": that DPI is the only stage, so the DPI buttons
+    // keep it.
+    if let Some(dpi) = settings.fixed_dpi() {
+        setup.dpi_stages = vec![dpi];
+        setup.active_stage = 0;
+    }
     let keyboard_codes = setup.keyboard_codes();
     let mut capturing = false;
     let mut direct_models = Vec::new();
@@ -326,7 +332,9 @@ pub fn apply(
         let m = &profile.mouse;
         let host = logitech::HostRequest {
             takeover: settings.logitech_dpi_takeover,
-            dpi: m.dpi_stages.get(m.active_dpi_stage).copied().unwrap_or(800),
+            dpi: settings
+                .fixed_dpi()
+                .unwrap_or_else(|| m.dpi_stages.get(m.active_dpi_stage).copied().unwrap_or(800)),
             rate_hz: m.polling_rate_hz,
             captured: if settings.logitech_dpi_takeover {
                 setup.captured()

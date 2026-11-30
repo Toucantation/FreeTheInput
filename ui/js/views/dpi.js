@@ -107,6 +107,7 @@ export const dpiView = {
             <h2 id="stages-h">DPI stages</h2>
             <span class="muted">Active: <b style="color:#fff">Stage ${m.activeDpiStage + 1} · ${fmt(m.dpiStages[m.activeDpiStage])} DPI</b></span>
           </div>
+          ${ctx.store.settings.alwaysDpi === true ? `<p class="notice">Settings → Always use one DPI is on, so your mouse stays at <b>${fmt(ctx.store.settings.alwaysDpiValue || 800)} DPI</b> and these stages aren't used. Turn it off in <a href="#/settings">Settings</a> to use them.</p>` : ''}
           <p class="muted">${info.logitech
             ? 'Click a circle to make that stage active; it is sent to your mouse. A button set to DPI cycle switches between them.'
             : 'The DPI button on your mouse cycles through these stages. Click a circle to make that stage active.'}</p>

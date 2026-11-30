@@ -64,6 +64,11 @@ pub struct AppSettings {
     /// Read F13–F21 as G1–G9 while a G915 X is connected (its G-keys type
     /// those until G HUB sets them up).
     pub gkeys_as_fkeys: bool,
+    /// Always use `always_dpi_value` on mice, in every profile: the profiles'
+    /// DPI stages and the DPI up/down/cycle buttons are left out (sniper
+    /// mode still works while its button is held).
+    pub always_dpi: bool,
+    pub always_dpi_value: u32,
     /// How the keyboard is drawn in Map Keybinds; None until its size has
     /// been picked. Now only used for Logitech keyboards without their own
     /// entry in `keyboard_layouts` (it's what earlier versions saved).
@@ -148,6 +153,8 @@ impl Default for AppSettings {
             gkey_ids: Vec::new(),
             // Off unless asked for: F13–F21 are left alone.
             gkeys_as_fkeys: false,
+            always_dpi: false,
+            always_dpi_value: 800,
             keyboard_layout: None,
             keyboard_layouts: std::collections::BTreeMap::new(),
         }
@@ -163,6 +170,12 @@ impl AppSettings {
         if self.openrgb_port == 0 {
             self.openrgb_port = crate::openrgb::DEFAULT_PORT;
         }
+        self.always_dpi_value = clamp_dpi(self.always_dpi_value);
+    }
+
+    /// The DPI every profile uses, if "Always use one DPI" is on.
+    pub fn fixed_dpi(&self) -> Option<u32> {
+        self.always_dpi.then_some(self.always_dpi_value)
     }
 }
 
@@ -804,6 +817,19 @@ mod tests {
         store.normalize();
         assert_eq!(store.profiles.len(), 1);
         assert_eq!(store.active_profile_id, DEFAULT_PROFILE_ID);
+    }
+
+    #[test]
+    fn always_dpi_is_kept_in_range_and_off_by_default() {
+        let mut s = AppSettings::default();
+        assert_eq!(s.fixed_dpi(), None);
+        s.always_dpi = true;
+        s.always_dpi_value = 90_000;
+        s.normalize();
+        assert_eq!(s.fixed_dpi(), Some(MAX_DPI));
+        s.always_dpi_value = 5;
+        s.normalize();
+        assert_eq!(s.fixed_dpi(), Some(MIN_DPI));
     }
 
     #[test]
