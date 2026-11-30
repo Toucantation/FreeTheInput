@@ -323,6 +323,7 @@ pub fn apply(
                     .is_some_and(|g| g.kind == logitech::GkeyKind::KeyIds)
             });
         log.extend(logitech::apply_gkeys(&found, gkeys_changed));
+        log.extend(logitech::gkeys_type_fkeys(&found, gkey_fkeys));
         let m = &profile.mouse;
         let host = logitech::HostRequest {
             takeover: settings.logitech_dpi_takeover,

@@ -122,7 +122,7 @@ export const settingsView = {
           <div class="setting-row">
             <div class="stack gap-4">
               <span class="label" id="fkeys-l">Read F13–F21 as G-keys</span>
-              <span class="muted small">Out of the box, a G915 X's G1–G9 type F13–F21. With this on, FreeTheInput treats those as G1–G9 while a G915 X is connected, so G-keys you change in Map Keybinds work. Off by default, so F13–F21 stay their own keys. G-keys set up in G HUB work either way.</span>
+              <span class="muted small">Out of the box, a G915 X's G1–G9 type F13–F21. With this on, FreeTheInput treats those as G1–G9 while a G915 X is connected, so G-keys you change in Map Keybinds work. It also keeps the keyboard typing F13–F21 with its G-keys (it switches the keyboard's key customization off, which Fn+1 or G HUB may have turned on), so the G-keys stay right after every restart, with no setup. Off by default, so F13–F21 stay their own keys.</span>
             </div>
             ${toggle({ action: 'gkey-fkeys', checked: s.gkeysAsFkeys === true, labelledBy: 'fkeys-l' })}
           </div>
