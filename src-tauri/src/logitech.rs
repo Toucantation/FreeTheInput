@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use hidapi::{HidApi, HidDevice};
 
+use crate::fkc;
 use crate::hidpp::{
     self, feature, Device as HidppDevice, DpiRange, LedFeature, LedZone, Transport,
 };
@@ -779,7 +780,7 @@ pub fn apply_gkeys(found: &[Found], wanted: bool) -> Vec<String> {
                         f.name
                     ),
                     GkeyKind::KeyIds => format!(
-                        "{} (keyboard, direct): listening to G1–G5 (feature 0x1B05, index {index:#04x}). If they do nothing, set each G-key to a macro once in G HUB: that makes the keyboard report them, and it remembers this.",
+                        "{} (keyboard, direct): listening to its G-keys (feature 0x1B05, index {index:#04x}); which number is which G-key is read from the keyboard's key list.",
                         f.name
                     ),
                 });
@@ -853,6 +854,54 @@ fn last_gkey_report() -> &'static Mutex<Option<String>> {
 fn gkey_table() -> &'static Mutex<Vec<u8>> {
     static T: OnceLock<Mutex<Vec<u8>>> = OnceLock::new();
     T.get_or_init(|| Mutex::new(hidpp::KEY_ID_GKEYS.to_vec()))
+}
+
+/// What was last read from a keyboard about its G-key numbers (G915 X):
+/// the numbers, or why they couldn't be read.
+fn gkeys_read() -> &'static Mutex<Option<Result<fkc::Reading, String>>> {
+    static R: OnceLock<Mutex<Option<Result<fkc::Reading, String>>>> = OnceLock::new();
+    R.get_or_init(|| Mutex::new(None))
+}
+
+/// The G-key numbers in use: read from the keyboard when that worked for
+/// every G-key, otherwise the ones from Set up G-keys (or the usual ones).
+fn current_gkey_table() -> Vec<u8> {
+    let read = gkeys_read().lock().ok().and_then(|r| match r.as_ref() {
+        Some(Ok(reading)) if fkc::complete(&reading.numbers) => Some(reading.numbers.clone()),
+        _ => None,
+    });
+    read.unwrap_or_else(|| gkey_table().lock().map(|t| t.clone()).unwrap_or_default())
+}
+
+/// The calls fkc needs, over a HID++ device.
+struct FkcBus<'a, 'b>(&'a mut HidppDevice<'b>);
+
+impl fkc::Bus for FkcBus<'_, '_> {
+    fn feature(&mut self, id: u16) -> Result<Option<u8>, String> {
+        self.0.feature_index(id).map_err(|e| e.to_string())
+    }
+    fn call(&mut self, index: u8, function: u8, params: &[u8]) -> Result<[u8; 16], String> {
+        self.0
+            .read_raw(index, function, params)
+            .map_err(|e| e.to_string())
+    }
+}
+
+/// Reads the G-key numbers from the keyboard's active key list and keeps
+/// them for the G-key listener. Returns where Profile Management lives, so
+/// the listener can read again when the keyboard says its profile changed.
+fn read_gkeys_from(t: &mut HidTransport, slot: u8) -> Option<u8> {
+    let mut dev = HidppDevice {
+        transport: t,
+        index: slot,
+        timeout: Duration::from_millis(2000),
+    };
+    let result = fkc::read(&mut FkcBus(&mut dev));
+    let pm = result.as_ref().ok().map(|r| r.pm_index);
+    if let Ok(mut r) = gkeys_read().lock() {
+        *r = Some(result);
+    }
+    pm
 }
 
 /// Uses `ids` (G1 first, from the settings) for G-keys reported by number;
@@ -952,7 +1001,30 @@ fn gkey_status() -> String {
     } else {
         handled.join(", ")
     };
-    let table = gkey_table().lock().map(|t| t.clone()).unwrap_or_default();
+    let table = current_gkey_table();
+    let read = match gkeys_read().lock().ok().and_then(|r| r.clone()) {
+        None => "not read (no G915 X-style keyboard listened to yet)".to_string(),
+        Some(Ok(r)) => {
+            let n: Vec<String> = r
+                .numbers
+                .iter()
+                .enumerate()
+                .map(|(i, id)| format!("G{}={id:02x}", i + 1))
+                .collect();
+            format!(
+                "{} (onboard profile {}, key list {}){}",
+                n.join(" "),
+                r.profile,
+                r.preset,
+                if fkc::complete(&r.numbers) {
+                    ""
+                } else {
+                    "; not every G-key is in the list, so Set up G-keys is used"
+                }
+            )
+        }
+        Some(Err(e)) => format!("couldn't read them ({e}); Set up G-keys is used"),
+    };
     let ids: Vec<String> = gkey_ids_heard()
         .lock()
         .map(|ids| {
@@ -975,7 +1047,7 @@ fn gkey_status() -> String {
         .map(|(n, id)| format!("G{}={id:02x}", n + 1))
         .collect();
     format!(
-        "G-keys handled now: {handled}; last G-key report: {last}\nG-key numbers heard since FreeTheInput started, in the order first pressed: {ids}\nG-key numbers used (0x1B05 keyboards): {}",
+        "G-keys handled now: {handled}; last G-key report: {last}\nG-key numbers heard since FreeTheInput started, in the order first pressed: {ids}\nG-key numbers read from the keyboard: {read}\nG-key numbers used (0x1B05 keyboards): {}",
         table.join(" ")
     )
 }
@@ -1007,9 +1079,30 @@ fn spawn_gkey_listener(
                     continue;
                 };
                 let mut t = HidTransport(d);
+                // Keyboards reporting G-keys by number say which number is
+                // which in their key list: read it now, and again whenever
+                // the keyboard reports a profile change.
+                let mut pm_index = None;
+                let mut reread = kind == GkeyKind::KeyIds;
+                let mut last_read: Option<Instant> = None;
                 while !stop.load(Ordering::SeqCst) {
+                    let recent = last_read.is_some_and(|at| at.elapsed() < Duration::from_secs(2));
+                    if reread && !recent {
+                        reread = false;
+                        last_read = Some(Instant::now());
+                        pm_index = read_gkeys_from(&mut t, slot).or(pm_index);
+                        release_all(&mut held);
+                    }
                     match t.read(Duration::from_millis(200)) {
                         Ok(Some(r)) => {
+                            // A Profile Management event (software id 0, so
+                            // not an answer to anyone's request).
+                            if pm_index.is_some_and(|pm| {
+                                r.len() > 3 && r[1] == slot && r[2] == pm && r[3] & 0x0f == 0
+                            }) {
+                                reread = true;
+                                continue;
+                            }
                             // Anything from the G-key feature is noted for the
                             // diagnostics, even in a format not expected here.
                             if r.len() > 3 && r[1] == slot && r[2] == index {
@@ -1025,8 +1118,7 @@ fn spawn_gkey_listener(
                                         release_all(&mut held);
                                         continue;
                                     }
-                                    let table =
-                                        gkey_table().lock().map(|t| t.clone()).unwrap_or_default();
+                                    let table = current_gkey_table();
                                     hidpp::key_id_gkeys_held(&r, slot, index, &table)
                                 }
                             };
@@ -1928,14 +2020,21 @@ fn describe_controls(out: &mut String, dev: &mut HidppDevice) {
                     "    0x1B05 (index {index:#04x}) fn0: {}",
                     hidpp::hex(&p)
                 );
-                for n in 0..p[0].min(16) {
-                    match dev.read_raw(index, 1, &[n]) {
+                // Function 3 with 00 00 00 and function 1 with 00 only read.
+                for (what, function, params) in [
+                    (
+                        "key customization on now, toggle keys on",
+                        3u8,
+                        &[0u8, 0, 0][..],
+                    ),
+                    ("key customization on at power-up", 1, &[0][..]),
+                ] {
+                    match dev.read_raw(index, function, params) {
                         Ok(q) => {
-                            let _ = writeln!(out, "      fn1({n}): {}", hidpp::hex(&q));
+                            let _ = writeln!(out, "      {what}: {}", hidpp::hex(&q[..2]));
                         }
                         Err(e) => {
-                            let _ = writeln!(out, "      fn1({n}) failed ({e})");
-                            break;
+                            let _ = writeln!(out, "      {what}: failed ({e})");
                         }
                     }
                 }

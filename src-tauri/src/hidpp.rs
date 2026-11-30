@@ -873,7 +873,8 @@ pub const KEY_ID_GKEYS: [u8; 5] = [0x05, 0x04, 0x06, 0x03, 0x02];
 pub const KEY_ID_GKEY_COUNT: u8 = 9;
 
 /// The key numbers a 0x1B05 event says are held, or None if `report` isn't
-/// such an event. An empty list means all were released.
+/// such an event. An empty list means all were released. The list is padded
+/// with 00 (or ff, on some firmware).
 pub fn key_ids_held(report: &[u8], slot: u8, index: u8) -> Option<Vec<u8>> {
     let is_event = report.len() >= 5
         && report[0] == REPORT_LONG
@@ -884,7 +885,7 @@ pub fn key_ids_held(report: &[u8], slot: u8, index: u8) -> Option<Vec<u8>> {
         report[4..report.len().min(20)]
             .iter()
             .copied()
-            .filter(|id| *id != 0)
+            .filter(|id| *id != 0 && *id != 0xff)
             .collect()
     })
 }

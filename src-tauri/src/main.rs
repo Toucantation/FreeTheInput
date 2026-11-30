@@ -6,6 +6,7 @@ mod autostart;
 mod commands;
 mod crashlog;
 mod devices;
+mod fkc;
 mod games;
 mod hidpp;
 mod inject;
