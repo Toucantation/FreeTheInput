@@ -210,12 +210,15 @@ function gkeyNote(ctx) {
         </div>`;
   }
   const saved = ctx.store.settings.gkeyIds || [];
+  const fkeys = ctx.store.settings.gkeysAsFkeys === true;
   return `
         <div class="row between" style="flex-wrap:wrap;gap:12px">
           <p class="muted small" style="margin:0;flex:1 1 320px">${total
-            ? `G1–G${total} on your keyboard: press one, or click it here, to change it. Out of the box they type F13–F${12 + total}, ${ctx.store.settings.gkeysAsFkeys === true ? `which FreeTheInput reads as G1–G${total}` : 'which FreeTheInput leaves alone unless Settings → Read F13–F21 as G-keys is on'}. If G HUB has set them up, they send numbers instead: ${saved.length ? `set up here (G1–G${saved.length}). If a G-key picks the wrong one, set them up again.` : 'click Set up G-keys once so FreeTheInput knows which is which.'}`
+            ? (fkeys
+              ? `G1–G${total} on your keyboard: press one, or click it here, to change it. They type F13–F${12 + total}, which FreeTheInput reads as G1–G${total}, and it keeps the keyboard that way, so they stay right after a restart.`
+              : `G1–G${total} on your keyboard: press one, or click it here, to change it. Out of the box they type F13–F${12 + total}, which FreeTheInput leaves alone unless Settings → Read F13–F21 as G-keys is on. With key customization on (Fn+1 or G HUB), they send numbers instead, which can change after a restart: ${saved.length ? `set up here (G1–G${saved.length}). If a G-key picks the wrong one, turn on Read F13–F21 as G-keys in Settings, which fixes it for good.` : 'click Set up G-keys so FreeTheInput knows which is which, or turn on Read F13–F21 as G-keys in Settings, which needs no setup.'}`)
             : 'G1–G5 work on Logitech keyboards that have them (like the G915): press one, or click it here, to change it. On older keyboards, G-keys only report presses once one is changed, and then FreeTheInput handles all of them, so set the others too.'}</p>
-          ${total ? `<button type="button" class="btn" data-action="gkeys-setup">${saved.length ? 'Set up G-keys again' : 'Set up G-keys'}</button>` : ''}
+          ${total && !fkeys ? `<button type="button" class="btn" data-action="gkeys-setup">${saved.length ? 'Set up G-keys again' : 'Set up G-keys'}</button>` : ''}
         </div>`;
 }
 

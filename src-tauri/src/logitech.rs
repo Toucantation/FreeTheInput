@@ -812,6 +812,78 @@ pub fn forget_gkeys() {
             stop.store(true, Ordering::SeqCst);
         }
     }
+    if let Ok(mut s) = fkey_keyboards().lock() {
+        s.clear();
+    }
+}
+
+/// Keyboards already checked to type F13–F21 with their G-keys, by key.
+fn fkey_keyboards() -> &'static Mutex<BTreeSet<String>> {
+    static S: OnceLock<Mutex<BTreeSet<String>>> = OnceLock::new();
+    S.get_or_init(|| Mutex::new(BTreeSet::new()))
+}
+
+/// With "Read F13–F21 as G-keys" on: makes G915 X-style keyboards (0x1B05)
+/// type F13–F21 with their G-keys, now and after every power-up, by
+/// switching their key customization off. With it on, the keyboard hands
+/// out G-key numbers that can change at each power-up; F13–F21 never
+/// change. Each keyboard is checked once (again after a wake), and only
+/// written when customization is on. Nothing is done with the setting off:
+/// the G-keys are left as they are.
+pub fn gkeys_type_fkeys(found: &[Found], wanted: bool) -> Vec<String> {
+    let mut lines = Vec::new();
+    if !wanted {
+        return lines;
+    }
+    for f in found {
+        let Some(GkeyCaps {
+            index,
+            kind: GkeyKind::KeyIds,
+            ..
+        }) = f.gkeys
+        else {
+            continue;
+        };
+        let key = f.key();
+        if fkey_keyboards().lock().is_ok_and(|s| s.contains(&key)) {
+            continue;
+        }
+        let Ok(api) = api() else { break };
+        let result = api
+            .open_path(&f.path)
+            .map_err(|e| hidpp::Error::Io(e.to_string()))
+            .and_then(|d| {
+                let mut t = HidTransport(d);
+                let mut dev = HidppDevice {
+                    transport: &mut t,
+                    index: f.slot,
+                    timeout: APPLY_TIMEOUT,
+                };
+                let (now, at_power_up) = dev.key_customization(index)?;
+                if now || at_power_up {
+                    dev.set_key_customization(index, false)?;
+                }
+                Ok(now || at_power_up)
+            });
+        match result {
+            Ok(switched) => {
+                if let Ok(mut s) = fkey_keyboards().lock() {
+                    s.insert(key);
+                }
+                if switched {
+                    lines.push(format!(
+                        "{} (keyboard, direct): key customization switched off, so G1–G9 type F13–F21 (read as G-keys)",
+                        f.name
+                    ));
+                }
+            }
+            Err(e) => lines.push(format!(
+                "{} (keyboard, direct): couldn't make the G-keys type F13–F21 ({e})",
+                f.name
+            )),
+        }
+    }
+    lines
 }
 
 /// Gives every keyboard its G-keys back (when the app closes).
@@ -1014,6 +1086,26 @@ fn spawn_gkey_listener(
                             // diagnostics, even in a format not expected here.
                             if r.len() > 3 && r[1] == slot && r[2] == index {
                                 note_gkey_report(&r, kind);
+                            }
+                            // Fn+1 on a G915 X switches key customization
+                            // back on (event 6, bit 0). With F13–F21 read as
+                            // G-keys, it's switched off again, or the G-keys
+                            // would stop typing F13–F21.
+                            if kind == GkeyKind::KeyIds
+                                && r.len() > 4
+                                && r[1] == slot
+                                && r[2] == index
+                                && r[3] == 0x60
+                                && r[4] & 0x01 != 0
+                                && crate::kbhook::gkey_fkeys()
+                            {
+                                let mut dev = HidppDevice {
+                                    transport: &mut t,
+                                    index: slot,
+                                    timeout: APPLY_TIMEOUT,
+                                };
+                                let _ = dev.set_key_customization(index, false);
+                                continue;
                             }
                             let held_now = match kind {
                                 GkeyKind::Mask => hidpp::gkeys_held(&r, slot, index),

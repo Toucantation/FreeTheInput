@@ -603,6 +603,23 @@ impl Device<'_> {
         self.call(gkey_index, 2, &[on as u8]).map(|_| ())
     }
 
+    /// Full Key Customization (0x1B05, G915 X): whether it's on now and
+    /// whether it comes on at power-up. While it's on, the G-keys report
+    /// numbers the keyboard hands out (they can change after a power-up);
+    /// while it's off, they type F13–F21.
+    pub fn key_customization(&mut self, fkc_index: u8) -> Result<(bool, bool), Error> {
+        let now = self.call(fkc_index, 3, &[0, 0, 0])?[0] & 0x01 != 0;
+        let at_power_up = self.call(fkc_index, 1, &[0])?[0] != 0;
+        Ok((now, at_power_up))
+    }
+
+    /// Switches Full Key Customization (0x1B05) on or off, now and at
+    /// power-up.
+    pub fn set_key_customization(&mut self, fkc_index: u8, on: bool) -> Result<(), Error> {
+        self.call(fkc_index, 3, &[0x01, on as u8, 0])?;
+        self.call(fkc_index, 1, &[0x01, on as u8]).map(|_| ())
+    }
+
     /// Number of buttons the button spy (feature 0x8110) knows about.
     pub fn spy_count(&mut self, spy_index: u8) -> Result<u8, Error> {
         Ok(self.call(spy_index, 0, &[])?[0])
@@ -1514,6 +1531,60 @@ mod tests {
             }
             Ok(r)
         }
+    }
+
+    #[test]
+    fn key_customization_reads_then_switches_off() {
+        let mut t = Echo {
+            queue: Default::default(),
+            waiting: 0,
+            most_waiting: 0,
+        };
+        let mut dev = Device {
+            transport: &mut t,
+            index: 0xFF,
+            timeout: Duration::from_millis(10),
+        };
+        // The echo answers with the parameters: reads (all zero) say off.
+        assert_eq!(dev.key_customization(0x0d), Ok((false, false)));
+        assert_eq!(dev.set_key_customization(0x0d, false), Ok(()));
+    }
+
+    #[test]
+    fn key_customization_requests() {
+        struct Log(Vec<Vec<u8>>, std::collections::VecDeque<Vec<u8>>);
+        impl Transport for Log {
+            fn write(&mut self, report: &[u8]) -> Result<(), String> {
+                self.0.push(report[2..7].to_vec());
+                // Customization on, now and at power-up.
+                let mut r = report.to_vec();
+                r[4] = 0x01;
+                r.resize(20, 0);
+                self.1.push_back(r);
+                Ok(())
+            }
+            fn read(&mut self, _timeout: Duration) -> Result<Option<Vec<u8>>, String> {
+                Ok(self.1.pop_front())
+            }
+        }
+        let mut t = Log(Vec::new(), Default::default());
+        let mut dev = Device {
+            transport: &mut t,
+            index: 0xFF,
+            timeout: Duration::from_millis(10),
+        };
+        assert_eq!(dev.key_customization(0x0d), Ok((true, true)));
+        dev.set_key_customization(0x0d, false).unwrap();
+        let sw = SW_ID;
+        assert_eq!(
+            t.0,
+            vec![
+                vec![0x0d, 0x30 | sw, 0, 0, 0],
+                vec![0x0d, 0x10 | sw, 0, 0, 0],
+                vec![0x0d, 0x30 | sw, 0x01, 0x00, 0],
+                vec![0x0d, 0x10 | sw, 0x01, 0x00, 0],
+            ]
+        );
     }
 
     #[test]
