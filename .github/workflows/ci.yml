@@ -29,7 +29,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-latest"]' || '["windows-latest", "ubuntu-22.04"]') }}
+        # Windows only for now (Linux builds aren't wanted; the Linux steps
+        # below stay for when they are).
+        os: [windows-latest]
     continue-on-error: ${{ matrix.os != 'windows-latest' }}
     runs-on: ${{ matrix.os }}
     steps:
@@ -69,7 +71,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-latest"]' || '["windows-latest", "ubuntu-22.04"]') }}
+        # Windows only for now (Linux builds aren't wanted; the Linux steps
+        # below stay for when they are).
+        os: [windows-latest]
     continue-on-error: ${{ matrix.os != 'windows-latest' }}
     runs-on: ${{ matrix.os }}
     steps:
@@ -222,9 +226,7 @@ jobs:
           git push -f origin refs/tags/latest-build
           notes="Built automatically from the newest code on main (commit $(git rev-parse --short HEAD)). This is a test build and may have bugs.
 
-          **Windows:** \`FreeTheInput_…_x64-setup.exe\` installs the app. \`FreeTheInput-portable-windows-x64.zip\` runs without installing: unzip it anywhere and open FreeTheInput.exe.
-
-          **Linux** (when its build succeeded): \`.deb\` (Debian/Ubuntu), \`.rpm\` (Fedora/openSUSE), \`.AppImage\` (any distro), or \`FreeTheInput-portable-linux-x86_64.tar.gz\` (no install)."
+          **Windows:** \`FreeTheInput_…_x64-setup.exe\` installs the app. \`FreeTheInput-portable-windows-x64.zip\` runs without installing: unzip it anywhere and open FreeTheInput.exe."
           if gh release view latest-build >/dev/null 2>&1; then
             gh release view latest-build --json assets --jq '.assets[].name' | while read -r name; do
               gh release delete-asset latest-build "$name" -y

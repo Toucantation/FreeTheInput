@@ -14,7 +14,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-22.04]
+        # Windows only for now (no Linux packages).
+        os: [windows-latest]
     # A Linux failure doesn't hold the Windows release back.
     continue-on-error: ${{ matrix.os != 'windows-latest' }}
     runs-on: ${{ matrix.os }}
