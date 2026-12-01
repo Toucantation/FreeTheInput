@@ -1877,10 +1877,58 @@ pub fn diagnostics() -> String {
             let _ = writeln!(out, "  {c}");
         }
     }
+    let mut others: Vec<String> = api
+        .device_list()
+        .filter(|i| i.vendor_id() != VENDOR_ID)
+        .map(|i| {
+            format!(
+                "  {:04x}:{:04x} {} {}",
+                i.vendor_id(),
+                i.product_id(),
+                i.manufacturer_string().unwrap_or(""),
+                i.product_string().unwrap_or("")
+            )
+        })
+        .collect();
+    others.sort();
+    others.dedup();
+    let _ = writeln!(out, "\nOther USB devices with HID parts (not Logitech):");
+    if others.is_empty() {
+        let _ = writeln!(out, "  none");
+    }
+    for o in others {
+        let _ = writeln!(out, "{}", o.trim_end());
+    }
     let _ = writeln!(out, "\nCorsair Commanders:");
     let commanders = read_commanders(&api);
     if commanders.is_empty() {
         let _ = writeln!(out, "  none found");
+        // Everything Corsair that Windows shows, to see why.
+        let corsair: Vec<String> = api
+            .device_list()
+            .filter(|i| i.vendor_id() == crate::corsair::VENDOR_ID)
+            .map(|i| {
+                format!(
+                    "    1b1c:{:04x} if{} usage {:04x}:{:04x} {}",
+                    i.product_id(),
+                    i.interface_number(),
+                    i.usage_page(),
+                    i.usage(),
+                    i.product_string().unwrap_or("")
+                )
+            })
+            .collect();
+        if corsair.is_empty() {
+            let _ = writeln!(
+                out,
+                "  No Corsair USB device is visible at all. A Commander needs its USB cable plugged into a USB 2.0 header on the motherboard (and power from the PSU)."
+            );
+        } else {
+            let _ = writeln!(out, "  Corsair USB devices seen (not a known Commander):");
+            for c in corsair {
+                let _ = writeln!(out, "{c}");
+            }
+        }
     }
     for c in commanders {
         let _ = writeln!(
