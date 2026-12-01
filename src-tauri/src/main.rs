@@ -4,6 +4,7 @@
 mod actions;
 mod autostart;
 mod commands;
+mod corsair;
 mod crashlog;
 mod devices;
 mod games;
@@ -119,6 +120,7 @@ fn main() {
             commands::logitech_diagnostics,
             commands::logitech_listen,
             commands::logitech_recipe,
+            commands::cooling_status,
             commands::gkey_learn_start,
             commands::gkey_learn_heard,
             commands::gkey_learn_stop,

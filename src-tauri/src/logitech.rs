@@ -123,6 +123,227 @@ pub fn interface_paths() -> BTreeSet<String> {
         .collect()
 }
 
+/// Every Corsair Commander plugged in, and what it reports (corsair.rs).
+/// Read at most every 1.5 seconds; nothing is opened while iCUE runs.
+/// The Commanders' status. `force` reads them again even if they were
+/// read a moment ago (the Cooling page's Refresh button).
+pub fn corsair_commanders(force: bool) -> Vec<crate::corsair::Commander> {
+    use std::time::{Duration, Instant};
+    type Cached = Option<(Instant, Vec<crate::corsair::Commander>)>;
+    static LAST: OnceLock<Mutex<Cached>> = OnceLock::new();
+    let last = LAST.get_or_init(|| Mutex::new(None));
+    if let Ok(l) = last.lock() {
+        if let Some((at, list)) = &*l {
+            // A Commander that has to be woken to be read blinks its lights
+            // each time: read those every 30 s instead of every 1.5 s.
+            let every = if list.iter().any(|c| c.woke) {
+                Duration::from_secs(30)
+            } else {
+                Duration::from_millis(1500)
+            };
+            if !force && at.elapsed() < every {
+                return list.clone();
+            }
+        }
+    }
+    let list = match api() {
+        Ok(mut api) => {
+            if api.refresh_devices().is_err() {
+                return Vec::new();
+            }
+            read_commanders(&api)
+        }
+        Err(_) => Vec::new(),
+    };
+    if let Ok(mut l) = last.lock() {
+        *l = Some((Instant::now(), list.clone()));
+    }
+    list
+}
+
+/// For the diagnostics: how each Corsair HID part says it wants to be
+/// talked to (its report lengths), and, on Windows, every part of the
+/// Corsair USB devices with the driver Windows uses for it (a part with no
+/// HID driver can't be reached through HID).
+fn corsair_details(api: &HidApi, out: &mut String) {
+    use std::fmt::Write as _;
+    let parts: Vec<(CString, String)> = api
+        .device_list()
+        .filter(|i| i.vendor_id() == crate::corsair::VENDOR_ID)
+        .map(|i| {
+            (
+                i.path().to_owned(),
+                format!(
+                    "1b1c:{:04x} if{} usage {:04x}:{:04x}",
+                    i.product_id(),
+                    i.interface_number(),
+                    i.usage_page(),
+                    i.usage()
+                ),
+            )
+        })
+        .collect();
+    if parts.is_empty() {
+        return;
+    }
+    let _ = writeln!(out, "\nCorsair HID parts in detail:");
+    for (path, name) in parts {
+        let _ = writeln!(out, "  {name}");
+        match api.open_path(&path) {
+            Ok(dev) => {
+                let mut desc = [0u8; 4096];
+                match dev.get_report_descriptor(&mut desc) {
+                    Ok(n) => {
+                        let lens: Vec<String> = crate::corsair::report_lengths(&desc[..n])
+                            .iter()
+                            .map(|r| format!("{} id {} = {} bytes", r.kind, r.id, r.bytes))
+                            .collect();
+                        let _ = writeln!(
+                            out,
+                            "    reports: {}",
+                            if lens.is_empty() {
+                                "none declared".to_string()
+                            } else {
+                                lens.join(", ")
+                            }
+                        );
+                        let _ = writeln!(
+                            out,
+                            "    descriptor ({n} bytes): {}",
+                            hidpp::hex(&desc[..n])
+                        );
+                    }
+                    Err(e) => {
+                        let _ = writeln!(out, "    couldn't read its descriptor ({e})");
+                    }
+                }
+            }
+            Err(e) => {
+                let _ = writeln!(out, "    couldn't open it ({e})");
+            }
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        // Every Corsair device node with its problem code (Windows' own
+        // numbers: 10 = can't start, 43 = stopped, 28 = no driver), and
+        // any filter drivers on the nodes or the HID/USB classes, which is
+        // where leftovers of other software would sit.
+        let script = r#"
+$ErrorActionPreference = 'SilentlyContinue'
+Get-CimInstance Win32_PnPEntity -Filter "DeviceID LIKE '%VID_1B1C%'" | ForEach-Object {
+  $id = $_.DeviceID
+  $f = (Get-PnpDeviceProperty -InstanceId $id -KeyName DEVPKEY_Device_UpperFilters, DEVPKEY_Device_LowerFilters | Where-Object { $_.Data } | ForEach-Object { $_.KeyName.Split('_')[-1] + '=' + ($_.Data -join ',') }) -join ' '
+  '{0} | {1} | driver {2} | code {3} {4}' -f $id, $_.Name, $_.Service, $_.ConfigManagerErrorCode, $f
+}
+foreach ($c in @(@('HID class', '{745a17a0-74d3-11d0-b6fe-00a0c91efb8b}'), @('USB class', '{36fc9e60-c465-11cf-8056-444553540000}'))) {
+  $k = Get-ItemProperty ('HKLM:\SYSTEM\CurrentControlSet\Control\Class\' + $c[1])
+  '{0} filters: upper={1} lower={2}' -f $c[0], ($k.UpperFilters -join ','), ($k.LowerFilters -join ',')
+}
+"#;
+        match std::process::Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", script])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+        {
+            Ok(o) => {
+                let _ = writeln!(
+                    out,
+                    "  Corsair USB parts in Windows (instance | name | driver | problem code, 0 = fine | filters):"
+                );
+                for line in String::from_utf8_lossy(&o.stdout)
+                    .lines()
+                    .filter(|l| !l.trim().is_empty())
+                {
+                    let _ = writeln!(out, "    {}", line.trim());
+                }
+            }
+            Err(e) => {
+                let _ = writeln!(out, "  couldn't list the Corsair USB parts ({e})");
+            }
+        }
+    }
+}
+
+fn read_commanders(api: &HidApi) -> Vec<crate::corsair::Commander> {
+    let found: Vec<(CString, u16, &'static str, bool)> = api
+        .device_list()
+        .filter(|i| {
+            i.vendor_id() == crate::corsair::VENDOR_ID
+                && crate::corsair::is_control_part(i.interface_number(), i.usage_page(), i.usage())
+        })
+        .filter_map(|i| {
+            crate::corsair::model(i.product_id())
+                .map(|(name, pump)| (i.path().to_owned(), i.product_id(), name, pump))
+        })
+        .collect();
+    // A known Commander whose only visible part takes no commands: its
+    // control part is switched off in Windows (Device Manager).
+    let mut unreachable: Vec<(u16, &'static str)> = Vec::new();
+    for i in api.device_list() {
+        if i.vendor_id() != crate::corsair::VENDOR_ID {
+            continue;
+        }
+        if let Some((name, _)) = crate::corsair::model(i.product_id()) {
+            let pid = i.product_id();
+            if !found.iter().any(|f| f.1 == pid) && !unreachable.iter().any(|u| u.0 == pid) {
+                unreachable.push((pid, name));
+            }
+        }
+    }
+    let mut out: Vec<crate::corsair::Commander> = unreachable
+        .into_iter()
+        .map(|(pid, name)| crate::corsair::Commander {
+            name: name.into(),
+            product_id: pid,
+            error: Some(crate::corsair::CONTROL_PART_OFF.into()),
+            ..Default::default()
+        })
+        .collect();
+    if found.is_empty() {
+        return out;
+    }
+    let icue = crate::corsair::icue_running();
+    out.extend(found
+        .into_iter()
+        .map(|(path, pid, name, pump)| {
+            if icue {
+                return crate::corsair::Commander {
+                    name: name.into(),
+                    product_id: pid,
+                    error: Some("iCUE is running. Close iCUE (from its tray icon) so FreeTheInput can read this controller.".into()),
+                    ..Default::default()
+                };
+            }
+            match api.open_path(&path) {
+                Ok(mut dev) => {
+                    // Whether this one needed waking last time (then it's
+                    // woken straight away, not tried asleep first).
+                    static WAKE: OnceLock<Mutex<std::collections::HashMap<CString, bool>>> =
+                        OnceLock::new();
+                    let wake = WAKE.get_or_init(|| Mutex::new(Default::default()));
+                    let first = wake.lock().ok().and_then(|w| w.get(&path).copied()).unwrap_or(false);
+                    let c = crate::corsair::read_status(&mut dev, name, pid, pump, first);
+                    if c.error.is_none() {
+                        if let Ok(mut w) = wake.lock() {
+                            w.insert(path.clone(), c.woke);
+                        }
+                    }
+                    c
+                }
+                Err(e) => crate::corsair::Commander {
+                    name: name.into(),
+                    product_id: pid,
+                    error: Some(format!("Couldn't open it: {e}")),
+                    ..Default::default()
+                },
+            }
+        }));
+    out
+}
+
 /// Every keyboard and mouse collection the system lists, any make (see
 /// inputs.rs). Only lists them; nothing is opened.
 pub fn hid_inputs() -> Vec<crate::inputs::Collection> {
@@ -1900,6 +2121,108 @@ pub fn diagnostics() -> String {
             let _ = writeln!(out, "  {c}");
         }
     }
+    let mut others: Vec<String> = api
+        .device_list()
+        .filter(|i| i.vendor_id() != VENDOR_ID)
+        .map(|i| {
+            format!(
+                "  {:04x}:{:04x} {} {}",
+                i.vendor_id(),
+                i.product_id(),
+                i.manufacturer_string().unwrap_or(""),
+                i.product_string().unwrap_or("")
+            )
+        })
+        .collect();
+    others.sort();
+    others.dedup();
+    let _ = writeln!(out, "\nOther USB devices with HID parts (not Logitech):");
+    if others.is_empty() {
+        let _ = writeln!(out, "  none");
+    }
+    for o in others {
+        let _ = writeln!(out, "{}", o.trim_end());
+    }
+    let _ = writeln!(out, "\nCorsair Commanders:");
+    let commanders = read_commanders(&api);
+    if commanders.is_empty() {
+        let _ = writeln!(out, "  none found");
+        // Everything Corsair that Windows shows, to see why.
+        let corsair: Vec<String> = api
+            .device_list()
+            .filter(|i| i.vendor_id() == crate::corsair::VENDOR_ID)
+            .map(|i| {
+                format!(
+                    "    1b1c:{:04x} if{} usage {:04x}:{:04x} {}",
+                    i.product_id(),
+                    i.interface_number(),
+                    i.usage_page(),
+                    i.usage(),
+                    i.product_string().unwrap_or("")
+                )
+            })
+            .collect();
+        if corsair.is_empty() {
+            let _ = writeln!(
+                out,
+                "  No Corsair USB device is visible at all. A Commander needs its USB cable plugged into a USB 2.0 header on the motherboard (and power from the PSU)."
+            );
+        } else {
+            let _ = writeln!(out, "  Corsair USB devices seen (not a known Commander):");
+            for c in corsair {
+                let _ = writeln!(out, "{c}");
+            }
+        }
+    }
+    for c in commanders {
+        let _ = writeln!(
+            out,
+            "  {} ({:04x}) · firmware {}",
+            c.name,
+            c.product_id,
+            if c.firmware.is_empty() {
+                "?"
+            } else {
+                &c.firmware
+            }
+        );
+        if let Some(e) = &c.error {
+            let _ = writeln!(out, "    {e}");
+        }
+        if let Some(p) = c.pump_rpm {
+            let _ = writeln!(out, "    Pump {p} rpm");
+        }
+        for f in &c.fans {
+            let _ = writeln!(
+                out,
+                "    Fan {}: {} · {} rpm",
+                f.fan,
+                if f.connected { "connected" } else { "empty" },
+                f.rpm
+            );
+        }
+        for (i, t) in c.temps.iter().enumerate() {
+            match t {
+                Some(t) => {
+                    let _ = writeln!(out, "    Temperature sensor {}: {t:.1} °C", i + 1);
+                }
+                None => {
+                    let _ = writeln!(out, "    Temperature sensor {}: not plugged in", i + 1);
+                }
+            }
+        }
+        for (i, leds) in c.rgb_ports.iter().enumerate() {
+            match leds {
+                Some(n) => {
+                    let _ = writeln!(out, "    RGB port {}: {n} LEDs", i + 1);
+                }
+                None => {
+                    let _ = writeln!(out, "    RGB port {}: nothing", i + 1);
+                }
+            }
+        }
+    }
+    corsair_details(&api, &mut out);
     let _ = writeln!(out, "\nKeyboards and mice (any make):");
     let collections = input_collections(&api);
     for d in crate::inputs::group(&collections) {
