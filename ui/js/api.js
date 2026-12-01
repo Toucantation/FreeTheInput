@@ -104,7 +104,7 @@ export async function applyProfile(profileId) {
  */
 /**
  * A Corsair Commander and what it reports (corsair.rs).
- * @typedef {{name: string, productId: number, firmware: string, fans: {fan: number, connected: boolean, rpm: number}[], pumpRpm: number|null, temps: (number|null)[], rgbPorts: (number|null)[], error: string|null}} Commander
+ * @typedef {{name: string, productId: number, firmware: string, fans: {fan: number, connected: boolean, rpm: number}[], pumpRpm: number|null, temps: (number|null)[], rgbPorts: (number|null)[], error: string|null, woke?: boolean}} Commander
  */
 
 /**

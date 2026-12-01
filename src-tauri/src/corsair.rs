@@ -172,6 +172,10 @@ pub struct Commander {
     pub rgb_ports: Vec<Option<u16>>,
     /// Why it couldn't be read, if it couldn't.
     pub error: Option<String>,
+    /// Whether it had to be woken (software mode) to be read. Waking
+    /// switches its lights to software control until it's put back to
+    /// sleep, so they blink: such a Commander is read less often.
+    pub woke: bool,
 }
 
 /// The little HID access the protocol needs (a real device, or a test one).
@@ -307,9 +311,17 @@ pub fn parse_leds(d: &[u8]) -> Vec<Option<u16>> {
         .collect()
 }
 
-/// Reads a Commander's status. Wakes it first and always puts it back to
-/// sleep (its own settings) afterwards.
-pub fn read_status(dev: &mut dyn Hid, name: &str, product_id: u16, has_pump: bool) -> Commander {
+/// Reads a Commander's status. If it has to be woken for that, it's always
+/// put back to sleep (its own settings) afterwards.
+/// `wake_first`: wake it before reading (known to need it); otherwise it's
+/// read as it is, and woken only if that fails.
+pub fn read_status(
+    dev: &mut dyn Hid,
+    name: &str,
+    product_id: u16,
+    has_pump: bool,
+    wake_first: bool,
+) -> Commander {
     let mut c = Commander {
         name: name.to_string(),
         product_id,
@@ -338,36 +350,60 @@ pub fn read_status(dev: &mut dyn Hid, name: &str, product_id: u16, has_pump: boo
             return c;
         }
     }
+    // Read without waking it first: waking hands its lights to software
+    // until it sleeps again, which makes them blink. Only if that doesn't
+    // work is it woken (and put back to sleep).
+    if !wake_first {
+        match read_all(dev, size, has_pump, &mut c) {
+            Ok(()) => return c,
+            Err(_) => {
+                let _ = send(dev, size, &CMD_CLOSE, &[]);
+                c.fans.clear();
+                c.temps.clear();
+                c.rgb_ports.clear();
+                c.pump_rpm = None;
+            }
+        }
+    }
+    c.woke = true;
     if let Err(e) = send(dev, size, &CMD_WAKE, &[]) {
         c.error = Some(format!("Couldn't wake it: {e}"));
         return c;
     }
-    let result = (|| -> Result<(), String> {
-        let speeds = parse_speeds(&read_data(dev, size, MODE_SPEEDS.0, MODE_SPEEDS.1)?);
-        let connected = parse_connected(&read_data(dev, size, MODE_CONNECTED.0, MODE_CONNECTED.1)?);
-        c.temps = parse_temps(&read_data(dev, size, MODE_TEMPS.0, MODE_TEMPS.1)?);
-        c.rgb_ports = parse_leds(&read_data(dev, size, MODE_LEDS.0, MODE_LEDS.1)?);
-        // With a pump, port 0 is the pump (AIO); fans are ports 1-6.
-        let first_fan = usize::from(has_pump);
-        if has_pump {
-            c.pump_rpm = speeds.first().copied();
-        }
-        c.fans = (first_fan..speeds.len().max(connected.len()))
-            .map(|port| FanStatus {
-                fan: (port - first_fan + 1) as u8,
-                connected: connected.get(port).copied().unwrap_or(false),
-                rpm: speeds.get(port).copied().unwrap_or(0),
-            })
-            .take(6)
-            .collect();
-        Ok(())
-    })();
+    let result = read_all(dev, size, has_pump, &mut c);
     // Back to the device's own settings, whatever happened.
     let _ = send(dev, size, &CMD_SLEEP, &[]);
     if let Err(e) = result {
         c.error = Some(format!("Couldn't read it: {e}"));
     }
     c
+}
+
+/// Reads speeds, connected fans, temperatures and LEDs into `c`.
+fn read_all(
+    dev: &mut dyn Hid,
+    size: usize,
+    has_pump: bool,
+    c: &mut Commander,
+) -> Result<(), String> {
+    let speeds = parse_speeds(&read_data(dev, size, MODE_SPEEDS.0, MODE_SPEEDS.1)?);
+    let connected = parse_connected(&read_data(dev, size, MODE_CONNECTED.0, MODE_CONNECTED.1)?);
+    c.temps = parse_temps(&read_data(dev, size, MODE_TEMPS.0, MODE_TEMPS.1)?);
+    c.rgb_ports = parse_leds(&read_data(dev, size, MODE_LEDS.0, MODE_LEDS.1)?);
+    // With a pump, port 0 is the pump (AIO); fans are ports 1-6.
+    let first_fan = usize::from(has_pump);
+    if has_pump {
+        c.pump_rpm = speeds.first().copied();
+    }
+    c.fans = (first_fan..speeds.len().max(connected.len()))
+        .map(|port| FanStatus {
+            fan: (port - first_fan + 1) as u8,
+            connected: connected.get(port).copied().unwrap_or(false),
+            rpm: speeds.get(port).copied().unwrap_or(0),
+        })
+        .take(6)
+        .collect();
+    Ok(())
 }
 
 /// The Commander model for a product id.
@@ -494,6 +530,9 @@ mod tests {
         /// The only report size it takes (Windows refuses others).
         size: usize,
         firmware: [u8; 3],
+        /// Whether it answers data reads only once woken.
+        needs_wake: bool,
+        awake: bool,
     }
 
     impl FakeXt {
@@ -508,6 +547,8 @@ mod tests {
                 read_step: 0,
                 size,
                 firmware: [2, 10, 219],
+                needs_wake: true,
+                awake: false,
             }
         }
         fn answer(&mut self, cmd: u8, data: &[u8]) {
@@ -526,7 +567,16 @@ mod tests {
             assert_eq!(data[1], 0x08);
             self.sent.push(data[2..8].to_vec());
             let cmd = data[2];
+            if self.needs_wake && !self.awake && matches!(cmd, 0x0d | 0x08 | 0x05) {
+                // Asleep: no data (an answer without the data type).
+                self.answer(cmd, &[]);
+                return Ok(());
+            }
             match cmd {
+                0x01 => {
+                    self.awake = data[5] == 0x02;
+                    self.answer(cmd, &[]);
+                }
                 0x02 => {
                     let f = self.firmware;
                     self.answer(cmd, &f)
@@ -574,7 +624,7 @@ mod tests {
     #[test]
     fn a_core_xt_is_read_and_put_back_to_sleep() {
         let mut dev = FakeXt::new();
-        let c = read_status(&mut dev, "Commander Core XT", 0x0c2a, false);
+        let c = read_status(&mut dev, "Commander Core XT", 0x0c2a, false, true);
         assert_eq!(c.error, None);
         assert_eq!(c.firmware, "2.10.219");
         assert_eq!(c.fans.len(), 6);
@@ -599,21 +649,21 @@ mod tests {
         // A Core XT taking 384-byte reports (OpenRGB) and one taking 96.
         for size in [384, 96] {
             let mut dev = FakeXt::with_size(size);
-            let c = read_status(&mut dev, "Commander Core XT", 0x0c2a, false);
+            let c = read_status(&mut dev, "Commander Core XT", 0x0c2a, false, true);
             assert_eq!(c.error, None, "size {size}");
             assert_eq!(c.fans[0].rpm, 2737);
             assert_eq!(dev.sent.last().unwrap()[..4], CMD_SLEEP);
         }
         // None fits: the refusal is reported.
         let mut dev = FakeXt::with_size(200);
-        let c = read_status(&mut dev, "Commander Core XT", 0x0c2a, false);
+        let c = read_status(&mut dev, "Commander Core XT", 0x0c2a, false, true);
         assert!(c.error.unwrap().contains("Incorrect function"));
     }
 
     #[test]
     fn a_pump_is_port_zero_on_a_commander_core() {
         let mut dev = FakeXt::new();
-        let c = read_status(&mut dev, "Commander Core", 0x0c1c, true);
+        let c = read_status(&mut dev, "Commander Core", 0x0c1c, true, true);
         assert_eq!(c.pump_rpm, Some(2737));
         assert_eq!(
             (c.fans[0].fan, c.fans[0].rpm, c.fans[0].connected),
@@ -623,11 +673,33 @@ mod tests {
     }
 
     #[test]
+    fn read_without_waking_when_it_answers_asleep() {
+        let mut dev = FakeXt::new();
+        dev.needs_wake = false;
+        let c = read_status(&mut dev, "Commander Core XT", 0x0c2a, false, false);
+        assert_eq!((c.error.as_deref(), c.woke), (None, false));
+        assert_eq!(c.fans[0].rpm, 2737);
+        // Never woken, so its lights stay as they are.
+        assert!(dev.sent.iter().all(|s| s[0] != 0x01));
+    }
+
+    #[test]
+    fn woken_only_when_it_has_to_be_and_put_back_to_sleep() {
+        let mut dev = FakeXt::new();
+        let c = read_status(&mut dev, "Commander Core XT", 0x0c2a, false, false);
+        assert_eq!((c.error.as_deref(), c.woke), (None, true));
+        assert_eq!(c.fans.len(), 6);
+        assert_eq!(c.fans[1].rpm, 2786);
+        assert_eq!(dev.sent.last().unwrap()[..4], CMD_SLEEP);
+        assert!(!dev.awake);
+    }
+
+    #[test]
     fn firmware_1_is_read_too() {
         // The user's Core XTs: firmware 1.4.62, 384-byte reports.
         let mut dev = FakeXt::with_size(384);
         dev.firmware = [1, 4, 62];
-        let c = read_status(&mut dev, "Commander Core XT", 0x0c2a, false);
+        let c = read_status(&mut dev, "Commander Core XT", 0x0c2a, false, true);
         assert_eq!(c.firmware, "1.4.62");
         assert_eq!(c.error, None);
         assert_eq!(c.fans[1].rpm, 2786);

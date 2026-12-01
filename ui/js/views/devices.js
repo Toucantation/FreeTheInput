@@ -62,7 +62,7 @@ function coolingSection() {
         <div class="fan-tiles">${fans}</div>
         <div class="fan-tiles">${temps}</div>
         ${leds ? `<span class="muted small">${esc(leds)}</span>` : ''}
-        <span class="muted small">Showing speeds and temperatures for now. Fan speed control is coming next.</span>`}
+        <span class="muted small">${c.woke ? 'Updated every 30 seconds: this controller has to be switched to software control to be read, which makes its lights blink for a moment. ' : ''}Showing speeds and temperatures for now. Fan speed control is coming next.</span>`}
       </article>`;
   }).join('');
   return `

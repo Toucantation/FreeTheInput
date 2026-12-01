@@ -132,7 +132,14 @@ pub fn corsair_commanders() -> Vec<crate::corsair::Commander> {
     let last = LAST.get_or_init(|| Mutex::new(None));
     if let Ok(l) = last.lock() {
         if let Some((at, list)) = &*l {
-            if at.elapsed() < Duration::from_millis(1500) {
+            // A Commander that has to be woken to be read blinks its lights
+            // each time: read those every 30 s instead of every 1.5 s.
+            let every = if list.iter().any(|c| c.woke) {
+                Duration::from_secs(30)
+            } else {
+                Duration::from_millis(1500)
+            };
+            if at.elapsed() < every {
                 return list.clone();
             }
         }
@@ -309,7 +316,21 @@ fn read_commanders(api: &HidApi) -> Vec<crate::corsair::Commander> {
                 };
             }
             match api.open_path(&path) {
-                Ok(mut dev) => crate::corsair::read_status(&mut dev, name, pid, pump),
+                Ok(mut dev) => {
+                    // Whether this one needed waking last time (then it's
+                    // woken straight away, not tried asleep first).
+                    static WAKE: OnceLock<Mutex<std::collections::HashMap<CString, bool>>> =
+                        OnceLock::new();
+                    let wake = WAKE.get_or_init(|| Mutex::new(Default::default()));
+                    let first = wake.lock().ok().and_then(|w| w.get(&path).copied()).unwrap_or(false);
+                    let c = crate::corsair::read_status(&mut dev, name, pid, pump, first);
+                    if c.error.is_none() {
+                        if let Ok(mut w) = wake.lock() {
+                            w.insert(path.clone(), c.woke);
+                        }
+                    }
+                    c
+                }
                 Err(e) => crate::corsair::Commander {
                     name: name.into(),
                     product_id: pid,
