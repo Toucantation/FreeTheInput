@@ -19,14 +19,22 @@ pub const VENDOR_ID: u16 = 0x1b1c;
 /// The HID interface the protocol runs on, per liquidctl (see is_control_part).
 pub const INTERFACE: i32 = 0;
 
+/// Shown for a Commander Windows can see but whose control part is
+/// switched off.
+pub const CONTROL_PART_OFF: &str = "Windows has this controller's control part switched off, so nothing can send it commands (iCUE can't either). In Device Manager, under Human Interface Devices, enable the \"HID-compliant vendor-defined device\" entries that are switched off (they have a down arrow), then reopen this page.";
+
 /// Vendor-defined usage page of the Commanders' control collection.
 pub const USAGE_PAGE: u16 = 0xff42;
 
 /// Whether a HID part of a Commander is the one it's controlled through:
-/// its vendor-defined collection (Windows: a Commander Core XT shows it on
-/// interface 1), or interface 0 where the usage page isn't known (Linux).
-pub fn is_control_part(interface: i32, usage_page: u16) -> bool {
-    usage_page == USAGE_PAGE || (usage_page == 0 && interface == INTERFACE)
+/// its vendor-defined collection ff42:0001 on interface 0, or interface 0
+/// where the usage isn't known (Linux). Interface 1 (ff42:0002) only sends
+/// and takes no commands.
+pub fn is_control_part(interface: i32, usage_page: u16, usage: u16) -> bool {
+    if usage_page == 0 {
+        return interface == INTERFACE;
+    }
+    usage_page == USAGE_PAGE && usage == 0x0001
 }
 /// Report size for firmware 2.x (1.x uses 1024 and isn't supported).
 const REPORT: usize = 96;
@@ -447,11 +455,14 @@ mod tests {
 
     #[test]
     fn finds_the_control_part() {
-        // The user's Commander Core XT on Windows.
-        assert!(is_control_part(1, 0xff42));
-        assert!(is_control_part(0, 0));
-        assert!(!is_control_part(1, 0));
-        assert!(!is_control_part(0, 0x0001));
+        // The Commander Core XT on Windows: interface 0 (ff42:0001) takes
+        // commands; interface 1 (ff42:0002) only sends.
+        assert!(is_control_part(0, 0xff42, 0x0001));
+        assert!(!is_control_part(1, 0xff42, 0x0002));
+        // Usage unknown (Linux): interface 0.
+        assert!(is_control_part(0, 0, 0));
+        assert!(!is_control_part(1, 0, 0));
+        assert!(!is_control_part(0, 0x0001, 0x0006));
     }
     use std::collections::VecDeque;
 

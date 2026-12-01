@@ -263,18 +263,41 @@ fn read_commanders(api: &HidApi) -> Vec<crate::corsair::Commander> {
         .device_list()
         .filter(|i| {
             i.vendor_id() == crate::corsair::VENDOR_ID
-                && crate::corsair::is_control_part(i.interface_number(), i.usage_page())
+                && crate::corsair::is_control_part(i.interface_number(), i.usage_page(), i.usage())
         })
         .filter_map(|i| {
             crate::corsair::model(i.product_id())
                 .map(|(name, pump)| (i.path().to_owned(), i.product_id(), name, pump))
         })
         .collect();
+    // A known Commander whose only visible part takes no commands: its
+    // control part is switched off in Windows (Device Manager).
+    let mut unreachable: Vec<(u16, &'static str)> = Vec::new();
+    for i in api.device_list() {
+        if i.vendor_id() != crate::corsair::VENDOR_ID {
+            continue;
+        }
+        if let Some((name, _)) = crate::corsair::model(i.product_id()) {
+            let pid = i.product_id();
+            if !found.iter().any(|f| f.1 == pid) && !unreachable.iter().any(|u| u.0 == pid) {
+                unreachable.push((pid, name));
+            }
+        }
+    }
+    let mut out: Vec<crate::corsair::Commander> = unreachable
+        .into_iter()
+        .map(|(pid, name)| crate::corsair::Commander {
+            name: name.into(),
+            product_id: pid,
+            error: Some(crate::corsair::CONTROL_PART_OFF.into()),
+            ..Default::default()
+        })
+        .collect();
     if found.is_empty() {
-        return Vec::new();
+        return out;
     }
     let icue = crate::corsair::icue_running();
-    found
+    out.extend(found
         .into_iter()
         .map(|(path, pid, name, pump)| {
             if icue {
@@ -294,8 +317,8 @@ fn read_commanders(api: &HidApi) -> Vec<crate::corsair::Commander> {
                     ..Default::default()
                 },
             }
-        })
-        .collect()
+        }));
+    out
 }
 
 /// Every keyboard and mouse collection the system lists, any make (see
