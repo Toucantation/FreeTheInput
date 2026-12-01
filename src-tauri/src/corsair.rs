@@ -14,8 +14,18 @@ use serde::Serialize;
 
 /// Corsair's USB vendor id.
 pub const VENDOR_ID: u16 = 0x1b1c;
-/// The HID interface the protocol runs on.
+/// The HID interface the protocol runs on, per liquidctl (see is_control_part).
 pub const INTERFACE: i32 = 0;
+
+/// Vendor-defined usage page of the Commanders' control collection.
+pub const USAGE_PAGE: u16 = 0xff42;
+
+/// Whether a HID part of a Commander is the one it's controlled through:
+/// its vendor-defined collection (Windows: a Commander Core XT shows it on
+/// interface 1), or interface 0 where the usage page isn't known (Linux).
+pub fn is_control_part(interface: i32, usage_page: u16) -> bool {
+    usage_page == USAGE_PAGE || (usage_page == 0 && interface == INTERFACE)
+}
 /// Report size for firmware 2.x (1.x uses 1024 and isn't supported).
 const REPORT: usize = 96;
 
@@ -295,6 +305,15 @@ pub fn icue_running() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_the_control_part() {
+        // The user's Commander Core XT on Windows.
+        assert!(is_control_part(1, 0xff42));
+        assert!(is_control_part(0, 0));
+        assert!(!is_control_part(1, 0));
+        assert!(!is_control_part(0, 0x0001));
+    }
     use std::collections::VecDeque;
 
     #[test]

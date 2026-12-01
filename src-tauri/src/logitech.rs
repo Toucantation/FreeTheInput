@@ -157,7 +157,7 @@ fn read_commanders(api: &HidApi) -> Vec<crate::corsair::Commander> {
         .device_list()
         .filter(|i| {
             i.vendor_id() == crate::corsair::VENDOR_ID
-                && i.interface_number() == crate::corsair::INTERFACE
+                && crate::corsair::is_control_part(i.interface_number(), i.usage_page())
         })
         .filter_map(|i| {
             crate::corsair::model(i.product_id())
