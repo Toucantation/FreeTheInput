@@ -9,6 +9,7 @@ import { dpiView } from './views/dpi.js';
 import { keybindsView } from './views/keybinds.js';
 import { macrosView } from './views/macros.js';
 import { lightingView } from './views/lighting.js';
+import { coolingView } from './views/cooling.js';
 import { settingsView } from './views/settings.js';
 import { aboutView } from './views/about.js';
 
@@ -50,6 +51,7 @@ const ROUTES = [
   { pattern: /^\/profile\/([^/]+)\/keybinds$/, keys: ['id'], view: keybindsView },
   { pattern: /^\/profile\/([^/]+)\/macros$/, keys: ['id'], view: macrosView },
   { pattern: /^\/profile\/([^/]+)\/lighting$/, keys: ['id'], view: lightingView },
+  { pattern: /^\/cooling$/, keys: [], view: coolingView },
   { pattern: /^\/settings$/, keys: [], view: settingsView },
   { pattern: /^\/about$/, keys: [], view: aboutView },
 ];

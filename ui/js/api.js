@@ -112,8 +112,9 @@ export async function applyProfile(profileId) {
  * The browser preview shows a pretend Commander Core XT.
  * @returns {Promise<Commander[]>}
  */
-export async function coolingStatus() {
-  if (isDesktop) return invoke('cooling_status');
+/** @param {boolean} [force] read again even if read a moment ago */
+export async function coolingStatus(force = false) {
+  if (isDesktop) return invoke('cooling_status', { force });
   const t = Date.now() / 1000;
   const wobble = (/** @type {number} */ base, /** @type {number} */ n) => Math.round(base + Math.sin(t / 3 + n) * 40);
   return [{

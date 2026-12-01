@@ -15,7 +15,7 @@
 
 ## Corsair Commander (fans)
 
-A Corsair **Commander Core XT** (also Commander Core and Commander ST) gets a card under **Cooling** on Connected Devices. It shows each fan port's speed, both temperature sensors, the firmware and the LEDs on each RGB port, refreshed every 2 seconds while that screen is open. It's read-only for now: fan speed control is coming next. The protocol is the one [liquidctl](https://github.com/liquidctl/liquidctl) documents (firmware 2.x only). Each reading wakes the controller and puts it back to sleep, which returns it to its own settings. Nothing is read while iCUE is running, so close iCUE from its tray icon. The diagnostics report lists every Commander and what it reports.
+A Corsair **Commander Core XT** (also Commander Core and Commander ST) gets a card on the **Cooling** page (in the sidebar). It shows each fan port's speed and lighting LEDs, the temperature sensors and the firmware; several of the same model are numbered. It's read once when the page opens and again with **Refresh**, because reading a Commander that's running its own lighting means waking it, which makes the lights blink for a moment (one that can be read without waking isn't woken). It's read-only for now: fan speed control is coming next. The protocol is the one [liquidctl](https://github.com/liquidctl/liquidctl) documents; the report size (96, 384 on the Core XT, 64 or 1024) is found by trying, so firmware 1.x and 2.x both work. Commands go to the controller's ff42:0001 part; if Windows has that part disabled in Device Manager, the card says so. Nothing is read while iCUE is running, so close iCUE from its tray icon. The diagnostics report lists every Commander and what it reports.
 
 ## Any keyboard or mouse
 

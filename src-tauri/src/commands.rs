@@ -197,8 +197,9 @@ pub fn app_info(app: tauri::AppHandle, state: State<'_, AppState>) -> AppInfo {
 
 /// Every Corsair Commander and what it reports: fans, temperatures, LEDs.
 #[tauri::command]
-pub async fn cooling_status() -> Result<Vec<crate::corsair::Commander>, String> {
-    tauri::async_runtime::spawn_blocking(logitech::corsair_commanders)
+pub async fn cooling_status(force: Option<bool>) -> Result<Vec<crate::corsair::Commander>, String> {
+    let force = force.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || logitech::corsair_commanders(force))
         .await
         .map_err(|e| e.to_string())
 }

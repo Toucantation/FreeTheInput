@@ -125,7 +125,9 @@ pub fn interface_paths() -> BTreeSet<String> {
 
 /// Every Corsair Commander plugged in, and what it reports (corsair.rs).
 /// Read at most every 1.5 seconds; nothing is opened while iCUE runs.
-pub fn corsair_commanders() -> Vec<crate::corsair::Commander> {
+/// The Commanders' status. `force` reads them again even if they were
+/// read a moment ago (the Cooling page's Refresh button).
+pub fn corsair_commanders(force: bool) -> Vec<crate::corsair::Commander> {
     use std::time::{Duration, Instant};
     type Cached = Option<(Instant, Vec<crate::corsair::Commander>)>;
     static LAST: OnceLock<Mutex<Cached>> = OnceLock::new();
@@ -139,7 +141,7 @@ pub fn corsair_commanders() -> Vec<crate::corsair::Commander> {
             } else {
                 Duration::from_millis(1500)
             };
-            if at.elapsed() < every {
+            if !force && at.elapsed() < every {
                 return list.clone();
             }
         }
