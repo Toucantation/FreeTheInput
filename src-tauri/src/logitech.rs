@@ -218,7 +218,22 @@ fn corsair_details(api: &HidApi, out: &mut String) {
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let script = "Get-PnpDevice -PresentOnly | Where-Object { $_.InstanceId -like '*VID_1B1C*' } | ForEach-Object { '{0} | {1} | class {2} | driver {3} | {4}' -f $_.InstanceId, $_.FriendlyName, $_.Class, $_.Service, $_.Status }";
+        // Every Corsair device node with its problem code (Windows' own
+        // numbers: 10 = can't start, 43 = stopped, 28 = no driver), and
+        // any filter drivers on the nodes or the HID/USB classes, which is
+        // where leftovers of other software would sit.
+        let script = r#"
+$ErrorActionPreference = 'SilentlyContinue'
+Get-CimInstance Win32_PnPEntity -Filter "DeviceID LIKE '%VID_1B1C%'" | ForEach-Object {
+  $id = $_.DeviceID
+  $f = (Get-PnpDeviceProperty -InstanceId $id -KeyName DEVPKEY_Device_UpperFilters, DEVPKEY_Device_LowerFilters | Where-Object { $_.Data } | ForEach-Object { $_.KeyName.Split('_')[-1] + '=' + ($_.Data -join ',') }) -join ' '
+  '{0} | {1} | driver {2} | code {3} {4}' -f $id, $_.Name, $_.Service, $_.ConfigManagerErrorCode, $f
+}
+foreach ($c in @(@('HID class', '{745a17a0-74d3-11d0-b6fe-00a0c91efb8b}'), @('USB class', '{36fc9e60-c465-11cf-8056-444553540000}'))) {
+  $k = Get-ItemProperty ('HKLM:\SYSTEM\CurrentControlSet\Control\Class\' + $c[1])
+  '{0} filters: upper={1} lower={2}' -f $c[0], ($k.UpperFilters -join ','), ($k.LowerFilters -join ',')
+}
+"#;
         match std::process::Command::new("powershell")
             .args(["-NoProfile", "-NonInteractive", "-Command", script])
             .creation_flags(CREATE_NO_WINDOW)
@@ -227,7 +242,7 @@ fn corsair_details(api: &HidApi, out: &mut String) {
             Ok(o) => {
                 let _ = writeln!(
                     out,
-                    "  Corsair USB parts in Windows (instance | name | class | driver | status):"
+                    "  Corsair USB parts in Windows (instance | name | driver | problem code, 0 = fine | filters):"
                 );
                 for line in String::from_utf8_lossy(&o.stdout)
                     .lines()
