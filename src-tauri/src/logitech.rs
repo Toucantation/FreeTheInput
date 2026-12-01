@@ -152,6 +152,97 @@ pub fn corsair_commanders() -> Vec<crate::corsair::Commander> {
     list
 }
 
+/// For the diagnostics: how each Corsair HID part says it wants to be
+/// talked to (its report lengths), and, on Windows, every part of the
+/// Corsair USB devices with the driver Windows uses for it (a part with no
+/// HID driver can't be reached through HID).
+fn corsair_details(api: &HidApi, out: &mut String) {
+    use std::fmt::Write as _;
+    let parts: Vec<(CString, String)> = api
+        .device_list()
+        .filter(|i| i.vendor_id() == crate::corsair::VENDOR_ID)
+        .map(|i| {
+            (
+                i.path().to_owned(),
+                format!(
+                    "1b1c:{:04x} if{} usage {:04x}:{:04x}",
+                    i.product_id(),
+                    i.interface_number(),
+                    i.usage_page(),
+                    i.usage()
+                ),
+            )
+        })
+        .collect();
+    if parts.is_empty() {
+        return;
+    }
+    let _ = writeln!(out, "\nCorsair HID parts in detail:");
+    for (path, name) in parts {
+        let _ = writeln!(out, "  {name}");
+        match api.open_path(&path) {
+            Ok(dev) => {
+                let mut desc = [0u8; 4096];
+                match dev.get_report_descriptor(&mut desc) {
+                    Ok(n) => {
+                        let lens: Vec<String> = crate::corsair::report_lengths(&desc[..n])
+                            .iter()
+                            .map(|r| format!("{} id {} = {} bytes", r.kind, r.id, r.bytes))
+                            .collect();
+                        let _ = writeln!(
+                            out,
+                            "    reports: {}",
+                            if lens.is_empty() {
+                                "none declared".to_string()
+                            } else {
+                                lens.join(", ")
+                            }
+                        );
+                        let _ = writeln!(
+                            out,
+                            "    descriptor ({n} bytes): {}",
+                            hidpp::hex(&desc[..n])
+                        );
+                    }
+                    Err(e) => {
+                        let _ = writeln!(out, "    couldn't read its descriptor ({e})");
+                    }
+                }
+            }
+            Err(e) => {
+                let _ = writeln!(out, "    couldn't open it ({e})");
+            }
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let script = "Get-PnpDevice -PresentOnly | Where-Object { $_.InstanceId -like '*VID_1B1C*' } | ForEach-Object { '{0} | {1} | class {2} | driver {3} | {4}' -f $_.InstanceId, $_.FriendlyName, $_.Class, $_.Service, $_.Status }";
+        match std::process::Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", script])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+        {
+            Ok(o) => {
+                let _ = writeln!(
+                    out,
+                    "  Corsair USB parts in Windows (instance | name | class | driver | status):"
+                );
+                for line in String::from_utf8_lossy(&o.stdout)
+                    .lines()
+                    .filter(|l| !l.trim().is_empty())
+                {
+                    let _ = writeln!(out, "    {}", line.trim());
+                }
+            }
+            Err(e) => {
+                let _ = writeln!(out, "  couldn't list the Corsair USB parts ({e})");
+            }
+        }
+    }
+}
+
 fn read_commanders(api: &HidApi) -> Vec<crate::corsair::Commander> {
     let found: Vec<(CString, u16, &'static str, bool)> = api
         .device_list()
@@ -2070,6 +2161,7 @@ pub fn diagnostics() -> String {
             }
         }
     }
+    corsair_details(&api, &mut out);
     let _ = writeln!(out, "\nKeyboards and mice (any make):");
     let collections = input_collections(&api);
     for d in crate::inputs::group(&collections) {

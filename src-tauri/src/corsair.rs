@@ -35,6 +35,77 @@ const REPORT_XT: usize = 384;
 /// Some Commanders (OpenRGB: Commander ST).
 const REPORT_SMALL: usize = 64;
 
+/// One report a HID collection declares: Input, Output or Feature, its id
+/// (0 = none) and its length in bytes (without the id).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReportLen {
+    pub kind: &'static str,
+    pub id: u8,
+    pub bytes: usize,
+}
+
+/// The reports a HID report descriptor declares, with their lengths: to
+/// see how a device wants to be talked to.
+pub fn report_lengths(desc: &[u8]) -> Vec<ReportLen> {
+    #[derive(Clone, Copy, Default)]
+    struct Globals {
+        size: u32,
+        count: u32,
+        id: u8,
+    }
+    let mut g = Globals::default();
+    let mut stack: Vec<Globals> = Vec::new();
+    let mut bits: Vec<(&'static str, u8, u32)> = Vec::new();
+    let mut i = 0;
+    while i < desc.len() {
+        let prefix = desc[i];
+        if prefix == 0xfe {
+            // Long item: [fe, size, tag, data…].
+            let size = desc.get(i + 1).copied().unwrap_or(0) as usize;
+            i += 3 + size;
+            continue;
+        }
+        let size = match prefix & 0x03 {
+            3 => 4,
+            n => n as usize,
+        };
+        let mut value = 0u32;
+        for k in 0..size {
+            value |= u32::from(desc.get(i + 1 + k).copied().unwrap_or(0)) << (8 * k);
+        }
+        let kind = (prefix >> 2) & 0x03;
+        let tag = prefix >> 4;
+        match (kind, tag) {
+            (0, 0x8 | 0x9 | 0xb) => {
+                let name = match tag {
+                    0x8 => "Input",
+                    0x9 => "Output",
+                    _ => "Feature",
+                };
+                let add = g.size.saturating_mul(g.count);
+                match bits.iter_mut().find(|(k, id, _)| *k == name && *id == g.id) {
+                    Some(b) => b.2 += add,
+                    None => bits.push((name, g.id, add)),
+                }
+            }
+            (1, 0x7) => g.size = value,
+            (1, 0x8) => g.id = value as u8,
+            (1, 0x9) => g.count = value,
+            (1, 0xa) => stack.push(g),
+            (1, 0xb) => g = stack.pop().unwrap_or_default(),
+            _ => {}
+        }
+        i += 1 + size;
+    }
+    bits.into_iter()
+        .map(|(kind, id, b)| ReportLen {
+            kind,
+            id,
+            bytes: (b as usize).div_ceil(8),
+        })
+        .collect()
+}
+
 /// Report sizes to try for a product id, most likely first.
 pub fn report_sizes(product_id: u16) -> [usize; 3] {
     if product_id == 0x0c2a {
@@ -343,6 +414,36 @@ pub fn icue_running() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_report_lengths_from_a_descriptor() {
+        // Vendor page ff42: 64-byte input and output, 32-byte feature id 5.
+        let desc = [
+            0x06, 0x42, 0xff, 0x09, 0x01, 0xa1, 0x01, 0x75, 0x08, 0x95, 0x40, 0x09, 0x01, 0x81,
+            0x02, 0x09, 0x01, 0x91, 0x02, 0x85, 0x05, 0x95, 0x20, 0x09, 0x02, 0xb1, 0x02, 0xc0,
+        ];
+        assert_eq!(
+            report_lengths(&desc),
+            vec![
+                ReportLen {
+                    kind: "Input",
+                    id: 0,
+                    bytes: 64
+                },
+                ReportLen {
+                    kind: "Output",
+                    id: 0,
+                    bytes: 64
+                },
+                ReportLen {
+                    kind: "Feature",
+                    id: 5,
+                    bytes: 32
+                },
+            ]
+        );
+        assert!(report_lengths(&[]).is_empty());
+    }
 
     #[test]
     fn finds_the_control_part() {
