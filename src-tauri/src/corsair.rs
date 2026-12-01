@@ -4,8 +4,10 @@
 //!
 //! The protocol is the one liquidctl documents
 //! (docs/developer/protocol/commander_core.md, GPL-3.0-or-later, like
-//! FreeTheInput). Firmware 2.x uses 96-byte reports: the host sends
-//! `08 <command> <data…>` and the device answers `00 <command> 00 <data…>`.
+//! FreeTheInput). Firmware 2.x uses 96-byte reports (384 on the Core XT,
+//! per OpenRGB; 64 on some): the host sends `08 <command> <data…>` and the
+//! device answers `00 <command> 00 <data…>`. Windows refuses a write of the
+//! wrong size, so the sizes are tried in turn.
 //! Reading means waking the device (it then stays in software mode), and
 //! putting it back to sleep afterwards hands it back to its own settings.
 //! Nothing is read while iCUE runs: the two would fight over the device.
@@ -28,6 +30,19 @@ pub fn is_control_part(interface: i32, usage_page: u16) -> bool {
 }
 /// Report size for firmware 2.x (1.x uses 1024 and isn't supported).
 const REPORT: usize = 96;
+/// The Commander Core XT's report size (OpenRGB).
+const REPORT_XT: usize = 384;
+/// Some Commanders (OpenRGB: Commander ST).
+const REPORT_SMALL: usize = 64;
+
+/// Report sizes to try for a product id, most likely first.
+pub fn report_sizes(product_id: u16) -> [usize; 3] {
+    if product_id == 0x0c2a {
+        [REPORT_XT, REPORT, REPORT_SMALL]
+    } else {
+        [REPORT, REPORT_SMALL, REPORT_XT]
+    }
+}
 
 /// Commanders this module knows: product id, name, whether port 0 is a pump.
 pub const MODELS: [(u16, &str, bool); 3] = [
@@ -97,25 +112,30 @@ impl Hid for hidapi::HidDevice {
     }
 }
 
-/// Sends one command and returns the device's answer to it.
-fn send(dev: &mut dyn Hid, command: &[u8], data: &[u8]) -> Result<[u8; REPORT], String> {
+/// A write the device refused (Windows: wrong report size), as opposed to
+/// one it didn't answer.
+const REFUSED: &str = "write refused: ";
+
+/// Sends one command (in `size`-byte reports) and returns the device's
+/// answer to it.
+fn send(dev: &mut dyn Hid, size: usize, command: &[u8], data: &[u8]) -> Result<Vec<u8>, String> {
     // Drop anything left over from before.
-    let mut scratch = [0u8; REPORT];
+    let mut scratch = vec![0u8; size + 1];
     for _ in 0..32 {
         if dev.read(&mut scratch, 0)? == 0 {
             break;
         }
     }
-    let mut out = [0u8; REPORT + 1];
+    let mut out = vec![0u8; size + 1];
     out[1] = 0x08;
     let body = [command, data].concat();
-    if body.len() > REPORT - 1 {
+    if body.len() > size - 1 {
         return Err("command too long".into());
     }
     out[2..2 + body.len()].copy_from_slice(&body);
-    dev.write(&out)?;
+    dev.write(&out).map_err(|e| format!("{REFUSED}{e}"))?;
     for _ in 0..8 {
-        let mut buf = [0u8; REPORT];
+        let mut buf = vec![0u8; size + 1];
         let n = dev.read(&mut buf, 500)?;
         if n == 0 {
             return Err(format!("no answer to command {:02x}", command[0]));
@@ -128,19 +148,27 @@ fn send(dev: &mut dyn Hid, command: &[u8], data: &[u8]) -> Result<[u8; REPORT], 
 }
 
 /// Reads one of the device's data "endpoints".
-fn read_data(dev: &mut dyn Hid, mode: &[u8], data_type: [u8; 2]) -> Result<Vec<u8>, String> {
-    send(dev, &CMD_OPEN, mode)?;
+fn read_data(
+    dev: &mut dyn Hid,
+    size: usize,
+    mode: &[u8],
+    data_type: [u8; 2],
+) -> Result<Vec<u8>, String> {
+    send(dev, size, &CMD_OPEN, mode)?;
     let mut parts = Vec::new();
-    for read in CMD_READ {
-        parts.push(send(dev, &read, &[])?);
+    // With 96-byte reports the data comes in three parts; bigger reports
+    // hold it all in the first.
+    let reads = if size > REPORT { 1 } else { CMD_READ.len() };
+    for read in &CMD_READ[..reads] {
+        parts.push(send(dev, size, read, &[])?);
     }
-    send(dev, &CMD_CLOSE, &[])?;
+    send(dev, size, &CMD_CLOSE, &[])?;
     join_reads(&parts, data_type)
 }
 
 /// Puts the answers to a read together: the first starts with its data
 /// type, the others are more data.
-fn join_reads(parts: &[[u8; REPORT]], data_type: [u8; 2]) -> Result<Vec<u8>, String> {
+fn join_reads(parts: &[Vec<u8>], data_type: [u8; 2]) -> Result<Vec<u8>, String> {
     let first = parts.first().ok_or("nothing read")?;
     if first[3..5] != data_type {
         return Err(format!(
@@ -206,9 +234,19 @@ pub fn read_status(dev: &mut dyn Hid, name: &str, product_id: u16, has_pump: boo
         product_id,
         ..Commander::default()
     };
-    // The firmware is asked for first: it needs no wake, and 1.x firmware
-    // speaks with another report size.
-    match send(dev, &CMD_FIRMWARE, &[]) {
+    // The firmware is asked for first: it needs no wake, and it finds the
+    // report size the device takes (1.x firmware speaks with another one).
+    let mut size = 0;
+    let mut answer = Err(String::new());
+    for s in report_sizes(product_id) {
+        size = s;
+        answer = send(dev, s, &CMD_FIRMWARE, &[]);
+        match &answer {
+            Err(e) if e.starts_with(REFUSED) => continue,
+            _ => break,
+        }
+    }
+    match answer {
         Ok(r) => {
             c.firmware = format!("{}.{}.{}", r[3], r[4], r[5]);
             if r[3] < 2 {
@@ -224,15 +262,15 @@ pub fn read_status(dev: &mut dyn Hid, name: &str, product_id: u16, has_pump: boo
             return c;
         }
     }
-    if let Err(e) = send(dev, &CMD_WAKE, &[]) {
+    if let Err(e) = send(dev, size, &CMD_WAKE, &[]) {
         c.error = Some(format!("Couldn't wake it: {e}"));
         return c;
     }
     let result = (|| -> Result<(), String> {
-        let speeds = parse_speeds(&read_data(dev, MODE_SPEEDS.0, MODE_SPEEDS.1)?);
-        let connected = parse_connected(&read_data(dev, MODE_CONNECTED.0, MODE_CONNECTED.1)?);
-        c.temps = parse_temps(&read_data(dev, MODE_TEMPS.0, MODE_TEMPS.1)?);
-        c.rgb_ports = parse_leds(&read_data(dev, MODE_LEDS.0, MODE_LEDS.1)?);
+        let speeds = parse_speeds(&read_data(dev, size, MODE_SPEEDS.0, MODE_SPEEDS.1)?);
+        let connected = parse_connected(&read_data(dev, size, MODE_CONNECTED.0, MODE_CONNECTED.1)?);
+        c.temps = parse_temps(&read_data(dev, size, MODE_TEMPS.0, MODE_TEMPS.1)?);
+        c.rgb_ports = parse_leds(&read_data(dev, size, MODE_LEDS.0, MODE_LEDS.1)?);
         // With a pump, port 0 is the pump (AIO); fans are ports 1-6.
         let first_fan = usize::from(has_pump);
         if has_pump {
@@ -249,7 +287,7 @@ pub fn read_status(dev: &mut dyn Hid, name: &str, product_id: u16, has_pump: boo
         Ok(())
     })();
     // Back to the device's own settings, whatever happened.
-    let _ = send(dev, &CMD_SLEEP, &[]);
+    let _ = send(dev, size, &CMD_SLEEP, &[]);
     if let Err(e) = result {
         c.error = Some(format!("Couldn't read it: {e}"));
     }
@@ -341,22 +379,28 @@ mod tests {
     /// notes say, and records what it was sent.
     struct FakeXt {
         sent: Vec<Vec<u8>>,
-        queue: VecDeque<[u8; REPORT]>,
+        queue: VecDeque<Vec<u8>>,
         mode: u8,
         read_step: u8,
+        /// The only report size it takes (Windows refuses others).
+        size: usize,
     }
 
     impl FakeXt {
         fn new() -> Self {
+            Self::with_size(REPORT)
+        }
+        fn with_size(size: usize) -> Self {
             FakeXt {
                 sent: Vec::new(),
                 queue: VecDeque::new(),
                 mode: 0,
                 read_step: 0,
+                size,
             }
         }
         fn answer(&mut self, cmd: u8, data: &[u8]) {
-            let mut r = [0u8; REPORT];
+            let mut r = vec![0u8; self.size];
             r[1] = cmd;
             r[3..3 + data.len()].copy_from_slice(data);
             self.queue.push_back(r);
@@ -365,7 +409,9 @@ mod tests {
 
     impl Hid for FakeXt {
         fn write(&mut self, data: &[u8]) -> Result<(), String> {
-            assert_eq!(data.len(), REPORT + 1);
+            if data.len() != self.size + 1 {
+                return Err("WriteFile: (0x00000001) Incorrect function.".into());
+            }
             assert_eq!(data[1], 0x08);
             self.sent.push(data[2..8].to_vec());
             let cmd = data[2];
@@ -403,8 +449,8 @@ mod tests {
             }
             match self.queue.pop_front() {
                 Some(r) => {
-                    buf[..REPORT].copy_from_slice(&r);
-                    Ok(REPORT)
+                    buf[..r.len()].copy_from_slice(&r);
+                    Ok(r.len())
                 }
                 None => Ok(0),
             }
@@ -432,6 +478,22 @@ mod tests {
         assert_eq!(dev.sent.last().unwrap()[..4], CMD_SLEEP);
         // Nothing that changes settings was sent (no 0x06/0x07 writes).
         assert!(dev.sent.iter().all(|s| s[0] != 0x06 && s[0] != 0x07));
+    }
+
+    #[test]
+    fn the_report_size_the_device_takes_is_found() {
+        // A Core XT taking 384-byte reports (OpenRGB) and one taking 96.
+        for size in [384, 96] {
+            let mut dev = FakeXt::with_size(size);
+            let c = read_status(&mut dev, "Commander Core XT", 0x0c2a, false);
+            assert_eq!(c.error, None, "size {size}");
+            assert_eq!(c.fans[0].rpm, 2737);
+            assert_eq!(dev.sent.last().unwrap()[..4], CMD_SLEEP);
+        }
+        // None fits: the refusal is reported.
+        let mut dev = FakeXt::with_size(200);
+        let c = read_status(&mut dev, "Commander Core XT", 0x0c2a, false);
+        assert!(c.error.unwrap().contains("Incorrect function"));
     }
 
     #[test]
