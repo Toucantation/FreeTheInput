@@ -94,6 +94,11 @@ pub fn set_gkey_fkeys(on: bool) {
     GKEY_FKEYS_ON.store(on, Ordering::SeqCst);
 }
 
+/// Whether F13–F21 count as G1–G9 now.
+pub fn gkey_fkeys() -> bool {
+    GKEY_FKEYS_ON.load(Ordering::SeqCst)
+}
+
 /// The key a physical key counts as: G1–G9 for F13–F21 while that's on.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn counts_as(code: &'static str) -> &'static str {
