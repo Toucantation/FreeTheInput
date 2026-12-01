@@ -94,6 +94,8 @@ p { margin: 0; line-height: 1.5; }
 .kb-map.editing { background-image: radial-gradient(circle, #2A3142 1px, transparent 1.2px); background-size: calc(100% / var(--grid-w, 24) / 2) calc(100% / var(--grid-h, 8) / 2); border-radius: var(--radius-sm); outline: 1px dashed var(--line-strong); outline-offset: 6px; touch-action: none; user-select: none; }
 .kb-zoom { overflow: auto; max-height: 72vh; padding: 8px; border-radius: var(--radius-sm); }
 .kb-zoom .kb-map.editing { max-width: none; margin: 0 auto; }
+.kb-zoom .kb-map.editing { cursor: grab; }
+.kb-zoom .kb-map.editing.moving { cursor: grabbing; }
 .kb-key.edit { cursor: grab; touch-action: none; }
 .kb-key.edit:active { cursor: grabbing; }
 .kb-key.edit.unassigned span { border-style: dashed; border-bottom-width: 1px; color: var(--muted); background: transparent; }

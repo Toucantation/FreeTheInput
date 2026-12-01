@@ -42,6 +42,27 @@ const ed = {
 const ZOOM_MIN = 0.5;
 const ZOOM_MAX = 3;
 
+/**
+ * Moves every key by (dx, dy) key widths. Keys can't go past the left or top
+ * edge, so the move stops there. Returns whether anything moved.
+ * @param {LayoutKey[]} keys
+ * @param {number} dx
+ * @param {number} dy
+ */
+export function moveAll(keys, dx, dy) {
+  if (!keys.length) return false;
+  const minX = Math.min(...keys.map((k) => k.x));
+  const minY = Math.min(...keys.map((k) => k.y));
+  const mx = snap(Math.max(dx, -minX));
+  const my = snap(Math.max(dy, -minY));
+  if (!mx && !my) return false;
+  for (const k of keys) {
+    k.x = snap(k.x + mx);
+    k.y = snap(k.y + my);
+  }
+  return true;
+}
+
 /** Sets the zoom and resizes the grid in place (no redraw, so a slider being dragged keeps working). */
 function setZoom(/** @type {number} */ z, /** @type {ParentNode} */ root) {
   ed.zoom = Math.round(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)) * 100) / 100;
@@ -172,7 +193,7 @@ export function editorCard(esc, labelOf) {
           </div>
           <div class="row wrap gap-8"><span class="muted small" style="align-self:center">Quick sizes:</span>${PRESETS.map(([name, w, h, shape]) => `<button type="button" class="btn small" data-action="layout-preset" data-value="${w},${h},${shape}">${name}</button>`).join('')}</div>
         </div>`
-    : '<p class="muted small" style="margin:0">Click a key to change its size, shape or label. Drag a key to move it; drag its corner to resize it. Arrow keys nudge the selected key.</p>';
+    : '<p class="muted small" style="margin:0">Click a key to change its size, shape or label. Drag a key to move it; drag its corner to resize it. Arrow keys nudge the selected key. To move the whole layout, drag an empty spot on the grid, use the Move layout arrows, or press the arrow keys with no key selected.</p>';
   return `
       <section class="card" aria-labelledby="kbedit-h">
         <div class="card-head"><h2 id="kbedit-h">Edit layout</h2><span class="muted small">Drag keys to where they are on your keyboard</span></div>
@@ -195,6 +216,14 @@ export function editorCard(esc, labelOf) {
           <span class="kb-zoom-value muted small" style="min-width:40px">${Math.round(ed.zoom * 100)}%</span>
           <button type="button" class="btn small" data-action="layout-zoom" data-value="fit">Fit</button>
           <span class="muted small">or Ctrl + scroll over the keyboard</span>
+        </div>
+        <div class="row wrap gap-8" style="align-items:center">
+          <span class="muted small">Move layout</span>
+          <button type="button" class="btn small" data-action="layout-move-all" data-value="left" aria-label="Move the whole layout left">←</button>
+          <button type="button" class="btn small" data-action="layout-move-all" data-value="up" aria-label="Move the whole layout up">↑</button>
+          <button type="button" class="btn small" data-action="layout-move-all" data-value="down" aria-label="Move the whole layout down">↓</button>
+          <button type="button" class="btn small" data-action="layout-move-all" data-value="right" aria-label="Move the whole layout right">→</button>
+          <span class="muted small">or drag an empty spot on the grid</span>
         </div>
         <div class="kb-zoom">
           <div class="kb-map editing" style="width:${ed.zoom * 100}%;aspect-ratio:${W} / ${H};--grid-w:${W};--grid-h:${H}" data-w="${W}" data-h="${H}">${keys}</div>
@@ -299,6 +328,10 @@ export const editorActions = {
     saveLayout(ctx, null);
     await ctx.commit();
   },
+  'layout-move-all'(el, ctx) {
+    const step = /** @type {Record<string, [number, number]>} */ ({ left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] })[el.dataset.value || ''];
+    if (step && moveAll(ed.keys, step[0] * SNAP * 2, step[1] * SNAP * 2)) ctx.rerender();
+  },
   'layout-zoom'(el) {
     const how = el.dataset.value;
     const root = el.closest('section') || document;
@@ -371,12 +404,19 @@ export function editorKey(e, ctx, asCode) {
     assign(asCode(e.code || e.key), ctx);
     return true;
   }
-  // Nudging the selected key, unless typing in a field.
+  // Nudging the selected key (or, with none selected, the whole layout),
+  // unless typing in a field.
   const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement;
-  const k = ed.keys[ed.sel];
-  if (!k || typing) return false;
+  if (typing) return false;
   const moves = /** @type {Record<string, [number, number]>} */ ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] });
   const move = moves[e.key];
+  const k = ed.keys[ed.sel];
+  if (!k) {
+    if (!move) return false;
+    e.preventDefault();
+    if (moveAll(ed.keys, move[0] * SNAP, move[1] * SNAP)) ctx.rerender();
+    return true;
+  }
   if (move) {
     e.preventDefault();
     k.x = Math.max(0, k.x + move[0] * SNAP);
@@ -416,7 +456,11 @@ export function mountEditor(root, ctx) {
     if (!ed.open || !(e.target instanceof Element)) return;
     const el = e.target.closest('[data-edit-key]');
     const map = root.querySelector('.kb-map.editing');
-    if (!(el instanceof HTMLElement) || !(map instanceof HTMLElement)) return;
+    if (!(map instanceof HTMLElement)) return;
+    if (!(el instanceof HTMLElement)) {
+      if (e.target.closest('.kb-map.editing')) dragAll(e, map);
+      return;
+    }
     e.preventDefault();
     const i = Number(el.dataset.editKey);
     const key = ed.keys[i];
@@ -458,6 +502,53 @@ export function mountEditor(root, ctx) {
     el.addEventListener('pointermove', move);
     el.addEventListener('pointerup', up);
     el.addEventListener('pointercancel', up);
+  };
+  /**
+   * Dragging an empty spot moves the whole layout; a click there (no drag)
+   * unselects the key, so the arrow keys move the whole layout.
+   * @param {PointerEvent} e
+   * @param {HTMLElement} map
+   */
+  const dragAll = (e, map) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const W = Number(map.dataset.w);
+    const H = Number(map.dataset.h);
+    const unit = map.getBoundingClientRect().width / W;
+    const start = { x: e.clientX, y: e.clientY, keys: ed.keys.map((k) => ({ ...k })) };
+    const { w: bw, h: bh } = layoutSize(ed.keys);
+    let moved = false;
+    const target = /** @type {Element} */ (e.target);
+    target.setPointerCapture(e.pointerId);
+    map.classList.add('moving');
+    /** @param {PointerEvent} m */
+    const move = (m) => {
+      const dx = (m.clientX - start.x) / unit;
+      const dy = (m.clientY - start.y) / unit;
+      if (!moved && Math.hypot(dx, dy) < 0.1) return;
+      moved = true;
+      ed.keys = start.keys.map((k) => ({ ...k }));
+      // Kept inside the grid while dragging; it grows after.
+      moveAll(ed.keys, Math.min(dx, W - bw), Math.min(dy, H - bh));
+      map.querySelectorAll('[data-edit-key]').forEach((n) => {
+        const k = ed.keys[Number(/** @type {HTMLElement} */ (n).dataset.editKey)];
+        if (k) n.setAttribute('style', keyStyle(k, W, H));
+      });
+    };
+    const up = () => {
+      target.removeEventListener('pointermove', move);
+      target.removeEventListener('pointerup', up);
+      target.removeEventListener('pointercancel', up);
+      map.classList.remove('moving');
+      if (!moved && ed.sel >= 0) {
+        ed.sel = -1;
+        ed.listening = false;
+      }
+      ctx.rerender();
+    };
+    target.addEventListener('pointermove', move);
+    target.addEventListener('pointerup', up);
+    target.addEventListener('pointercancel', up);
   };
   /** Ctrl + scroll over the grid zooms. @param {WheelEvent} e */
   const wheel = (e) => {

@@ -2,7 +2,7 @@
 // Settings: device sources (OpenRGB, demo devices), where data lives, backup/restore.
 
 import * as api from '../api.js';
-import { defaultStore } from '../model.js';
+import { MAX_DPI, MIN_DPI, defaultStore } from '../model.js';
 import { esc, icon, toast, toggle } from '../ui.js';
 
 let confirmReset = false;
@@ -122,9 +122,20 @@ export const settingsView = {
           <div class="setting-row">
             <div class="stack gap-4">
               <span class="label" id="fkeys-l">Read F13–F21 as G-keys</span>
-              <span class="muted small">Out of the box, a G915 X's G1–G9 type F13–F21. With this on, FreeTheInput treats those as G1–G9 while a G915 X is connected, so G-keys you change in Map Keybinds work. Off by default, so F13–F21 stay their own keys. G-keys set up in G HUB work either way.</span>
+              <span class="muted small">Out of the box, a G915 X's G1–G9 type F13–F21. With this on, FreeTheInput treats those as G1–G9 while a G915 X is connected, so G-keys you change in Map Keybinds work. It also keeps the keyboard typing F13–F21 with its G-keys (it switches the keyboard's key customization off, which Fn+1 or G HUB may have turned on), so the G-keys stay right after every restart, with no setup. Off by default, so F13–F21 stay their own keys.</span>
             </div>
             ${toggle({ action: 'gkey-fkeys', checked: s.gkeysAsFkeys === true, labelledBy: 'fkeys-l' })}
+          </div>
+          <div class="setting-row">
+            <div class="stack gap-4">
+              <span class="label" id="always-dpi-l">Always use one DPI</span>
+              <span class="muted small">Your mouse stays at this DPI in every profile, and DPI up, down and cycle buttons don't change it. Sniper mode still works while you hold its button. Off: each profile's DPI stages are used.</span>
+              ${s.alwaysDpi === true ? `<span class="row gap-8" style="margin-top:6px">
+                <input id="always-dpi-num" class="input dpi-num" type="number" inputmode="numeric" min="${MIN_DPI}" max="${MAX_DPI}" step="50" value="${s.alwaysDpiValue || 800}" data-change="always-dpi-value" aria-label="DPI to always use" style="width:110px">
+                <span class="muted small">DPI</span>
+              </span>` : ''}
+            </div>
+            ${toggle({ action: 'always-dpi', checked: s.alwaysDpi === true, labelledBy: 'always-dpi-l' })}
           </div>
           <div class="row wrap gap-12">
             <button type="button" class="btn" data-action="diagnose"${busy ? ' disabled' : ''}>${busy === 'diagnose' ? 'Checking devices…' : 'Run Logitech diagnostics'}</button>
@@ -374,6 +385,18 @@ export const settingsView = {
     },
     async 'gkey-fkeys'(_el, ctx) {
       ctx.store.settings.gkeysAsFkeys = ctx.store.settings.gkeysAsFkeys !== true;
+      await ctx.commit();
+    },
+    async 'always-dpi'(_el, ctx) {
+      ctx.store.settings.alwaysDpi = ctx.store.settings.alwaysDpi !== true;
+      if (!ctx.store.settings.alwaysDpiValue) ctx.store.settings.alwaysDpiValue = 800;
+      await ctx.commit();
+    },
+    async 'always-dpi-value'(el, ctx) {
+      const raw = /** @type {HTMLInputElement} */ (el).value.trim().replace(/[,\s]/g, '');
+      const n = Number(raw);
+      if (raw === '' || !Number.isFinite(n)) return ctx.rerender();
+      ctx.store.settings.alwaysDpiValue = Math.min(MAX_DPI, Math.max(MIN_DPI, Math.floor(n / 50) * 50));
       await ctx.commit();
     },
     async notify(_el, ctx) {
