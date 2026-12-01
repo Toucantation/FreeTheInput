@@ -36,12 +36,14 @@ pub fn is_control_part(interface: i32, usage_page: u16, usage: u16) -> bool {
     }
     usage_page == USAGE_PAGE && usage == 0x0001
 }
-/// Report size for firmware 2.x (1.x uses 1024 and isn't supported).
+/// Report size for firmware 2.x.
 const REPORT: usize = 96;
 /// The Commander Core XT's report size (OpenRGB).
 const REPORT_XT: usize = 384;
 /// Some Commanders (OpenRGB: Commander ST).
 const REPORT_SMALL: usize = 64;
+/// The Commander Core with firmware 1.x (liquidctl, OpenRGB).
+const REPORT_V1: usize = 1024;
 
 /// One report a HID collection declares: Input, Output or Feature, its id
 /// (0 = none) and its length in bytes (without the id).
@@ -115,11 +117,11 @@ pub fn report_lengths(desc: &[u8]) -> Vec<ReportLen> {
 }
 
 /// Report sizes to try for a product id, most likely first.
-pub fn report_sizes(product_id: u16) -> [usize; 3] {
+pub fn report_sizes(product_id: u16) -> [usize; 4] {
     if product_id == 0x0c2a {
-        [REPORT_XT, REPORT, REPORT_SMALL]
+        [REPORT_XT, REPORT, REPORT_SMALL, REPORT_V1]
     } else {
-        [REPORT, REPORT_SMALL, REPORT_XT]
+        [REPORT, REPORT_V1, REPORT_SMALL, REPORT_XT]
     }
 }
 
@@ -314,7 +316,7 @@ pub fn read_status(dev: &mut dyn Hid, name: &str, product_id: u16, has_pump: boo
         ..Commander::default()
     };
     // The firmware is asked for first: it needs no wake, and it finds the
-    // report size the device takes (1.x firmware speaks with another one).
+    // report size the device takes (it differs by model and firmware).
     let mut size = 0;
     let mut answer = Err(String::new());
     for s in report_sizes(product_id) {
@@ -327,14 +329,9 @@ pub fn read_status(dev: &mut dyn Hid, name: &str, product_id: u16, has_pump: boo
     }
     match answer {
         Ok(r) => {
+            // Any firmware: what differs between 1.x and 2.x is the report
+            // size, and the one the device took is used from here on.
             c.firmware = format!("{}.{}.{}", r[3], r[4], r[5]);
-            if r[3] < 2 {
-                c.error = Some(format!(
-                    "Firmware {} isn't supported yet (it needs 2.x: update it in iCUE once).",
-                    c.firmware
-                ));
-                return c;
-            }
         }
         Err(e) => {
             c.error = Some(format!("Couldn't read the firmware version: {e}"));
@@ -496,6 +493,7 @@ mod tests {
         read_step: u8,
         /// The only report size it takes (Windows refuses others).
         size: usize,
+        firmware: [u8; 3],
     }
 
     impl FakeXt {
@@ -509,6 +507,7 @@ mod tests {
                 mode: 0,
                 read_step: 0,
                 size,
+                firmware: [2, 10, 219],
             }
         }
         fn answer(&mut self, cmd: u8, data: &[u8]) {
@@ -528,7 +527,10 @@ mod tests {
             self.sent.push(data[2..8].to_vec());
             let cmd = data[2];
             match cmd {
-                0x02 => self.answer(cmd, &[2, 10, 219]),
+                0x02 => {
+                    let f = self.firmware;
+                    self.answer(cmd, &f)
+                }
                 0x0d => {
                     self.mode = data[4];
                     self.read_step = 0;
@@ -621,23 +623,14 @@ mod tests {
     }
 
     #[test]
-    fn old_firmware_is_left_alone() {
-        struct Old;
-        impl Hid for Old {
-            fn write(&mut self, _: &[u8]) -> Result<(), String> {
-                Ok(())
-            }
-            fn read(&mut self, buf: &mut [u8], t: i32) -> Result<usize, String> {
-                if t == 0 {
-                    return Ok(0);
-                }
-                buf[..6].copy_from_slice(&[0, 0x02, 0, 1, 2, 3]);
-                Ok(REPORT)
-            }
-        }
-        let c = read_status(&mut Old, "Commander Core XT", 0x0c2a, false);
-        assert_eq!(c.firmware, "1.2.3");
-        assert!(c.error.unwrap().contains("isn't supported"));
+    fn firmware_1_is_read_too() {
+        // The user's Core XTs: firmware 1.4.62, 384-byte reports.
+        let mut dev = FakeXt::with_size(384);
+        dev.firmware = [1, 4, 62];
+        let c = read_status(&mut dev, "Commander Core XT", 0x0c2a, false);
+        assert_eq!(c.firmware, "1.4.62");
+        assert_eq!(c.error, None);
+        assert_eq!(c.fans[1].rpm, 2786);
     }
 
     #[test]
