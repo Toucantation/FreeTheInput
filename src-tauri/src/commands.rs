@@ -205,7 +205,16 @@ pub fn app_info(app: tauri::AppHandle, state: State<'_, AppState>) -> AppInfo {
 /// only listed then).
 #[tauri::command]
 pub async fn cooling_present() -> Result<bool, String> {
-    tauri::async_runtime::spawn_blocking(logitech::corsair_present)
+    tauri::async_runtime::spawn_blocking(|| logitech::corsair_present() || crate::asus::present())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// An ASUS device's (ROG Ally) fans, temperatures and performance mode, or
+/// None when this isn't one.
+#[tauri::command]
+pub async fn asus_status() -> Result<Option<crate::asus::AsusStatus>, String> {
+    tauri::async_runtime::spawn_blocking(crate::asus::status)
         .await
         .map_err(|e| e.to_string())
 }

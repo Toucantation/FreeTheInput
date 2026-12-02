@@ -131,6 +131,55 @@ function controlCards(ctx) {
       </section>`;
 }
 
+/** The ASUS device (ROG Ally), read every 2 s while the page is open. */
+const asus = {
+  /** @type {import('../api.js').AsusStatus|null} */
+  status: null,
+  read: false,
+  drawn: '',
+};
+
+/** Reads the ASUS device and redraws if anything changed. */
+async function readAsus(/** @type {import('../main.js').Ctx} */ ctx) {
+  try {
+    asus.status = await api.asusStatus();
+  } catch {
+    asus.status = null;
+  }
+  asus.read = true;
+  const now = JSON.stringify(asus.status);
+  if (now !== asus.drawn && !busy()) {
+    asus.drawn = now;
+    ctx.rerender();
+  }
+}
+
+/** The ASUS card: fans, temperatures and the performance mode. */
+function asusCard() {
+  const a = asus.status;
+  if (!a) return '';
+  /** @type {[string, string|null][]} */
+  const tiles = [
+    [a.gpuFanRpm !== null || a.midFanRpm !== null ? 'CPU fan' : 'Fan', a.cpuFanRpm !== null ? `${a.cpuFanRpm.toLocaleString()} <small>RPM</small>` : null],
+    ['GPU fan', a.gpuFanRpm !== null ? `${a.gpuFanRpm.toLocaleString()} <small>RPM</small>` : null],
+    ['Middle fan', a.midFanRpm !== null ? `${a.midFanRpm.toLocaleString()} <small>RPM</small>` : null],
+    ['CPU', a.cpuTemp !== null ? `${a.cpuTemp} <small>°C</small>` : null],
+    ['GPU', a.gpuTemp !== null ? `${a.gpuTemp} <small>°C</small>` : null],
+    ['Performance mode', a.mode ? esc(a.mode) : null],
+  ];
+  const shown = tiles.filter(([, v]) => v !== null)
+    .map(([label, v]) => `<div class="fan-tile"><span class="eyebrow">${esc(label)}</span><b>${v}</b></div>`).join('');
+  return `
+      <article class="card cooling-card" aria-label="${esc(a.model || 'ASUS')}">
+        <div class="stack gap-4">
+          <span class="eyebrow">${a.ally ? 'Handheld' : 'ASUS'} · fans run by its firmware</span>
+          <h3>${esc(a.model || 'ASUS device')}</h3>
+        </div>
+        <div class="fan-tiles">${shown || '<span class="muted">No fan readings.</span>'}</div>
+        <span class="muted small">Updated every 2 seconds. Reading only for now: picking Silent, Balanced or Turbo for each profile is coming next.</span>
+      </article>`;
+}
+
 /** The last readings. */
 const cooling = {
   /** @type {import('../api.js').Commander[]} */
@@ -290,6 +339,8 @@ export const coolingView = {
     const empty = cooling.reading && !cooling.readAt
       ? '<div class="empty">Reading your fan controllers…</div>'
       : `<div class="empty">No Corsair Commander found. FreeTheInput reads the Commander Core, Core XT and ST over USB. Close iCUE first if it's running, then press Refresh.</div>`;
+    // Corsair parts only where there's a Commander (or FreeTheInput runs one).
+    const corsair = cooling.list.length > 0 || running(ctx) || !asus.status;
 
     return `
       <section class="stack gap-24" aria-labelledby="cooling-h">
@@ -298,11 +349,12 @@ export const coolingView = {
           <button type="button" class="btn small" data-action="cooling-refresh" ${cooling.reading ? 'disabled' : ''}>${cooling.reading ? 'Reading…' : 'Refresh'}</button>
           ${when ? `<span class="muted">Read at ${esc(when)}</span>` : ''}
         </div>
-        ${controlCards(ctx)}
+        ${asusCard()}
+        ${corsair ? `${controlCards(ctx)}
         <p class="muted" style="max-width:760px;margin:0">${running(ctx)
           ? 'Fan speeds update every few seconds. Each profile can set a fan speed per controller; without one, the controller keeps its own settings.'
           : "Each profile can set a fan speed per controller; it's written into the controller, which keeps it on its own, and a profile without one gives the controller its own settings back. Speeds are read the first time you open this page and when you press Refresh. Reading or changing a controller makes its lights blink for a moment, unless FreeTheInput runs the fans (above)."}</p>
-        <div class="stack gap-16">${cards || empty}</div>
+        <div class="stack gap-16">${cards || empty}</div>` : ''}
       </section>`;
   },
 
@@ -311,11 +363,14 @@ export const coolingView = {
   // makes the lights blink.
   mount(_root, ctx) {
     if (!cooling.readAt && !cooling.reading) read(ctx, false);
-    // While FreeTheInput runs the Commanders, readings are live (nothing
-    // blinks): shown every 2 seconds.
-    if (!running(ctx)) return undefined;
+    if (!asus.read) readAsus(ctx);
+    // Every 2 seconds: the ASUS device (reading it changes nothing), and the
+    // Commanders while FreeTheInput runs them (readings are live then;
+    // otherwise each reading would make their lights blink).
     const timer = window.setInterval(() => {
-      if (!cooling.reading && !busy()) read(ctx, false, true);
+      if (busy()) return;
+      readAsus(ctx);
+      if (running(ctx) && !cooling.reading) read(ctx, false, true);
     }, 2000);
     return () => window.clearInterval(timer);
   },

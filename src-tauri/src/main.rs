@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod actions;
+mod asus;
 mod autostart;
 mod commands;
 mod corsair;
@@ -132,6 +133,7 @@ fn main() {
             commands::logitech_recipe,
             commands::cooling_status,
             commands::cooling_present,
+            commands::asus_status,
             commands::gkey_learn_start,
             commands::gkey_learn_heard,
             commands::gkey_learn_stop,

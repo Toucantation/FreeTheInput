@@ -120,6 +120,18 @@ export async function coolingPresent() {
 }
 
 /**
+ * An ASUS device's (ROG Ally) fans, temperatures and performance mode, or
+ * null when this isn't one. The browser preview shows a pretend Ally X.
+ * @typedef {{model: string, ally: boolean, cpuFanRpm: number|null, gpuFanRpm: number|null, midFanRpm: number|null, cpuTemp: number|null, gpuTemp: number|null, mode: string|null}} AsusStatus
+ * @returns {Promise<AsusStatus|null>}
+ */
+export async function asusStatus() {
+  if (isDesktop) return invoke('asus_status');
+  const t = Date.now() / 1000;
+  return { model: 'ROG Ally X RC72LA', ally: true, cpuFanRpm: Math.round(3200 + Math.sin(t / 4) * 300), gpuFanRpm: null, midFanRpm: null, cpuTemp: 62, gpuTemp: null, mode: 'Balanced' };
+}
+
+/**
  * Every Corsair Commander plugged in and its fan speeds and temperatures.
  * The browser preview shows a pretend Commander Core XT.
  * @param {boolean} [force] read again even if read a moment ago
