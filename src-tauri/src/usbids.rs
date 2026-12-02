@@ -77,8 +77,18 @@ pub fn vendor(vid: u16) -> Option<String> {
     table().get(&vid).map(|v| short_vendor(v.name))
 }
 
+/// Devices missing from usb.ids that FreeTheInput names itself (ids as in
+/// Linux's hid-ids.h).
+const OWN: [(u16, u16, &str); 2] = [
+    (0x0b05, 0x1abe, "ROG Ally controller"),
+    (0x0b05, 0x1b4c, "ROG Ally X controller"),
+];
+
 /// The product's name for a USB vendor and product id, as listed.
 pub fn product(vid: u16, pid: u16) -> Option<&'static str> {
+    if let Some((_, _, name)) = OWN.iter().find(|(v, p, _)| *v == vid && *p == pid) {
+        return Some(name);
+    }
     table().get(&vid)?.products.get(&pid).copied()
 }
 
@@ -201,6 +211,7 @@ mod tests {
         );
         assert_eq!(vendor(0x1532).as_deref(), Some("Razer USA"));
         assert_eq!(vendor(0x0b05).as_deref(), Some("ASUSTek Computer"));
+        assert_eq!(product(0x0b05, 0x1b4c), Some("ROG Ally X controller"));
         assert!(table().len() > 3000);
     }
 

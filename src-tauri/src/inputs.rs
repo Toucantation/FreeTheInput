@@ -156,6 +156,8 @@ pub fn group(collections: &[Collection]) -> Vec<InputDevice> {
         if manufacturer.is_empty() && bus == Bus::Usb {
             manufacturer = usbids::vendor(c.vendor_id).unwrap_or_default();
         }
+        // "ASUSTek Computer Inc." → "ASUSTek Computer".
+        manufacturer = usbids::short_vendor(&manufacturer);
         // libratbag's names are the ones on the box ("ASUS ROG Chakram").
         let known = ratbag::lookup(bus, c.vendor_id, c.product_id);
         let listed = known.map(|k| k.name.to_string()).or(listed);
@@ -343,6 +345,12 @@ mod tests {
             blank(0x046d, 0xfffe, Keyboard, "", Bus::Usb),
             // Generic name, not in the list: the maker in front.
             c(0x1234, 0x5678, Keyboard, "Gaming Keyboard", Bus::Usb),
+            // The ROG Ally X's controller isn't in usb.ids; its maker loses
+            // the "Inc.".
+            Collection {
+                manufacturer: "ASUSTek Computer Inc.".into(),
+                ..c(0x0b05, 0x1b4c, Mouse, "", Bus::Usb)
+            },
             // Bluetooth ids aren't looked up.
             blank(0x046d, 0xc539, Keyboard, "", Bus::Bluetooth),
         ]);
@@ -359,6 +367,7 @@ mod tests {
                 ("G915 X", "Maker"),
                 ("Logitech keyboard", "Logitech"),
                 ("Maker Gaming Keyboard", "Maker"),
+                ("ROG Ally X controller", "ASUSTek Computer"),
                 ("Bluetooth keyboard", ""),
             ]
         );
