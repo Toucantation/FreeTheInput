@@ -140,6 +140,12 @@ pub async fn logitech_recipe(recipe: String) -> Result<String, String> {
         .map_err(|e| e.to_string())
 }
 
+/// Shows a test notification (Settings).
+#[tauri::command]
+pub fn notify_test(app: tauri::AppHandle) -> Result<(), String> {
+    crate::notify::test(&app)
+}
+
 /// Starts setting up G-keys (Map Keybinds): each G-key pressed from now on
 /// is recorded, and does nothing else.
 #[tauri::command]

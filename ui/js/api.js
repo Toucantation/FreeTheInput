@@ -98,10 +98,12 @@ export async function applyProfile(profileId) {
   return [`(browser preview) would apply profile ${profileId}`];
 }
 
-/**
- * A read-only report of every Logitech receiver and device, for support.
- * @returns {Promise<string>}
- */
+/** Shows a test notification; rejects with the reason it couldn't. */
+export async function notifyTest() {
+  if (isDesktop) await invoke('notify_test');
+  else throw new Error('Notifications are only available in the desktop app.');
+}
+
 /**
  * A Corsair Commander and what it reports (corsair.rs).
  * @typedef {{name: string, productId: number, firmware: string, fans: {fan: number, connected: boolean, rpm: number}[], pumpRpm: number|null, temps: (number|null)[], rgbPorts: (number|null)[], error: string|null, woke?: boolean}} Commander
@@ -110,9 +112,9 @@ export async function applyProfile(profileId) {
 /**
  * Every Corsair Commander plugged in and its fan speeds and temperatures.
  * The browser preview shows a pretend Commander Core XT.
+ * @param {boolean} [force] read again even if read a moment ago
  * @returns {Promise<Commander[]>}
  */
-/** @param {boolean} [force] read again even if read a moment ago */
 export async function coolingStatus(force = false) {
   if (isDesktop) return invoke('cooling_status', { force });
   const t = Date.now() / 1000;
@@ -124,6 +126,10 @@ export async function coolingStatus(force = false) {
   }];
 }
 
+/**
+ * A read-only report of every Logitech receiver and device, for support.
+ * @returns {Promise<string>}
+ */
 export async function logitechDiagnostics() {
   if (isDesktop) return invoke('logitech_diagnostics');
   return 'Logitech diagnostics are only available in the desktop app.';
