@@ -9,7 +9,7 @@
 
 import * as api from '../api.js';
 import { EFFECTS, MAX_COLORS, SWATCHES, defaultLighting } from '../model.js';
-import { esc, toggle } from '../ui.js';
+import { esc, segmented, toggle } from '../ui.js';
 
 /** The lowest fan speed that can be set (corsair::MIN_PERCENT). */
 const MIN_PERCENT = 25;
@@ -155,9 +155,11 @@ async function readAsus(/** @type {import('../main.js').Ctx} */ ctx) {
 }
 
 /** The ASUS card: fans, temperatures and the performance mode. */
-function asusCard() {
+function asusCard(/** @type {import('../main.js').Ctx} */ ctx) {
   const a = asus.status;
   if (!a) return '';
+  const profile = ctx.store.profiles.find((p) => p.id === ctx.store.activeProfileId) || ctx.store.profiles[0];
+  const pick = profile.asusMode || 'own';
   /** @type {[string, string|null][]} */
   const tiles = [
     [a.gpuFanRpm !== null || a.midFanRpm !== null ? 'CPU fan' : 'Fan', a.cpuFanRpm !== null ? `${a.cpuFanRpm.toLocaleString()} <small>RPM</small>` : null],
@@ -176,7 +178,19 @@ function asusCard() {
           <h3>${esc(a.model || 'ASUS device')}</h3>
         </div>
         <div class="fan-tiles">${shown || '<span class="muted">No fan readings.</span>'}</div>
-        <span class="muted small">Updated every 2 seconds. Reading only for now: picking Silent, Balanced or Turbo for each profile is coming next.</span>
+        <div class="stack gap-8 fan-speed">
+          <span class="label" id="asus-mode-l">Performance mode in the ${esc(profile.name)} profile</span>
+          ${segmented({ action: 'asus-mode', value: pick, labelledBy: 'asus-mode-l', options: [
+            { value: 'own', label: 'Leave as is' },
+            { value: 'silent', label: 'Silent' },
+            { value: 'balanced', label: 'Balanced' },
+            { value: 'turbo', label: 'Turbo' },
+          ] })}
+          <span class="muted small">${pick === 'own'
+            ? 'This profile leaves the mode alone (as Armoury Crate or the Command Center set it).'
+            : `While this profile is active the ${a.ally ? 'Ally' : 'device'} runs in ${pick[0].toUpperCase()}${pick.slice(1)}; its fans follow that mode. A profile that leaves it alone puts back the mode that was on before. If Armoury Crate is open it may change the mode too.`}</span>
+        </div>
+        <span class="muted small">Updated every 2 seconds.</span>
       </article>`;
 }
 
@@ -349,7 +363,7 @@ export const coolingView = {
           <button type="button" class="btn small" data-action="cooling-refresh" ${cooling.reading ? 'disabled' : ''}>${cooling.reading ? 'Reading…' : 'Refresh'}</button>
           ${when ? `<span class="muted">Read at ${esc(when)}</span>` : ''}
         </div>
-        ${asusCard()}
+        ${asusCard(ctx)}
         ${corsair ? `${controlCards(ctx)}
         <p class="muted" style="max-width:760px;margin:0">${running(ctx)
           ? 'Fan speeds update every few seconds. Each profile can set a fan speed per controller; without one, the controller keeps its own settings.'
@@ -376,6 +390,15 @@ export const coolingView = {
   },
 
   actions: {
+    async 'asus-mode'(el, ctx) {
+      const p = ctx.store.profiles.find((x) => x.id === ctx.store.activeProfileId);
+      const v = el.dataset.value;
+      if (!p) return;
+      p.asusMode = v === 'silent' || v === 'balanced' || v === 'turbo' ? v : null;
+      await ctx.commit();
+      // The new mode shows with the next reading.
+      setTimeout(() => readAsus(ctx), 800);
+    },
     'cooling-refresh'(_el, ctx) {
       read(ctx, true);
     },

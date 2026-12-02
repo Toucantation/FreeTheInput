@@ -82,6 +82,7 @@
  * @property {KeyboardSettings} keyboard
  * @property {Macro[]} macros
  * @property {Lighting} [fanLighting]  The lighting of the fans on Corsair Commanders (when FreeTheInput runs them).
+ * @property {'silent'|'balanced'|'turbo'|null} [asusMode]  The performance mode on an ASUS device (ROG Ally); null keeps the device's own.
  * @property {Record<string, number>} [fans]  Fan speed in percent per Corsair Commander (by its key); one not listed keeps its own settings.
  */
 

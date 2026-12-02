@@ -403,6 +403,9 @@ pub fn apply(
         crate::corsair_live::set(None);
         log.extend(crate::fans::apply(&profile.fans));
     }
+    // ASUS (ROG Ally): the profile's performance mode (only set when it
+    // changes).
+    log.extend(crate::asus::apply_mode(profile.asus_mode.as_deref()));
     if settings.demo_devices {
         log.extend(demo_apply_log(profile));
     }

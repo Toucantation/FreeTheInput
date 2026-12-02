@@ -309,6 +309,10 @@ pub struct Profile {
     /// runs them, Settings: corsair_control).
     #[serde(default)]
     pub fan_lighting: Lighting,
+    /// The performance mode on an ASUS device (ROG Ally): "silent",
+    /// "balanced" or "turbo"; None keeps the device's own.
+    #[serde(default)]
+    pub asus_mode: Option<String>,
 }
 
 /// Most Commanders a profile keeps a fan speed for.
@@ -336,6 +340,7 @@ impl Profile {
             macros: Vec::new(),
             fans: std::collections::BTreeMap::new(),
             fan_lighting: Lighting::default(),
+            asus_mode: None,
         }
     }
 
@@ -352,6 +357,12 @@ impl Profile {
             *p = (*p).clamp(crate::corsair::MIN_PERCENT, 100);
         }
         self.fan_lighting.normalize();
+        if !matches!(
+            self.asus_mode.as_deref(),
+            None | Some("silent" | "balanced" | "turbo")
+        ) {
+            self.asus_mode = None;
+        }
         self.name = self.name.trim().to_string();
         if self.name.is_empty() {
             self.name = "Untitled profile".to_string();

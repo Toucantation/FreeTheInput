@@ -15,6 +15,9 @@ use serde::Serialize;
 
 /// Read a value ("DSTS").
 pub const DSTS: u32 = 0x5354_5344;
+/// Set a value ("DEVS"): args `[device id u32][value u32]`; the answer's
+/// first u32 is 1 when the firmware took it.
+pub const DEVS: u32 = 0x5356_4544;
 /// The performance mode (0 Balanced, 1 Turbo, 2 Silent on the firmware).
 pub const PERFORMANCE_MODE: u32 = 0x0012_0075;
 pub const CPU_FAN: u32 = 0x0011_0013;
@@ -59,6 +62,25 @@ pub fn fan_rpm(value: i32) -> Option<u32> {
 /// A temperature in °C from its DSTS value, or None.
 pub fn temp_c(value: i32) -> Option<i32> {
     (1..=120).contains(&value).then_some(value)
+}
+
+/// The firmware number of a performance mode ("silent", "balanced",
+/// "turbo").
+pub fn mode_number(name: &str) -> Option<u32> {
+    match name {
+        "balanced" => Some(0),
+        "turbo" => Some(1),
+        "silent" => Some(2),
+        _ => None,
+    }
+}
+
+/// The arguments of a DEVS write.
+pub fn devs_args(device: u32, value: u32) -> [u8; 8] {
+    let mut a = [0u8; 8];
+    a[..4].copy_from_slice(&device.to_le_bytes());
+    a[4..].copy_from_slice(&value.to_le_bytes());
+    a
 }
 
 /// The performance mode's name from its firmware number.
@@ -109,6 +131,77 @@ pub fn status() -> Option<AsusStatus> {
     })
 }
 
+/// What FreeTheInput has done to the performance mode: the mode it set
+/// last, and the one that was on before it first changed it (put back when
+/// a profile doesn't pick one).
+#[derive(Default)]
+struct ModeState {
+    set: Option<String>,
+    before: Option<u32>,
+    failed_at: Option<std::time::Instant>,
+}
+
+fn mode_state() -> &'static std::sync::Mutex<ModeState> {
+    static S: std::sync::OnceLock<std::sync::Mutex<ModeState>> = std::sync::OnceLock::new();
+    S.get_or_init(|| std::sync::Mutex::new(ModeState::default()))
+}
+
+/// Sets the profile's performance mode ("silent", "balanced", "turbo"), or
+/// with None puts back the mode that was on before FreeTheInput changed it.
+/// Only does something when that changes.
+pub fn apply_mode(wanted: Option<&str>) -> Vec<String> {
+    let mut st = match mode_state().lock() {
+        Ok(s) => s,
+        Err(e) => e.into_inner(),
+    };
+    if st.set.as_deref() == wanted {
+        return Vec::new();
+    }
+    if wanted.is_none() && st.before.is_none() {
+        // Never changed: nothing to put back.
+        st.set = None;
+        return Vec::new();
+    }
+    if st
+        .failed_at
+        .is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(60))
+    {
+        return Vec::new();
+    }
+    let Some(mut acpi) = imp::Acpi::open() else {
+        return Vec::new();
+    };
+    if st.before.is_none() {
+        st.before = acpi
+            .dsts(PERFORMANCE_MODE)
+            .filter(|v| mode_name(*v).is_some())
+            .map(|v| v as u32);
+    }
+    let (number, what) = match wanted {
+        Some(name) => match mode_number(name) {
+            Some(n) => (n, name.to_string()),
+            None => return vec![format!("ASUS: unknown performance mode \"{name}\"")],
+        },
+        None => match st.before {
+            Some(n) => (n, "back to how it was".to_string()),
+            None => return Vec::new(),
+        },
+    };
+    if acpi.devs(PERFORMANCE_MODE, number) {
+        st.set = wanted.map(str::to_string);
+        st.failed_at = None;
+        if wanted.is_none() {
+            st.before = None;
+        }
+        vec![format!("ASUS: performance mode {what}")]
+    } else {
+        st.failed_at = Some(std::time::Instant::now());
+        vec![format!(
+            "ASUS: the firmware didn't take performance mode {what}"
+        )]
+    }
+}
+
 /// Whether this is an ASUS device with the System Control Interface.
 pub fn present() -> bool {
     imp::Acpi::open().is_some()
@@ -138,7 +231,7 @@ pub fn report() -> String {
 
 #[cfg(windows)]
 mod imp {
-    use super::{call_buffer, dsts_args, dsts_value, DSTS};
+    use super::{call_buffer, devs_args, dsts_args, dsts_value, DEVS, DSTS};
 
     const CONTROL_CODE: u32 = 0x0022_240C;
     const GENERIC_READ: u32 = 0x8000_0000;
@@ -231,6 +324,12 @@ mod imp {
             (ok != 0).then_some(out)
         }
 
+        /// Sets a value; true when the firmware took it.
+        pub fn devs(&mut self, device: u32, value: u32) -> bool {
+            self.call(DEVS, &devs_args(device, value))
+                .is_some_and(|a| a[..4] == 1u32.to_le_bytes())
+        }
+
         /// Reads a value.
         pub fn dsts(&mut self, device: u32) -> Option<i32> {
             self.call(DSTS, &dsts_args(device))
@@ -287,6 +386,9 @@ mod imp {
         pub fn dsts(&mut self, _device: u32) -> Option<i32> {
             None
         }
+        pub fn devs(&mut self, _device: u32, _value: u32) -> bool {
+            false
+        }
     }
 
     pub fn model() -> String {
@@ -305,6 +407,25 @@ mod tests {
             b,
             vec![0x44, 0x53, 0x54, 0x53, 8, 0, 0, 0, 0x13, 0x00, 0x11, 0x00, 0, 0, 0, 0]
         );
+    }
+
+    #[test]
+    fn a_mode_is_set_as_g_helper_does() {
+        let b = call_buffer(
+            DEVS,
+            &devs_args(PERFORMANCE_MODE, mode_number("turbo").unwrap()),
+        );
+        assert_eq!(
+            b,
+            vec![0x44, 0x45, 0x56, 0x53, 8, 0, 0, 0, 0x75, 0x00, 0x12, 0x00, 1, 0, 0, 0]
+        );
+        assert_eq!(mode_number("silent"), Some(2));
+        assert_eq!(mode_number("balanced"), Some(0));
+        assert_eq!(mode_number("fast"), None);
+        for n in 0..3 {
+            let name = mode_name(n as i32).unwrap().to_ascii_lowercase();
+            assert_eq!(mode_number(&name), Some(n));
+        }
     }
 
     #[test]
