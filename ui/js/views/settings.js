@@ -93,6 +93,15 @@ export const settingsView = {
     const s = ctx.store.settings;
     const openrgb = ctx.sources.find((x) => x.id === 'openrgb');
     const logi = ctx.sources.find((x) => x.id === 'logitech');
+    // Only what applies to this PC is shown: settings for hardware that
+    // isn't connected are hidden (a setting that's on stays, so it can be
+    // turned off).
+    // (Demo devices count: they're there for trying every screen.)
+    const real = ctx.devices;
+    const hasLogitech = real.some((d) => d.source === 'logitech');
+    const hasGkeys = real.some((d) => (d.gkeys || 0) > 0);
+    const hasDpiMouse = real.some((d) => d.kind === 'mouse' && d.supportsDpi);
+    const showLogitech = hasLogitech || !s.logitechEnabled;
     return `
       <header class="page-header"><h1>Settings</h1></header>
 
@@ -100,14 +109,14 @@ export const settingsView = {
         <section class="card" aria-labelledby="dev-h">
           <h2 id="dev-h">Devices</h2>
 
-          <div class="setting-row">
+          ${showLogitech ? `<div class="setting-row">
             <div class="stack gap-4">
               <span class="label" id="logi-l">Logitech devices (direct)</span>
               <span class="muted small">Lighting, DPI, polling rate and buttons for Logitech mice and keyboards over USB or their wireless receiver, no OpenRGB needed. Close Logitech G Hub while using this. Turning it off gives your mouse its own settings back.</span>
             </div>
             ${toggle({ action: 'logitech', checked: s.logitechEnabled, labelledBy: 'logi-l' })}
-          </div>
-          ${s.logitechEnabled ? `
+          </div>` : ''}
+          ${s.logitechEnabled && hasLogitech ? `
           <div class="notice row gap-12" style="align-items:flex-start">
             <span class="dot" style="margin-top:6px;background:${logi && logi.connected ? 'var(--accent)' : 'var(--muted)'}"></span>
             <span>${logi ? esc(logi.detail) : 'Checking…'}</span>
@@ -118,14 +127,16 @@ export const settingsView = {
               <span class="muted small">Stops Logitech mice and keyboards from dimming and turning their lights off when you're idle. Wireless devices use more battery.</span>
             </div>
             ${toggle({ action: 'lights', checked: s.keepLightsOn, labelledBy: 'lights-l' })}
-          </div>
+          </div>` : ''}
+          ${hasGkeys || s.gkeysAsFkeys === true ? `
           <div class="setting-row">
             <div class="stack gap-4">
               <span class="label" id="fkeys-l">Read F13–F21 as G-keys</span>
               <span class="muted small">Out of the box, a G915 X's G1–G9 type F13–F21. With this on, FreeTheInput treats those as G1–G9 while a G915 X is connected, so G-keys you change in Map Keybinds work. It also keeps the keyboard typing F13–F21 with its G-keys (it switches the keyboard's key customization off, which Fn+1 or G HUB may have turned on), so the G-keys stay right after every restart, with no setup. Off by default, so F13–F21 stay their own keys.</span>
             </div>
             ${toggle({ action: 'gkey-fkeys', checked: s.gkeysAsFkeys === true, labelledBy: 'fkeys-l' })}
-          </div>
+          </div>` : ''}
+          ${hasDpiMouse || s.alwaysDpi === true ? `
           <div class="setting-row">
             <div class="stack gap-4">
               <span class="label" id="always-dpi-l">Always use one DPI</span>
@@ -136,12 +147,8 @@ export const settingsView = {
               </span>` : ''}
             </div>
             ${toggle({ action: 'always-dpi', checked: s.alwaysDpi === true, labelledBy: 'always-dpi-l' })}
-          </div>
-          <div class="row wrap gap-12">
-            <button type="button" class="btn" data-action="diagnose"${busy ? ' disabled' : ''}>${busy === 'diagnose' ? 'Checking devices…' : 'Run Logitech diagnostics'}</button>
-            ${diagnostics ? `<button type="button" class="btn" data-action="copy-diag"${busy ? ' disabled' : ''}>Copy report</button>
-            <button type="button" class="btn" data-action="clear-diag"${busy ? ' disabled' : ''}>Clear</button>` : ''}
-          </div>
+          </div>` : ''}
+          ${s.logitechEnabled && hasLogitech ? `
           <div class="setting-row">
             <div class="stack gap-4">
               <span class="label" id="listen-l">Listen to keys</span>
@@ -163,7 +170,19 @@ export const settingsView = {
               <button type="button" class="btn" data-action="reset-recipe"${busy ? ' disabled' : ''}>Back to the G915 X recipe</button>
             </div>
           </details>
-          ${diagnostics ? `<textarea id="diag" class="input" readonly spellcheck="false" style="min-height:220px;padding:12px;font-family:ui-monospace,Consolas,monospace;font-size:12px;line-height:1.5;white-space:pre">${esc(diagnostics)}</textarea>` : ''}` : ''}
+          ` : ''}
+          <div class="setting-row" style="padding-top:14px;border-top:1px solid var(--line)">
+            <div class="stack gap-4">
+              <span class="label">Diagnostics</span>
+              <span class="muted small">A report of every keyboard, mouse and fan controller FreeTheInput finds and what they report, to send when something doesn't work.</span>
+            </div>
+          </div>
+          <div class="row wrap gap-12">
+            <button type="button" class="btn" data-action="diagnose"${busy ? ' disabled' : ''}>${busy === 'diagnose' ? 'Checking devices…' : 'Run diagnostics'}</button>
+            ${diagnostics ? `<button type="button" class="btn" data-action="copy-diag"${busy ? ' disabled' : ''}>Copy report</button>
+            <button type="button" class="btn" data-action="clear-diag"${busy ? ' disabled' : ''}>Clear</button>` : ''}
+          </div>
+          ${diagnostics ? `<textarea id="diag" class="input" readonly spellcheck="false" style="min-height:220px;padding:12px;font-family:ui-monospace,Consolas,monospace;font-size:12px;line-height:1.5;white-space:pre">${esc(diagnostics)}</textarea>` : ''}
 
           <div class="setting-row" style="padding-top:14px;border-top:1px solid var(--line)">
             <div class="stack gap-4">
@@ -206,7 +225,7 @@ export const settingsView = {
             </div>
             ${toggle({ action: 'demo', checked: s.demoDevices, labelledBy: 'demo-l' })}
           </div>
-          <p class="muted small">FreeTheInput sets DPI, polling rate, buttons and macros on Logitech mice with built-in profiles (like the G903) while it's running; closing it gives the mouse its own settings back. To hand the mouse back for a while, turn off <b>Control from FreeTheInput</b> under Manage DPI or Map Keybinds; it's on again the next time FreeTheInput starts. Changed keyboard keys work on any keyboard on Windows (Linux is coming).</p>
+          ${hasLogitech ? `<p class="muted small">FreeTheInput sets DPI, polling rate, buttons and macros on Logitech mice with built-in profiles (like the G903) while it's running; closing it gives the mouse its own settings back. To hand the mouse back for a while, turn off <b>Control from FreeTheInput</b> under Manage DPI or Map Keybinds; it's on again the next time FreeTheInput starts. Changed keyboard keys work on any keyboard on Windows (Linux is coming).</p>` : ''}
           ${ctx.lastApply.length ? `
           <details class="notice">
             <summary style="cursor:pointer;font-weight:600;color:#fff">Last sent to your devices</summary>
