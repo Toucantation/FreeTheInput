@@ -293,6 +293,10 @@ api.onDevicesChanged(() => {
   scanTimer = window.setTimeout(() => rescan(false), 700);
 });
 window.addEventListener('focus', () => {
+  // Not while a color picker is open: the redraw after the scan would
+  // close it (its window taking focus and giving it back counts too).
+  const a = document.activeElement;
+  if (a instanceof HTMLInputElement && a.type === 'color') return;
   if (ctx.store && Date.now() - lastScanAt > 10000) rescan(false);
 });
 

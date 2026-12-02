@@ -69,6 +69,9 @@ pub struct AppSettings {
     /// mode still works while its button is held).
     pub always_dpi: bool,
     pub always_dpi_value: u32,
+    /// FreeTheInput runs Corsair Commanders itself while it's open: the fan
+    /// lighting, the fan speeds and live readings (no blinking).
+    pub corsair_control: bool,
     /// How the keyboard is drawn in Map Keybinds; None until its size has
     /// been picked. Now only used for Logitech keyboards without their own
     /// entry in `keyboard_layouts` (it's what earlier versions saved).
@@ -155,6 +158,7 @@ impl Default for AppSettings {
             gkeys_as_fkeys: false,
             always_dpi: false,
             always_dpi_value: 800,
+            corsair_control: false,
             keyboard_layout: None,
             keyboard_layouts: std::collections::BTreeMap::new(),
         }
@@ -301,6 +305,10 @@ pub struct Profile {
     /// corsair::Commander). A Commander not listed keeps its own settings.
     #[serde(default)]
     pub fans: std::collections::BTreeMap<String, u8>,
+    /// The lighting of the fans on Corsair Commanders (when FreeTheInput
+    /// runs them, Settings: corsair_control).
+    #[serde(default)]
+    pub fan_lighting: Lighting,
 }
 
 /// Most Commanders a profile keeps a fan speed for.
@@ -327,6 +335,7 @@ impl Profile {
             keyboard: KeyboardSettings::default(),
             macros: Vec::new(),
             fans: std::collections::BTreeMap::new(),
+            fan_lighting: Lighting::default(),
         }
     }
 
@@ -342,6 +351,7 @@ impl Profile {
         for p in self.fans.values_mut() {
             *p = (*p).clamp(crate::corsair::MIN_PERCENT, 100);
         }
+        self.fan_lighting.normalize();
         self.name = self.name.trim().to_string();
         if self.name.is_empty() {
             self.name = "Untitled profile".to_string();
@@ -624,7 +634,14 @@ pub struct Lighting {
     /// 0–100, ignored by effects that don't move.
     pub speed: u8,
     pub off_when_sleeping: bool,
+    /// More colors after `color`, for the effects that combine colors
+    /// (Swirl, Alternate; fans only for now). At most 3.
+    #[serde(default)]
+    pub colors: Vec<String>,
 }
+
+/// Most colors an effect combines (`color` and up to 3 more).
+pub const MAX_COLORS: usize = 4;
 
 impl Default for Lighting {
     fn default() -> Self {
@@ -634,6 +651,7 @@ impl Default for Lighting {
             brightness: 80,
             speed: 50,
             off_when_sleeping: true,
+            colors: Vec::new(),
         }
     }
 }
@@ -645,6 +663,15 @@ impl Lighting {
         if !is_hex_color(&self.color) {
             self.color = Lighting::default().color;
         }
+        self.colors.retain(|c| is_hex_color(c));
+        self.colors.truncate(MAX_COLORS - 1);
+    }
+
+    /// Every color, `color` first.
+    pub fn palette(&self) -> Vec<&str> {
+        std::iter::once(self.color.as_str())
+            .chain(self.colors.iter().map(String::as_str))
+            .collect()
     }
 }
 
@@ -657,6 +684,10 @@ pub enum Effect {
     Spectrum,
     Reactive,
     Cycle,
+    /// The colors turning around each fan, blended (e.g. red and blue).
+    Swirl,
+    /// The colors taking turns, fan by fan.
+    Alternate,
     Off,
 }
 

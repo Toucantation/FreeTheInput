@@ -314,6 +314,242 @@ pub fn restore_speed_config(
     })
 }
 
+// ---------------------------------------------------------------------------
+// Software mode: FreeTheInput runs the lighting and fans (as OpenLinkHub
+// does for the Core XT, GPL-3.0). The color endpoint (0x22) stays open on
+// channel 0 the whole time; readings and fan speeds go through channel 1.
+// The Commander goes back to its own settings when put to sleep, or by
+// itself if nothing is sent for a few seconds.
+
+const CH_DATA: u8 = 0x01;
+const MODE_COLOR: &[u8] = &[0x22];
+const TYPE_COLOR: [u8; 2] = [0x12, 0x00];
+const MODE_SW_SPEED: &[u8] = &[0x18];
+const MODE_LED_PORTS: &[u8] = &[0x1e];
+const TYPE_LED_PORTS: [u8; 2] = [0x0d, 0x00];
+const TYPE_SW_SPEED: [u8; 2] = [0x07, 0x00];
+
+/// Reads an endpoint on the data channel (software mode).
+fn sw_read(
+    dev: &mut dyn Hid,
+    size: usize,
+    mode: &[u8],
+    data_type: [u8; 2],
+) -> Result<Vec<u8>, String> {
+    send(dev, size, &[0x05, 0x01, CH_DATA], mode)?;
+    send(dev, size, &[0x0d, CH_DATA], mode)?;
+    let r = send(dev, size, &[0x08, CH_DATA], &[])?;
+    send(dev, size, &[0x05, 0x01, CH_DATA], mode)?;
+    if r[3..5] != data_type {
+        return Err(format!(
+            "unexpected data type {:02x}{:02x} (wanted {:02x}{:02x})",
+            r[3], r[4], data_type[0], data_type[1]
+        ));
+    }
+    Ok(r[5..].to_vec())
+}
+
+/// Writes an endpoint on the data channel (software mode).
+fn sw_write(
+    dev: &mut dyn Hid,
+    size: usize,
+    mode: &[u8],
+    data_type: [u8; 2],
+    data: &[u8],
+) -> Result<(), String> {
+    if data.len() + 6 + 2 > size - 1 {
+        return Err("data too long".into());
+    }
+    send(dev, size, &[0x05, 0x01, CH_DATA], mode)?;
+    send(dev, size, &[0x0d, CH_DATA], mode)?;
+    let mut body = Vec::with_capacity(6 + data.len());
+    body.extend_from_slice(&((data.len() + 2) as u16).to_le_bytes());
+    body.extend_from_slice(&[0, 0]);
+    body.extend_from_slice(&data_type);
+    body.extend_from_slice(data);
+    let r = send(dev, size, &[0x06, CH_DATA], &body)?;
+    send(dev, size, &[0x05, 0x01, CH_DATA], mode)?;
+    if r[2] != 0 {
+        return Err(format!("the controller refused it ({:02x})", r[2]));
+    }
+    Ok(())
+}
+
+/// Takes the controller over: software mode, color endpoint open.
+pub fn sw_start(dev: &mut dyn Hid, size: usize) -> Result<(), String> {
+    send(dev, size, &CMD_WAKE, &[])?;
+    // Ready the RGB ports for reading what's on them (OpenLinkHub waits
+    // half a second after).
+    for port in 1..=6u8 {
+        send(dev, size, &[0x14, port, 0x01], &[])?;
+    }
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    send(dev, size, &[0x05, 0x01, CH_DATA], MODE_COLOR)?;
+    send(dev, size, &[0x0d, 0x00], MODE_COLOR)?;
+    Ok(())
+}
+
+/// The LED device type code for a fan with this many LEDs (OpenLinkHub's
+/// table), or None for a count it doesn't know.
+pub fn led_type(leds: u16) -> Option<u8> {
+    Some(match leds {
+        4 => 0x03,  // ML PRO RGB
+        8 => 0x05,  // 8-LED fans (SP Elite, AF Elite…)
+        10 => 0x01, // RGB LED strip
+        12 => 0x04, // HD RGB
+        16 => 0x02, // LL RGB
+        34 => 0x06, // QL RGB
+        _ => return None,
+    })
+}
+
+/// Tells the controller what's on each RGB port, so it shows the colors
+/// sent in software mode (as iCUE and OpenLinkHub do when they take it
+/// over): the LED port, then RGB ports 1-6, each `01 <type>` or `00` (off).
+/// Then the ports are powered up again. `leds`: from the LED reading
+/// (index 0 = the LED port).
+pub fn sw_led_ports(dev: &mut dyn Hid, size: usize, leds: &[Option<u16>]) -> Result<(), String> {
+    let mut data = vec![0x07];
+    // The LED port: a strip if something's there (its kind isn't known).
+    match leds.first().copied().flatten() {
+        Some(_) => data.extend_from_slice(&[0x01, 0x01]),
+        None => data.push(0x00),
+    }
+    for port in 1..=6 {
+        match leds.get(port).copied().flatten().and_then(led_type) {
+            Some(t) => data.extend_from_slice(&[0x01, t]),
+            None => data.push(0x00),
+        }
+    }
+    sw_write(dev, size, MODE_LED_PORTS, TYPE_LED_PORTS, &data)?;
+    send(dev, size, &[0x15, 0x01], &[])?;
+    Ok(())
+}
+
+/// Hands the controller back to its own settings.
+pub fn sw_stop(dev: &mut dyn Hid, size: usize) {
+    let _ = send(dev, size, &CMD_SLEEP, &[]);
+}
+
+/// Sends every LED's color, RGB, in port order (the LED port, then RGB
+/// ports 1-6, each with as many LEDs as it reports).
+pub fn sw_colors(dev: &mut dyn Hid, size: usize, rgb: &[u8]) -> Result<(), String> {
+    let mut all = Vec::with_capacity(6 + rgb.len());
+    all.extend_from_slice(&((rgb.len() + 2) as u16).to_le_bytes());
+    all.extend_from_slice(&[0, 0]);
+    all.extend_from_slice(&TYPE_COLOR);
+    all.extend_from_slice(rgb);
+    // 08 06 00 <chunk>, then 08 07 00 <chunk>: up to size - 3 bytes each.
+    for (i, chunk) in all.chunks(size - 3).enumerate() {
+        let cmd: &[u8] = if i == 0 { &[0x06, 0x00] } else { &[0x07, 0x00] };
+        send(dev, size, cmd, chunk)?;
+    }
+    Ok(())
+}
+
+/// Sets fan speeds in software mode: (port, percent), port 0 = fan 1 on a
+/// Core XT.
+pub fn sw_speeds(dev: &mut dyn Hid, size: usize, ports: &[(u8, u8)]) -> Result<(), String> {
+    let mut data = vec![ports.len() as u8];
+    for (port, percent) in ports {
+        // [port, 0 = percent, value, 0]
+        data.extend_from_slice(&[*port, 0, (*percent).clamp(MIN_PERCENT, 100), 0]);
+    }
+    sw_write(dev, size, MODE_SW_SPEED, TYPE_SW_SPEED, &data)
+}
+
+/// Reads just the fan speeds and temperatures in software mode (quick, for
+/// the regular readings; which ports are in use doesn't change).
+pub fn sw_speeds_temps(
+    dev: &mut dyn Hid,
+    size: usize,
+    has_pump: bool,
+    c: &mut Commander,
+) -> Result<(), String> {
+    let speeds = parse_speeds(&sw_read(dev, size, MODE_SPEEDS.0, MODE_SPEEDS.1)?);
+    c.temps = parse_temps(&sw_read(dev, size, MODE_TEMPS.0, MODE_TEMPS.1)?);
+    let connected: Vec<bool> = c.fans.iter().map(|f| f.connected).collect();
+    let pump_connected = if has_pump { vec![true] } else { Vec::new() };
+    let connected: Vec<bool> = pump_connected.into_iter().chain(connected).collect();
+    fill_fans(c, &speeds, &connected, has_pump);
+    Ok(())
+}
+
+/// Reads speeds, connected fans, temperatures and LEDs in software mode.
+pub fn sw_status(
+    dev: &mut dyn Hid,
+    size: usize,
+    has_pump: bool,
+    c: &mut Commander,
+) -> Result<(), String> {
+    let speeds = parse_speeds(&sw_read(dev, size, MODE_SPEEDS.0, MODE_SPEEDS.1)?);
+    let connected = parse_connected(&sw_read(dev, size, MODE_CONNECTED.0, MODE_CONNECTED.1)?);
+    c.temps = parse_temps(&sw_read(dev, size, MODE_TEMPS.0, MODE_TEMPS.1)?);
+    c.rgb_ports = parse_leds(&sw_read(dev, size, MODE_LEDS.0, MODE_LEDS.1)?);
+    fill_fans(c, &speeds, &connected, has_pump);
+    Ok(())
+}
+
+/// The controller's own speed settings as a speed per fan port, to keep
+/// the fans as they were while FreeTheInput runs them without a profile
+/// speed: a fixed speed as it is, a curve at `temp` °C (its first point
+/// below, its last above).
+pub fn own_speeds(config: &SpeedConfig, temp: f32) -> Vec<u8> {
+    let n = config.modes.first().copied().unwrap_or(0) as usize;
+    let mut curves = Vec::new();
+    let mut at = 1;
+    for _ in 0..config.curves.first().copied().unwrap_or(0) {
+        let points = config.curves.get(at + 1).copied().unwrap_or(0) as usize;
+        let pts: Vec<(f32, f32)> = (0..points)
+            .filter_map(|p| {
+                let o = at + 2 + p * 4;
+                let t = u16::from_le_bytes([*config.curves.get(o)?, *config.curves.get(o + 1)?]);
+                let d =
+                    u16::from_le_bytes([*config.curves.get(o + 2)?, *config.curves.get(o + 3)?]);
+                Some((f32::from(t) / 10.0, f32::from(d)))
+            })
+            .collect();
+        curves.push(pts);
+        at += 2 + 4 * points;
+    }
+    (0..n)
+        .map(|port| {
+            let mode = config.modes.get(port + 1).copied().unwrap_or(SPEED_FIXED);
+            let pct = if mode == SPEED_FIXED {
+                f32::from(u16le(&config.fixed, 1 + port * 2))
+            } else {
+                curve_at(curves.get(port).map(Vec::as_slice).unwrap_or(&[]), temp)
+            };
+            (pct.round() as u16).clamp(u16::from(MIN_PERCENT), 100) as u8
+        })
+        .collect()
+}
+
+/// A curve's speed at `temp`, between its points.
+fn curve_at(points: &[(f32, f32)], temp: f32) -> f32 {
+    let (Some(first), Some(last)) = (points.first(), points.last()) else {
+        return 50.0;
+    };
+    if temp <= first.0 {
+        return first.1;
+    }
+    if temp >= last.0 {
+        return last.1;
+    }
+    for w in points.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        if temp >= a.0 && temp <= b.0 {
+            let f = if b.0 > a.0 {
+                (temp - a.0) / (b.0 - a.0)
+            } else {
+                0.0
+            };
+            return a.1 + (b.1 - a.1) * f;
+        }
+    }
+    last.1
+}
+
 /// One fan port.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -567,6 +803,12 @@ fn read_all(
     let connected = parse_connected(&read_data(dev, size, MODE_CONNECTED.0, MODE_CONNECTED.1)?);
     c.temps = parse_temps(&read_data(dev, size, MODE_TEMPS.0, MODE_TEMPS.1)?);
     c.rgb_ports = parse_leds(&read_data(dev, size, MODE_LEDS.0, MODE_LEDS.1)?);
+    fill_fans(c, &speeds, &connected, has_pump);
+    Ok(())
+}
+
+/// Fills in the pump and fans from speeds and connected ports.
+fn fill_fans(c: &mut Commander, speeds: &[u16], connected: &[bool], has_pump: bool) {
     // With a pump, port 0 is the pump (AIO); fans are ports 1-6.
     let first_fan = usize::from(has_pump);
     if has_pump {
@@ -580,7 +822,6 @@ fn read_all(
         })
         .take(6)
         .collect();
-    Ok(())
 }
 
 /// The Commander model for a product id.
@@ -715,6 +956,12 @@ mod tests {
         hw: [Vec<u8>; 3],
         /// A write in progress: bytes still expected, and what came so far.
         writing: Option<(usize, Vec<u8>)>,
+        /// The endpoint open on channels 0 and 1.
+        modes: [u8; 2],
+        /// Color frames received, and the last software fan speeds.
+        colors: Vec<Vec<u8>>,
+        sw_speeds: Vec<u8>,
+        led_ports: Vec<u8>,
     }
 
     /// A Core XT's own settings out of the box: fans 1-3 on a curve,
@@ -748,6 +995,10 @@ mod tests {
                 awake: false,
                 hw: factory_hw(),
                 writing: None,
+                modes: [0, 0],
+                colors: Vec::new(),
+                sw_speeds: Vec::new(),
+                led_ports: Vec::new(),
             }
         }
         fn answer(&mut self, cmd: u8, data: &[u8]) {
@@ -781,43 +1032,56 @@ mod tests {
                     self.answer(cmd, &f)
                 }
                 0x0d => {
+                    let ch = data[3] as usize & 1;
+                    self.modes[ch] = data[4];
                     self.mode = data[4];
                     self.read_step = 0;
                     self.answer(cmd, &[]);
                 }
-                0x06 => {
-                    let len = u16::from_le_bytes([data[4], data[5]]) as usize - 2;
-                    let first = (self.size - 9).min(len);
-                    self.writing = Some((len, data[10..10 + first].to_vec()));
-                    self.answer(cmd, &[]);
-                }
-                0x07 => {
-                    if let Some((len, got)) = &mut self.writing {
+                0x06 | 0x07 => {
+                    let ch = data[3] as usize & 1;
+                    if cmd == 0x06 {
+                        let len = u16::from_le_bytes([data[4], data[5]]) as usize - 2;
+                        let first = (self.size - 9).min(len);
+                        self.writing = Some((len, data[10..10 + first].to_vec()));
+                    } else if let Some((len, got)) = &mut self.writing {
                         let n = (self.size - 3).min(*len - got.len());
                         got.extend_from_slice(&data[4..4 + n]);
+                    }
+                    if self
+                        .writing
+                        .as_ref()
+                        .is_some_and(|(len, got)| got.len() == *len)
+                    {
+                        let (_, got) = self.writing.take().unwrap();
+                        match self.modes[ch] {
+                            m @ 0x60..=0x62 => self.hw[(m - 0x60) as usize] = got,
+                            0x22 => self.colors.push(got),
+                            0x18 => self.sw_speeds = got,
+                            0x1e => self.led_ports = got,
+                            m => panic!("write to endpoint {m:02x}"),
+                        }
                     }
                     self.answer(cmd, &[]);
                 }
                 0x05 => {
-                    if let Some((len, got)) = self.writing.take() {
-                        assert_eq!(got.len(), len, "write cut short");
-                        let slot = (self.mode - 0x60) as usize;
-                        self.hw[slot] = got;
-                    }
+                    assert!(self.writing.is_none(), "write cut short");
                     self.answer(cmd, &[]);
                 }
                 0x08 => {
+                    let ch = data[3] as usize & 1;
+                    let mode = self.modes[ch];
                     self.read_step += 1;
-                    if self.read_step == 1 {
-                        let payload: Vec<u8> = match self.mode {
+                    if ch == 1 || self.read_step == 1 {
+                        let payload: Vec<u8> = match mode {
                             0x17 => vec![
                                 0x06, 0x00, 6, 0xb1, 0x0a, 0xe2, 0x0a, 0, 0, 0, 0, 0, 0, 0, 0,
                             ],
                             0x1a => vec![0x09, 0x00, 6, 7, 7, 1, 1, 1, 1],
                             0x21 => vec![0x10, 0x00, 2, 0, 0x3b, 0x01, 1, 0, 0],
-                            0x20 => vec![0x0f, 0x00, 1, 2, 0, 8, 0],
+                            0x20 => vec![0x0f, 0x00, 3, 3, 0, 0, 0, 2, 0, 16, 0, 2, 0, 8, 0],
                             0x60..=0x62 => {
-                                let slot = (self.mode - 0x60) as usize;
+                                let slot = (mode - 0x60) as usize;
                                 let mut p = vec![3 + slot as u8, 0x00];
                                 p.extend_from_slice(&self.hw[slot]);
                                 p
@@ -861,7 +1125,7 @@ mod tests {
         assert_eq!((c.fans[1].rpm, c.fans[2].connected), (2786, false));
         assert_eq!(c.pump_rpm, None);
         assert_eq!(c.temps, vec![Some(31.5), None]);
-        assert_eq!(c.rgb_ports, vec![Some(8)]);
+        assert_eq!(c.rgb_ports, vec![None, Some(16), Some(8)]);
         // Woken first (after the firmware), asleep last: the device goes
         // back to its own settings.
         assert_eq!(dev.sent[1][..4], CMD_WAKE);
@@ -966,6 +1230,63 @@ mod tests {
         };
         restore_speed_config(&mut dev, 96, &config).unwrap();
         assert_eq!(dev.hw[2], curves);
+    }
+
+    #[test]
+    fn software_mode_runs_lights_and_fans() {
+        for size in [96, 384] {
+            let mut dev = FakeXt::with_size(size);
+            sw_start(&mut dev, size).unwrap();
+            assert!(dev.awake);
+            assert_eq!(dev.modes[0], 0x22, "color endpoint open on channel 0");
+            // 24 LEDs (port 1: 16, port 2: 8): 72 bytes; at 96 bytes per
+            // report that's two reports.
+            let rgb: Vec<u8> = (0..72).collect();
+            sw_colors(&mut dev, size, &rgb).unwrap();
+            assert_eq!(dev.colors, vec![rgb.clone()]);
+            // Readings and speeds go through channel 1; colors stay open.
+            let mut c = Commander::default();
+            sw_status(&mut dev, size, false, &mut c).unwrap();
+            assert_eq!((c.fans[0].rpm, c.fans[1].rpm), (2737, 2786));
+            assert_eq!(c.rgb_ports, vec![None, Some(16), Some(8)]);
+            // The quick reading keeps which fans are in use.
+            sw_speeds_temps(&mut dev, size, false, &mut c).unwrap();
+            assert_eq!(
+                (c.fans[0].rpm, c.fans[0].connected, c.fans[2].connected),
+                (2737, true, false)
+            );
+            assert_eq!(c.temps[0], Some(31.5));
+            // What's on the ports: nothing on the LED port, an LL fan (16
+            // LEDs), an 8-LED fan; the rest off.
+            sw_led_ports(&mut dev, size, &c.rgb_ports).unwrap();
+            assert_eq!(
+                dev.led_ports,
+                vec![0x07, 0x00, 0x01, 0x02, 0x01, 0x05, 0, 0, 0, 0]
+            );
+            sw_speeds(&mut dev, size, &[(0, 60), (1, 10)]).unwrap();
+            assert_eq!(dev.sw_speeds, vec![2, 0, 0, 60, 0, 1, 0, 25, 0]);
+            assert_eq!(dev.modes[0], 0x22);
+            sw_colors(&mut dev, size, &rgb).unwrap();
+            assert_eq!(dev.colors.len(), 2);
+            sw_stop(&mut dev, size);
+            assert!(!dev.awake);
+            // Its own settings were never written.
+            assert_eq!(dev.hw, factory_hw());
+        }
+    }
+
+    #[test]
+    fn own_speeds_follow_its_settings() {
+        let hw = factory_hw();
+        let config = SpeedConfig {
+            modes: hw[0].clone(),
+            fixed: hw[1].clone(),
+            curves: hw[2].clone(),
+        };
+        // Fans 1-3 on the curve (30 °C 30 %, 50 °C 80 %), 4-6 fixed 40 %.
+        assert_eq!(own_speeds(&config, 40.0), vec![55, 55, 55, 40, 40, 40]);
+        assert_eq!(own_speeds(&config, 20.0), vec![30, 30, 30, 40, 40, 40]);
+        assert_eq!(own_speeds(&config, 90.0), vec![80, 80, 80, 40, 40, 40]);
     }
 
     #[test]

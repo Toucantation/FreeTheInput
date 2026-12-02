@@ -5,6 +5,7 @@ mod actions;
 mod autostart;
 mod commands;
 mod corsair;
+mod corsair_live;
 mod crashlog;
 mod devices;
 mod fans;
@@ -147,6 +148,8 @@ fn main() {
                 logitech::hand_back_all();
                 logitech::release_gkeys();
                 reactive::stop_all();
+                // Corsair Commanders back on their own lighting and fans.
+                corsair_live::shutdown();
             }
         });
 }

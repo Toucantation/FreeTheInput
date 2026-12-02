@@ -311,6 +311,11 @@ pub fn corsair_lock() -> std::sync::MutexGuard<'static, ()> {
 }
 
 fn read_commanders(api: &HidApi) -> Vec<crate::corsair::Commander> {
+    // While FreeTheInput runs the Commanders, they're read every second
+    // already: those readings, without touching them.
+    if let Some(list) = crate::corsair_live::status() {
+        return list;
+    }
     let _io = corsair_lock();
     let found = corsair_parts(api);
     // A known Commander whose only visible part takes no commands: its
@@ -2270,6 +2275,7 @@ pub fn diagnostics() -> String {
         }
     }
     corsair_details(&api, &mut out);
+    let _ = writeln!(out, "{}", crate::corsair_live::report());
     let _ = writeln!(out, "\nKeyboards and mice (any make):");
     let collections = input_collections(&api);
     for d in crate::inputs::group(&collections) {

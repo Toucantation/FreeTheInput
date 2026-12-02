@@ -43,11 +43,12 @@
 
 /**
  * @typedef {Object} Lighting
- * @property {'static'|'breathing'|'spectrum'|'reactive'|'cycle'|'off'} effect
+ * @property {'static'|'breathing'|'spectrum'|'reactive'|'cycle'|'swirl'|'alternate'|'off'} effect
  * @property {string} color
  * @property {number} brightness
  * @property {number} speed
  * @property {boolean} offWhenSleeping
+ * @property {string[]} [colors]  More colors after `color`, for effects that combine them (Swirl, Alternate). At most 3.
  */
 
 /**
@@ -80,6 +81,7 @@
  * @property {MouseSettings} mouse
  * @property {KeyboardSettings} keyboard
  * @property {Macro[]} macros
+ * @property {Lighting} [fanLighting]  The lighting of the fans on Corsair Commanders (when FreeTheInput runs them).
  * @property {Record<string, number>} [fans]  Fan speed in percent per Corsair Commander (by its key); one not listed keeps its own settings.
  */
 
@@ -99,6 +101,7 @@
  * @property {boolean} gkeysAsFkeys  Read F13–F21 as G1–G9 while a G915 X is connected.
  * @property {boolean} [alwaysDpi]  Always use alwaysDpiValue on mice, in every profile (DPI stages and DPI buttons are left out; sniper still works).
  * @property {number} [alwaysDpiValue]  The DPI used while alwaysDpi is on.
+ * @property {boolean} [corsairControl]  FreeTheInput runs Corsair Commanders while open: fan lighting, fan speeds, live readings.
  * @property {{size: string, keys: import('./keyboard-layout.js').LayoutKey[] | null} | null} [keyboardLayout]  The layout earlier versions saved; still used for Logitech keyboards without their own.
  * @property {Record<string, {size: string, keys: import('./keyboard-layout.js').LayoutKey[] | null}>} [keyboardLayouts]  Each keyboard's drawing in Map Keybinds, by device id.
  * @property {number[]} gkeyIds  The number each G-key sends (G1 first), learned with "Set up G-keys". Empty: the usual ones.
@@ -169,15 +172,24 @@ export const MEDIA_FUNCTIONS = [
   'Play / Pause', 'Next track', 'Previous track', 'Volume up', 'Volume down', 'Mute',
 ];
 
-/** @type {{id: Lighting['effect'], label: string}[]} */
+/**
+ * Lighting effects. `fans`: only for fans (they combine several colors);
+ * `keys`: only for keyboards and mice.
+ * @type {{id: Lighting['effect'], label: string, fans?: boolean, keys?: boolean}[]}
+ */
 export const EFFECTS = [
   { id: 'static', label: 'Static' },
   { id: 'breathing', label: 'Breathing' },
   { id: 'spectrum', label: 'Spectrum wave' },
-  { id: 'reactive', label: 'Reactive' },
+  { id: 'reactive', label: 'Reactive', keys: true },
   { id: 'cycle', label: 'Color cycle' },
+  { id: 'swirl', label: 'Swirl', fans: true },
+  { id: 'alternate', label: 'Alternate', fans: true },
   { id: 'off', label: 'Off' },
 ];
+
+/** Most colors an effect combines (model.rs MAX_COLORS). */
+export const MAX_COLORS = 4;
 
 export const SWATCHES = [
   { name: 'Lime', hex: '#C6F432' },
@@ -238,6 +250,7 @@ export function newProfile(name, color = TILE_COLORS[0]) {
     keyboard: defaultKeyboard(),
     macros: [],
     fans: {},
+    fanLighting: defaultLighting(),
   };
 }
 
@@ -251,7 +264,7 @@ export function newMacro(name) {
 
 /** @returns {AppSettings} */
 export function defaultSettings() {
-  return { openrgbEnabled: true, openrgbHost: '127.0.0.1', openrgbPort: 6742, demoDevices: true, logitechEnabled: true, logitechDpiTakeover: true, keepLightsOn: true, autoAddGames: true, closeToTray: true, startWithComputer: false, notifyProfileChange: true, gkeyIds: [], gkeysAsFkeys: false, alwaysDpi: false, alwaysDpiValue: 800, keyboardLayout: null, keyboardLayouts: {} };
+  return { openrgbEnabled: true, openrgbHost: '127.0.0.1', openrgbPort: 6742, demoDevices: true, logitechEnabled: true, logitechDpiTakeover: true, keepLightsOn: true, autoAddGames: true, closeToTray: true, startWithComputer: false, notifyProfileChange: true, gkeyIds: [], gkeysAsFkeys: false, alwaysDpi: false, alwaysDpiValue: 800, corsairControl: false, keyboardLayout: null, keyboardLayouts: {} };
 }
 
 /** @returns {Store} */
