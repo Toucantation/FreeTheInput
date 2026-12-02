@@ -110,6 +110,16 @@ export async function notifyTest() {
  */
 
 /**
+ * Whether a Corsair Commander is plugged in (the Fans & Lighting page is
+ * only listed then). The browser preview has its pretend one.
+ * @returns {Promise<boolean>}
+ */
+export async function coolingPresent() {
+  if (isDesktop) return invoke('cooling_present');
+  return true;
+}
+
+/**
  * Every Corsair Commander plugged in and its fan speeds and temperatures.
  * The browser preview shows a pretend Commander Core XT.
  * @param {boolean} [force] read again even if read a moment ago

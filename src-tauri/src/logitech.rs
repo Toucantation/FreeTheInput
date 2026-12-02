@@ -303,6 +303,22 @@ pub fn corsair_parts(api: &HidApi) -> Vec<CorsairPart> {
         .collect()
 }
 
+/// Whether a Corsair Commander is plugged in (its command part, or a part
+/// of one Windows has switched off). Only looks at the device list, so the
+/// Commanders aren't touched (nothing blinks).
+pub fn corsair_present() -> bool {
+    if crate::corsair_live::running() {
+        return true;
+    }
+    let Ok(mut api) = api() else { return false };
+    let _ = api.refresh_devices();
+    let found = api.device_list().any(|i| {
+        i.vendor_id() == crate::corsair::VENDOR_ID
+            && crate::corsair::model(i.product_id()).is_some()
+    });
+    found
+}
+
 /// One conversation with the Commanders at a time (reading, setting fans).
 pub fn corsair_lock() -> std::sync::MutexGuard<'static, ()> {
     static L: OnceLock<Mutex<()>> = OnceLock::new();
