@@ -45,6 +45,32 @@ fn runner() -> &'static Mutex<Option<Runner>> {
     R.get_or_init(|| Mutex::new(None))
 }
 
+/// What happened with each Commander, for the diagnostics report.
+fn notes() -> &'static Mutex<BTreeMap<String, String>> {
+    static N: OnceLock<Mutex<BTreeMap<String, String>>> = OnceLock::new();
+    N.get_or_init(|| Mutex::new(BTreeMap::new()))
+}
+
+fn note(key: &str, text: String) {
+    if let Ok(mut n) = notes().lock() {
+        n.insert(key.to_string(), text);
+    }
+}
+
+/// For the diagnostics report.
+pub fn report() -> String {
+    let mut out = format!(
+        "FreeTheInput running the Commanders: {}",
+        if running() { "yes" } else { "no" }
+    );
+    if let Ok(n) = notes().lock() {
+        for (k, v) in n.iter() {
+            out.push_str(&format!("\n  {k}: {v}"));
+        }
+    }
+    out
+}
+
 /// The latest readings, by key.
 fn live() -> &'static Mutex<BTreeMap<String, Commander>> {
     static L: OnceLock<Mutex<BTreeMap<String, Commander>>> = OnceLock::new();
@@ -119,6 +145,7 @@ struct Live {
     sent_colors: Vec<u8>,
     colors_at: Option<Instant>,
     read_at: Instant,
+    frames: u64,
 }
 
 /// The brightness, 0–1.
@@ -278,6 +305,8 @@ fn take_new(running: &mut Vec<Live>, failed: &mut BTreeMap<String, Instant>) {
                 ..Default::default()
             };
             corsair::sw_status(&mut dev, size, false, &mut status)?;
+            // What's on each RGB port, so the colors sent are shown.
+            corsair::sw_led_ports(&mut dev, size, &status.rgb_ports)?;
             let probe = status
                 .temps
                 .iter()
@@ -297,6 +326,7 @@ fn take_new(running: &mut Vec<Live>, failed: &mut BTreeMap<String, Instant>) {
                 sent_colors: Vec::new(),
                 colors_at: None,
                 read_at: Instant::now(),
+                frames: 0,
             })
         })();
         match taken {
@@ -305,6 +335,7 @@ fn take_new(running: &mut Vec<Live>, failed: &mut BTreeMap<String, Instant>) {
                 running.push(l);
             }
             Err(e) => {
+                note(&part.key, format!("couldn't take it over: {e}"));
                 failed.insert(part.key.clone(), Instant::now());
                 if let Ok(mut l) = live().lock() {
                     l.insert(
@@ -328,14 +359,17 @@ fn tick(l: &mut Live, w: &Wanted, t: f32) -> Result<(), String> {
     let colors = render(&w.lighting, t, &l.status.rgb_ports);
     let keepalive = due(l.colors_at, Duration::from_millis(1000));
     if !colors.is_empty() && (colors != l.sent_colors || keepalive) {
-        corsair::sw_colors(&mut l.dev, l.size, &colors)?;
+        corsair::sw_colors(&mut l.dev, l.size, &colors)
+            .map_err(|e| format!("sending colors: {e}"))?;
         l.sent_colors = colors;
         l.colors_at = Some(Instant::now());
+        l.frames += 1;
     }
     let ports = l.status.fans.len().max(l.own.len()).min(6);
     let speeds = speeds_for(w.fans.get(&l.key).copied(), &l.own, ports);
     if !speeds.is_empty() && (speeds != l.sent_speeds || due(l.speeds_at, Duration::from_secs(5))) {
-        corsair::sw_speeds(&mut l.dev, l.size, &speeds)?;
+        corsair::sw_speeds(&mut l.dev, l.size, &speeds)
+            .map_err(|e| format!("setting speeds: {e}"))?;
         l.sent_speeds = speeds;
         l.speeds_at = Some(Instant::now());
     }
@@ -345,6 +379,18 @@ fn tick(l: &mut Live, w: &Wanted, t: f32) -> Result<(), String> {
         if let Ok(mut map) = live().lock() {
             map.insert(l.key.clone(), l.status.clone());
         }
+        note(
+            &l.key,
+            format!(
+                "running, {}-byte reports, LEDs per port {:?}, {} color frames sent ({} bytes, first {:02x?}), speeds {:?}",
+                l.size,
+                l.status.rgb_ports,
+                l.frames,
+                l.sent_colors.len(),
+                &l.sent_colors[..l.sent_colors.len().min(6)],
+                l.sent_speeds
+            ),
+        );
     }
     Ok(())
 }
@@ -378,6 +424,7 @@ fn run(stop: Arc<AtomicBool>) {
         // try again later.
         for (i, e) in lost.into_iter().rev() {
             let mut l = running.remove(i);
+            note(&l.key, format!("lost it: {e}"));
             corsair::sw_stop(&mut l.dev, l.size);
             failed.insert(l.key.clone(), Instant::now());
             if let Ok(mut map) = live().lock() {

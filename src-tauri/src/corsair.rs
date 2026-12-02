@@ -325,6 +325,8 @@ const CH_DATA: u8 = 0x01;
 const MODE_COLOR: &[u8] = &[0x22];
 const TYPE_COLOR: [u8; 2] = [0x12, 0x00];
 const MODE_SW_SPEED: &[u8] = &[0x18];
+const MODE_LED_PORTS: &[u8] = &[0x1e];
+const TYPE_LED_PORTS: [u8; 2] = [0x0d, 0x00];
 const TYPE_SW_SPEED: [u8; 2] = [0x07, 0x00];
 
 /// Reads an endpoint on the data channel (software mode).
@@ -376,8 +378,51 @@ fn sw_write(
 /// Takes the controller over: software mode, color endpoint open.
 pub fn sw_start(dev: &mut dyn Hid, size: usize) -> Result<(), String> {
     send(dev, size, &CMD_WAKE, &[])?;
-    send(dev, size, &[0x05, 0x01, 0x00], MODE_COLOR)?;
+    // Ready the RGB ports for reading what's on them (OpenLinkHub waits
+    // half a second after).
+    for port in 1..=6u8 {
+        send(dev, size, &[0x14, port, 0x01], &[])?;
+    }
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    send(dev, size, &[0x05, 0x01, CH_DATA], MODE_COLOR)?;
     send(dev, size, &[0x0d, 0x00], MODE_COLOR)?;
+    Ok(())
+}
+
+/// The LED device type code for a fan with this many LEDs (OpenLinkHub's
+/// table), or None for a count it doesn't know.
+pub fn led_type(leds: u16) -> Option<u8> {
+    Some(match leds {
+        4 => 0x03,  // ML PRO RGB
+        8 => 0x05,  // 8-LED fans (SP Elite, AF Elite…)
+        10 => 0x01, // RGB LED strip
+        12 => 0x04, // HD RGB
+        16 => 0x02, // LL RGB
+        34 => 0x06, // QL RGB
+        _ => return None,
+    })
+}
+
+/// Tells the controller what's on each RGB port, so it shows the colors
+/// sent in software mode (as iCUE and OpenLinkHub do when they take it
+/// over): the LED port, then RGB ports 1-6, each `01 <type>` or `00` (off).
+/// Then the ports are powered up again. `leds`: from the LED reading
+/// (index 0 = the LED port).
+pub fn sw_led_ports(dev: &mut dyn Hid, size: usize, leds: &[Option<u16>]) -> Result<(), String> {
+    let mut data = vec![0x07];
+    // The LED port: a strip if something's there (its kind isn't known).
+    match leds.first().copied().flatten() {
+        Some(_) => data.extend_from_slice(&[0x01, 0x01]),
+        None => data.push(0x00),
+    }
+    for port in 1..=6 {
+        match leds.get(port).copied().flatten().and_then(led_type) {
+            Some(t) => data.extend_from_slice(&[0x01, t]),
+            None => data.push(0x00),
+        }
+    }
+    sw_write(dev, size, MODE_LED_PORTS, TYPE_LED_PORTS, &data)?;
+    send(dev, size, &[0x15, 0x01], &[])?;
     Ok(())
 }
 
@@ -899,6 +944,7 @@ mod tests {
         /// Color frames received, and the last software fan speeds.
         colors: Vec<Vec<u8>>,
         sw_speeds: Vec<u8>,
+        led_ports: Vec<u8>,
     }
 
     /// A Core XT's own settings out of the box: fans 1-3 on a curve,
@@ -935,6 +981,7 @@ mod tests {
                 modes: [0, 0],
                 colors: Vec::new(),
                 sw_speeds: Vec::new(),
+                led_ports: Vec::new(),
             }
         }
         fn answer(&mut self, cmd: u8, data: &[u8]) {
@@ -994,6 +1041,7 @@ mod tests {
                             m @ 0x60..=0x62 => self.hw[(m - 0x60) as usize] = got,
                             0x22 => self.colors.push(got),
                             0x18 => self.sw_speeds = got,
+                            0x1e => self.led_ports = got,
                             m => panic!("write to endpoint {m:02x}"),
                         }
                     }
@@ -1184,6 +1232,13 @@ mod tests {
             sw_status(&mut dev, size, false, &mut c).unwrap();
             assert_eq!((c.fans[0].rpm, c.fans[1].rpm), (2737, 2786));
             assert_eq!(c.rgb_ports, vec![None, Some(16), Some(8)]);
+            // What's on the ports: nothing on the LED port, an LL fan (16
+            // LEDs), an 8-LED fan; the rest off.
+            sw_led_ports(&mut dev, size, &c.rgb_ports).unwrap();
+            assert_eq!(
+                dev.led_ports,
+                vec![0x07, 0x00, 0x01, 0x02, 0x01, 0x05, 0, 0, 0, 0]
+            );
             sw_speeds(&mut dev, size, &[(0, 60), (1, 10)]).unwrap();
             assert_eq!(dev.sw_speeds, vec![2, 0, 0, 60, 0, 1, 0, 25, 0]);
             assert_eq!(dev.modes[0], 0x22);

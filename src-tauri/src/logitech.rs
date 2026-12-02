@@ -2275,6 +2275,7 @@ pub fn diagnostics() -> String {
         }
     }
     corsair_details(&api, &mut out);
+    let _ = writeln!(out, "{}", crate::corsair_live::report());
     let _ = writeln!(out, "\nKeyboards and mice (any make):");
     let collections = input_collections(&api);
     for d in crate::inputs::group(&collections) {
