@@ -76,6 +76,9 @@ jobs:
         os: [windows-latest]
     continue-on-error: ${{ matrix.os != 'windows-latest' }}
     runs-on: ${{ matrix.os }}
+    # Write: test builds of branches go to a pre-release (below).
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
 
@@ -134,6 +137,23 @@ jobs:
             cp $b/deb/*.deb $b/rpm/*.rpm $b/appimage/*.AppImage portable/FreeTheInput-portable-linux-x86_64.tar.gz dist/
           fi
           ls -l dist
+
+      # A branch's test downloads also go to a pre-release named after it
+      # ("test-feat-something"), so they can be had even when the Actions
+      # artifact storage is full. Replaced on every build of the branch.
+      - name: Publish test build (branches)
+        if: github.ref != 'refs/heads/main' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          tag="test-${BRANCH//\//-}"
+          gh release delete "$tag" -y --cleanup-tag >/dev/null 2>&1 || true
+          gh release create "$tag" dist/* --prerelease --target "$SHA" \
+            --title "Test build: $BRANCH" \
+            --notes "Test build of the $BRANCH branch at ${SHA:0:7}. Not a release; replaced by each new build of the branch."
 
       - name: Upload Windows installer (.exe)
         if: runner.os == 'Windows'
