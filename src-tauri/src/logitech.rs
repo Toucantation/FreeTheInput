@@ -35,7 +35,7 @@ const PROBE_TIMEOUT: Duration = Duration::from_millis(300);
 const APPLY_TIMEOUT: Duration = Duration::from_millis(600);
 
 /// hidapi wants a single instance for the whole program.
-fn api() -> Result<std::sync::MutexGuard<'static, HidApi>, String> {
+pub(crate) fn api() -> Result<std::sync::MutexGuard<'static, HidApi>, String> {
     static API: OnceLock<Result<Mutex<HidApi>, String>> = OnceLock::new();
     match API.get_or_init(|| HidApi::new().map(Mutex::new).map_err(|e| e.to_string())) {
         Ok(m) => m
@@ -267,18 +267,52 @@ foreach ($c in @(@('HID class', '{745a17a0-74d3-11d0-b6fe-00a0c91efb8b}'), @('US
     }
 }
 
-fn read_commanders(api: &HidApi) -> Vec<crate::corsair::Commander> {
-    let found: Vec<(CString, u16, &'static str, bool)> = api
-        .device_list()
+/// A Corsair Commander's command part, found over HID.
+pub struct CorsairPart {
+    pub path: CString,
+    pub product_id: u16,
+    pub name: &'static str,
+    pub has_pump: bool,
+    /// Tells two of the same model apart (USB serial number, or the HID
+    /// path if there's none), e.g. "0c2a:130D2050…".
+    pub key: String,
+}
+
+/// Every Corsair Commander's command part.
+pub fn corsair_parts(api: &HidApi) -> Vec<CorsairPart> {
+    api.device_list()
         .filter(|i| {
             i.vendor_id() == crate::corsair::VENDOR_ID
                 && crate::corsair::is_control_part(i.interface_number(), i.usage_page(), i.usage())
         })
         .filter_map(|i| {
-            crate::corsair::model(i.product_id())
-                .map(|(name, pump)| (i.path().to_owned(), i.product_id(), name, pump))
+            let (name, has_pump) = crate::corsair::model(i.product_id())?;
+            let id = i
+                .serial_number()
+                .filter(|s| !s.trim().is_empty())
+                .map(|s| s.trim().to_string())
+                .unwrap_or_else(|| i.path().to_string_lossy().into_owned());
+            Some(CorsairPart {
+                path: i.path().to_owned(),
+                product_id: i.product_id(),
+                name,
+                has_pump,
+                key: format!("{:04x}:{id}", i.product_id()),
+            })
         })
-        .collect();
+        .collect()
+}
+
+/// One conversation with the Commanders at a time (reading, setting fans).
+pub fn corsair_lock() -> std::sync::MutexGuard<'static, ()> {
+    static L: OnceLock<Mutex<()>> = OnceLock::new();
+    let l = L.get_or_init(|| Mutex::new(()));
+    l.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn read_commanders(api: &HidApi) -> Vec<crate::corsair::Commander> {
+    let _io = corsair_lock();
+    let found = corsair_parts(api);
     // A known Commander whose only visible part takes no commands: its
     // control part is switched off in Windows (Device Manager).
     let mut unreachable: Vec<(u16, &'static str)> = Vec::new();
@@ -288,7 +322,8 @@ fn read_commanders(api: &HidApi) -> Vec<crate::corsair::Commander> {
         }
         if let Some((name, _)) = crate::corsair::model(i.product_id()) {
             let pid = i.product_id();
-            if !found.iter().any(|f| f.1 == pid) && !unreachable.iter().any(|u| u.0 == pid) {
+            if !found.iter().any(|f| f.product_id == pid) && !unreachable.iter().any(|u| u.0 == pid)
+            {
                 unreachable.push((pid, name));
             }
         }
@@ -306,41 +341,52 @@ fn read_commanders(api: &HidApi) -> Vec<crate::corsair::Commander> {
         return out;
     }
     let icue = crate::corsair::icue_running();
-    out.extend(found
-        .into_iter()
-        .map(|(path, pid, name, pump)| {
-            if icue {
-                return crate::corsair::Commander {
-                    name: name.into(),
-                    product_id: pid,
-                    error: Some("iCUE is running. Close iCUE (from its tray icon) so FreeTheInput can read this controller.".into()),
-                    ..Default::default()
-                };
+    out.extend(found.into_iter().map(|part| {
+        let mut c = if icue {
+            crate::corsair::Commander {
+                name: part.name.into(),
+                product_id: part.product_id,
+                error: Some("iCUE is running. Close iCUE (from its tray icon) so FreeTheInput can read this controller.".into()),
+                ..Default::default()
             }
-            match api.open_path(&path) {
+        } else {
+            match api.open_path(&part.path) {
                 Ok(mut dev) => {
                     // Whether this one needed waking last time (then it's
                     // woken straight away, not tried asleep first).
-                    static WAKE: OnceLock<Mutex<std::collections::HashMap<CString, bool>>> =
+                    static WAKE: OnceLock<Mutex<std::collections::HashMap<String, bool>>> =
                         OnceLock::new();
                     let wake = WAKE.get_or_init(|| Mutex::new(Default::default()));
-                    let first = wake.lock().ok().and_then(|w| w.get(&path).copied()).unwrap_or(false);
-                    let c = crate::corsair::read_status(&mut dev, name, pid, pump, first);
+                    let first = wake
+                        .lock()
+                        .ok()
+                        .and_then(|w| w.get(&part.key).copied())
+                        .unwrap_or(false);
+                    let c = crate::corsair::read_status(
+                        &mut dev,
+                        part.name,
+                        part.product_id,
+                        part.has_pump,
+                        first,
+                    );
                     if c.error.is_none() {
                         if let Ok(mut w) = wake.lock() {
-                            w.insert(path.clone(), c.woke);
+                            w.insert(part.key.clone(), c.woke);
                         }
                     }
                     c
                 }
                 Err(e) => crate::corsair::Commander {
-                    name: name.into(),
-                    product_id: pid,
+                    name: part.name.into(),
+                    product_id: part.product_id,
                     error: Some(format!("Couldn't open it: {e}")),
                     ..Default::default()
                 },
             }
-        }));
+        };
+        c.key = part.key;
+        c
+    }));
     out
 }
 

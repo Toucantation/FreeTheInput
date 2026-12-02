@@ -106,7 +106,7 @@ export async function notifyTest() {
 
 /**
  * A Corsair Commander and what it reports (corsair.rs).
- * @typedef {{name: string, productId: number, firmware: string, fans: {fan: number, connected: boolean, rpm: number}[], pumpRpm: number|null, temps: (number|null)[], rgbPorts: (number|null)[], error: string|null, woke?: boolean}} Commander
+ * @typedef {{name: string, key?: string, productId: number, firmware: string, fans: {fan: number, connected: boolean, rpm: number}[], pumpRpm: number|null, temps: (number|null)[], rgbPorts: (number|null)[], error: string|null, woke?: boolean}} Commander
  */
 
 /**
@@ -120,7 +120,7 @@ export async function coolingStatus(force = false) {
   const t = Date.now() / 1000;
   const wobble = (/** @type {number} */ base, /** @type {number} */ n) => Math.round(base + Math.sin(t / 3 + n) * 40);
   return [{
-    name: 'Commander Core XT', productId: 0x0c2a, firmware: '2.10.219',
+    name: 'Commander Core XT', key: '0c2a:PREVIEW', productId: 0x0c2a, firmware: '2.10.219',
     fans: [1, 2, 3, 4, 5, 6].map((fan) => ({ fan, connected: fan <= 3, rpm: fan <= 3 ? wobble(1150, fan) : 0 })),
     pumpRpm: null, temps: [31.5 + Math.sin(t / 10), null], rgbPorts: [24, null], error: null,
   }];

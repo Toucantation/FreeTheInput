@@ -7,6 +7,7 @@ mod commands;
 mod corsair;
 mod crashlog;
 mod devices;
+mod fans;
 mod games;
 mod hidpp;
 mod inject;
@@ -56,6 +57,7 @@ fn main() {
                 .as_ref()
                 .and_then(|dir| store::carry_over(dir, &home_dir));
             store::note_data_folder(&config_dir, &home_dir);
+            fans::set_data_dir(config_dir.clone());
             let mut state = store::AppState::load(config_dir, portable_dir.is_some());
             state.carried_from = carried_from;
             app.manage(state);
