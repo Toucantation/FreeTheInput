@@ -74,7 +74,7 @@ export const lightingView = {
     const moving = l.effect !== 'static' && l.effect !== 'off';
     const custom = !SWATCHES.some((s) => s.hex.toLowerCase() === l.color.toLowerCase());
 
-    const effects = EFFECTS.map(
+    const effects = EFFECTS.filter((e) => !e.fans).map(
       (e) => `
       <button type="button" class="fx" role="radio" aria-checked="${e.id === l.effect}" data-action="effect" data-value="${e.id}">
         <span class="fx-bar" aria-hidden="true">${previewSegments(e.id, l.color)}</span>${e.label}

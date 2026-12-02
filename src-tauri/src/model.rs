@@ -634,7 +634,14 @@ pub struct Lighting {
     /// 0–100, ignored by effects that don't move.
     pub speed: u8,
     pub off_when_sleeping: bool,
+    /// More colors after `color`, for the effects that combine colors
+    /// (Swirl, Alternate; fans only for now). At most 3.
+    #[serde(default)]
+    pub colors: Vec<String>,
 }
+
+/// Most colors an effect combines (`color` and up to 3 more).
+pub const MAX_COLORS: usize = 4;
 
 impl Default for Lighting {
     fn default() -> Self {
@@ -644,6 +651,7 @@ impl Default for Lighting {
             brightness: 80,
             speed: 50,
             off_when_sleeping: true,
+            colors: Vec::new(),
         }
     }
 }
@@ -655,6 +663,15 @@ impl Lighting {
         if !is_hex_color(&self.color) {
             self.color = Lighting::default().color;
         }
+        self.colors.retain(|c| is_hex_color(c));
+        self.colors.truncate(MAX_COLORS - 1);
+    }
+
+    /// Every color, `color` first.
+    pub fn palette(&self) -> Vec<&str> {
+        std::iter::once(self.color.as_str())
+            .chain(self.colors.iter().map(String::as_str))
+            .collect()
     }
 }
 
@@ -667,6 +684,10 @@ pub enum Effect {
     Spectrum,
     Reactive,
     Cycle,
+    /// The colors turning around each fan, blended (e.g. red and blue).
+    Swirl,
+    /// The colors taking turns, fan by fan.
+    Alternate,
     Off,
 }
 

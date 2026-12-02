@@ -19,12 +19,13 @@ use std::time::{Duration, Instant};
 
 use crate::corsair::{self, Commander};
 use crate::logitech;
-use crate::openrgb::{LightingRequest, Look};
+use crate::model::{Effect, Lighting};
+use crate::openrgb::parse_hex;
 
 /// What the profile wants.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Wanted {
-    pub look: LightingRequest,
+    pub lighting: Lighting,
     /// Fan speed in percent by Commander key; others keep their own.
     pub fans: BTreeMap<String, u8>,
 }
@@ -121,8 +122,8 @@ struct Live {
 }
 
 /// The brightness, 0–1.
-fn level(look: &LightingRequest) -> f32 {
-    f32::from(look.brightness.min(100)) / 100.0
+fn level(l: &Lighting) -> f32 {
+    f32::from(l.brightness.min(100)) / 100.0
 }
 
 /// A color from a hue (0–1) at full saturation, scaled by `level` (0–1).
@@ -140,36 +141,73 @@ fn scale(rgb: [u8; 3], level: f32) -> [u8; 3] {
     rgb.map(|c| (f32::from(c) * level).round() as u8)
 }
 
-/// Seconds for one round of an effect: speed 0 = slow, 100 = fast.
-fn period(look: &LightingRequest, slow: f32, fast: f32) -> f32 {
-    slow + (fast - slow) * f32::from(look.speed.min(100)) / 100.0
+fn mix(a: [u8; 3], b: [u8; 3], f: f32) -> [u8; 3] {
+    [0, 1, 2].map(|i| (f32::from(a[i]) + (f32::from(b[i]) - f32::from(a[i])) * f).round() as u8)
 }
 
-/// Whether the look changes over time (then it's drawn ~25 times a second).
-pub fn animated(look: &LightingRequest) -> bool {
-    matches!(look.look, Look::Breathing | Look::Cycle | Look::Spectrum)
+/// Seconds for one round of an effect: speed 0 = slow, 100 = fast.
+fn period(l: &Lighting, slow: f32, fast: f32) -> f32 {
+    slow + (fast - slow) * f32::from(l.speed.min(100)) / 100.0
+}
+
+/// Whether the lighting changes over time (then it's drawn ~25 times a
+/// second).
+pub fn animated(l: &Lighting) -> bool {
+    matches!(
+        l.effect,
+        Effect::Breathing | Effect::Cycle | Effect::Spectrum | Effect::Swirl | Effect::Alternate
+    )
+}
+
+/// The colors an effect combines; one color alone swirls with dark.
+fn palette(l: &Lighting) -> Vec<[u8; 3]> {
+    let mut p: Vec<[u8; 3]> = l.palette().iter().filter_map(|c| parse_hex(c)).collect();
+    if p.is_empty() {
+        p.push([0xC6, 0xF4, 0x32]);
+    }
+    if p.len() == 1 {
+        p.push([0, 0, 0]);
+    }
+    p
+}
+
+/// A color along the palette, going round: 0–1 passes every color once,
+/// blending into the next.
+fn along(p: &[[u8; 3]], x: f32) -> [u8; 3] {
+    let n = p.len() as f32;
+    let pos = x.rem_euclid(1.0) * n;
+    let i = pos.floor() as usize % p.len();
+    mix(p[i], p[(i + 1) % p.len()], pos - pos.floor())
 }
 
 /// Every LED's color at `t` seconds, RGB, in port order (`leds`: LEDs per
 /// RGB port, None for an empty port).
-pub fn render(look: &LightingRequest, t: f32, leds: &[Option<u16>]) -> Vec<u8> {
+pub fn render(l: &Lighting, t: f32, leds: &[Option<u16>]) -> Vec<u8> {
     let mut out = Vec::new();
-    let lv = level(look);
-    for n in leds.iter().flatten() {
+    let lv = level(l);
+    let base = parse_hex(&l.color).unwrap_or([0xC6, 0xF4, 0x32]);
+    let pal = palette(l);
+    for (fan, n) in leds.iter().flatten().enumerate() {
         let n = *n as usize;
         for i in 0..n {
-            let rgb = match look.look {
-                Look::Off => [0, 0, 0],
-                Look::Static | Look::Reactive => scale(look.rgb, lv),
-                Look::Breathing => {
-                    let p = period(look, 6.0, 1.2);
+            let around = i as f32 / n.max(1) as f32;
+            let rgb = match l.effect {
+                Effect::Off => [0, 0, 0],
+                Effect::Static | Effect::Reactive => scale(base, lv),
+                Effect::Breathing => {
+                    let p = period(l, 6.0, 1.2);
                     let b = 0.5 - 0.5 * (TAU * t / p).cos();
-                    scale(look.rgb, lv * b)
+                    scale(base, lv * b)
                 }
-                Look::Cycle => hue_rgb(t / period(look, 30.0, 3.0), lv),
+                Effect::Cycle => hue_rgb(t / period(l, 30.0, 3.0), lv),
                 // A rainbow around each fan, turning.
-                Look::Spectrum => {
-                    hue_rgb(i as f32 / n.max(1) as f32 - t / period(look, 8.0, 0.8), lv)
+                Effect::Spectrum => hue_rgb(around - t / period(l, 8.0, 0.8), lv),
+                // The colors around each fan, turning (red and blue: police).
+                Effect::Swirl => scale(along(&pal, around - t / period(l, 6.0, 0.6)), lv),
+                // The colors taking turns, neighbouring fans out of step.
+                Effect::Alternate => {
+                    let step = (t / period(l, 2.0, 0.15)).floor() as usize;
+                    scale(pal[(step + fan) % pal.len()], lv)
                 }
             };
             out.extend_from_slice(&rgb);
@@ -287,7 +325,7 @@ fn take_new(running: &mut Vec<Live>, failed: &mut BTreeMap<String, Instant>) {
 
 /// One round for one Commander: colors, speeds, readings.
 fn tick(l: &mut Live, w: &Wanted, t: f32) -> Result<(), String> {
-    let colors = render(&w.look, t, &l.status.rgb_ports);
+    let colors = render(&w.lighting, t, &l.status.rgb_ports);
     let keepalive = due(l.colors_at, Duration::from_millis(1000));
     if !colors.is_empty() && (colors != l.sent_colors || keepalive) {
         corsair::sw_colors(&mut l.dev, l.size, &colors)?;
@@ -347,7 +385,7 @@ fn run(stop: Arc<AtomicBool>) {
                 map.insert(l.key.clone(), l.status.clone());
             }
         }
-        std::thread::sleep(Duration::from_millis(if animated(&w.look) {
+        std::thread::sleep(Duration::from_millis(if animated(&w.lighting) {
             40
         } else {
             200
@@ -372,32 +410,64 @@ fn due(at: Option<Instant>, d: Duration) -> bool {
 mod tests {
     use super::*;
 
-    fn look(look: Look) -> LightingRequest {
-        LightingRequest {
-            look,
-            rgb: [200, 100, 0],
+    fn look(effect: Effect) -> Lighting {
+        Lighting {
+            effect,
+            color: "#C86400".into(),
             brightness: 50,
             speed: 50,
+            ..Lighting::default()
         }
     }
 
     #[test]
     fn colors_cover_every_led_in_port_order() {
         let leds = [None, Some(16), Some(8)];
-        let c = render(&look(Look::Static), 0.0, &leds);
+        let c = render(&look(Effect::Static), 0.0, &leds);
         assert_eq!(c.len(), 24 * 3);
         assert_eq!(&c[..3], &[100, 50, 0]);
-        assert!(render(&look(Look::Off), 0.0, &leds).iter().all(|b| *b == 0));
+        assert!(render(&look(Effect::Off), 0.0, &leds)
+            .iter()
+            .all(|b| *b == 0));
         // Breathing starts dark and brightens.
-        let b0 = render(&look(Look::Breathing), 0.0, &leds);
-        let b1 = render(&look(Look::Breathing), 1.0, &leds);
+        let b0 = render(&look(Effect::Breathing), 0.0, &leds);
+        let b1 = render(&look(Effect::Breathing), 1.0, &leds);
         assert_eq!(&b0[..3], &[0, 0, 0]);
         assert!(b1[0] > 0);
         // The spectrum differs around a fan.
-        let s = render(&look(Look::Spectrum), 0.0, &leds);
+        let s = render(&look(Effect::Spectrum), 0.0, &leds);
         assert_ne!(&s[..3], &s[24..27]);
-        assert!(animated(&look(Look::Spectrum)));
-        assert!(!animated(&look(Look::Static)));
+        assert!(animated(&look(Effect::Spectrum)));
+        assert!(!animated(&look(Effect::Static)));
+    }
+
+    #[test]
+    fn police_swirl_and_alternate() {
+        let mut l = look(Effect::Swirl);
+        l.color = "#FF0000".into();
+        l.colors = vec!["#0000FF".into()];
+        l.brightness = 100;
+        let leds = [None, Some(16), Some(16)];
+        let c = render(&l, 0.0, &leds);
+        // Red at the start of each fan, blue half way round, a blend between.
+        assert_eq!(&c[..3], &[255, 0, 0]);
+        assert_eq!(&c[8 * 3..8 * 3 + 3], &[0, 0, 255]);
+        assert_eq!(&c[4 * 3..4 * 3 + 3], &[128, 0, 128]);
+        // Turning: later, the first LED isn't red any more.
+        assert_ne!(&render(&l, 1.0, &leds)[..3], &[255, 0, 0]);
+        // Alternate: whole fans, neighbours out of step, swapping.
+        l.effect = Effect::Alternate;
+        let a = render(&l, 0.0, &leds);
+        assert_eq!(
+            (&a[..3], &a[16 * 3..16 * 3 + 3]),
+            (&[255, 0, 0][..], &[0, 0, 255][..])
+        );
+        let later = render(&l, period(&l, 2.0, 0.15) * 1.01, &leds);
+        assert_eq!(&later[..3], &[0, 0, 255]);
+        // One color alone swirls with dark.
+        l.effect = Effect::Swirl;
+        l.colors.clear();
+        assert_eq!(palette(&l).len(), 2);
     }
 
     #[test]

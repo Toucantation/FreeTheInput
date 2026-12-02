@@ -43,11 +43,12 @@
 
 /**
  * @typedef {Object} Lighting
- * @property {'static'|'breathing'|'spectrum'|'reactive'|'cycle'|'off'} effect
+ * @property {'static'|'breathing'|'spectrum'|'reactive'|'cycle'|'swirl'|'alternate'|'off'} effect
  * @property {string} color
  * @property {number} brightness
  * @property {number} speed
  * @property {boolean} offWhenSleeping
+ * @property {string[]} [colors]  More colors after `color`, for effects that combine them (Swirl, Alternate). At most 3.
  */
 
 /**
@@ -171,15 +172,24 @@ export const MEDIA_FUNCTIONS = [
   'Play / Pause', 'Next track', 'Previous track', 'Volume up', 'Volume down', 'Mute',
 ];
 
-/** @type {{id: Lighting['effect'], label: string}[]} */
+/**
+ * Lighting effects. `fans`: only for fans (they combine several colors);
+ * `keys`: only for keyboards and mice.
+ * @type {{id: Lighting['effect'], label: string, fans?: boolean, keys?: boolean}[]}
+ */
 export const EFFECTS = [
   { id: 'static', label: 'Static' },
   { id: 'breathing', label: 'Breathing' },
   { id: 'spectrum', label: 'Spectrum wave' },
-  { id: 'reactive', label: 'Reactive' },
+  { id: 'reactive', label: 'Reactive', keys: true },
   { id: 'cycle', label: 'Color cycle' },
+  { id: 'swirl', label: 'Swirl', fans: true },
+  { id: 'alternate', label: 'Alternate', fans: true },
   { id: 'off', label: 'Off' },
 ];
+
+/** Most colors an effect combines (model.rs MAX_COLORS). */
+export const MAX_COLORS = 4;
 
 export const SWATCHES = [
   { name: 'Lime', hex: '#C6F432' },

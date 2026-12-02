@@ -396,7 +396,7 @@ pub fn apply(
     // or the profile's fan speeds written into them (only when they change).
     if settings.corsair_control {
         crate::corsair_live::set(Some(crate::corsair_live::Wanted {
-            look: lighting_request(&profile.fan_lighting),
+            lighting: profile.fan_lighting.clone(),
             fans: profile.fans.clone(),
         }));
     } else {
@@ -586,6 +586,8 @@ pub fn lighting_request(l: &Lighting) -> LightingRequest {
             Effect::Spectrum => Look::Spectrum,
             Effect::Cycle => Look::Cycle,
             Effect::Reactive => Look::Reactive,
+            // Fan effects: a color cycle on mice and keyboards.
+            Effect::Swirl | Effect::Alternate => Look::Cycle,
         },
         rgb: openrgb::parse_hex(&l.color).unwrap_or([0xC6, 0xF4, 0x32]),
         brightness: l.brightness,

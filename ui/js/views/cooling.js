@@ -1,5 +1,5 @@
 // @ts-check
-// Cooling: Corsair Commanders (fan and RGB controllers), their fans,
+// Fans & Lighting (route #/cooling): Corsair Commanders (fan and RGB controllers), their fans,
 // temperature sensors and lighting ports.
 //
 // Read the first time the page opens, then only with Refresh: reading a
@@ -8,7 +8,7 @@
 // lighting itself).
 
 import * as api from '../api.js';
-import { EFFECTS, SWATCHES, defaultLighting } from '../model.js';
+import { EFFECTS, MAX_COLORS, SWATCHES, defaultLighting } from '../model.js';
 import { esc, toggle } from '../ui.js';
 
 /** The lowest fan speed that can be set (corsair::MIN_PERCENT). */
@@ -21,7 +21,26 @@ const PRESETS = [
 ];
 
 /** Effects for fans (no Reactive: fans have no keys). */
-const FAN_EFFECTS = EFFECTS.filter((e) => e.id !== 'reactive');
+const FAN_EFFECTS = EFFECTS.filter((e) => !e.keys);
+
+/** Effects that combine several colors. */
+const MULTI = ['swirl', 'alternate'];
+
+/** Ready-made color combinations. */
+const COMBOS = [
+  { name: 'Police', effect: 'swirl', colors: ['#FF0000', '#0000FF'] },
+  { name: 'Fire', effect: 'swirl', colors: ['#FF2000', '#FF8C00', '#FFD000'] },
+  { name: 'Ocean', effect: 'swirl', colors: ['#0040FF', '#00C8FF', '#00FFA0'] },
+  { name: 'Candy', effect: 'swirl', colors: ['#FF3BC8', '#A78BFA', '#2EE6D6'] },
+];
+
+/**
+ * Every color of a lighting, the main one first.
+ * @param {import('../model.js').Lighting} l
+ */
+function allColors(l) {
+  return [l.color, ...(l.colors || [])];
+}
 
 /**
  * The active profile's fan lighting (added if missing).
@@ -61,6 +80,25 @@ function controlCards(ctx) {
   const { profile, l } = fanLighting(ctx);
   const moving = l.effect !== 'static' && l.effect !== 'off';
   const custom = !SWATCHES.some((sw) => sw.hex.toLowerCase() === l.color.toLowerCase());
+  const multi = MULTI.includes(l.effect);
+  const colors = allColors(l);
+  const colorsRow = multi ? `
+        <div class="stack gap-8">
+          <span class="label" id="fan-colors-l">Colors</span>
+          <div class="row wrap gap-8" aria-labelledby="fan-colors-l">
+            ${colors.map((c, i) => `
+            <span class="color-chip">
+              <input type="color" value="${esc(c)}" aria-label="Color ${i + 1}" data-change="fan-multi-color" data-index="${i}">
+              ${colors.length > 1 ? `<button type="button" class="btn small" aria-label="Remove color ${i + 1}" data-action="fan-remove-color" data-index="${i}">×</button>` : ''}
+            </span>`).join('')}
+            ${colors.length < MAX_COLORS ? '<button type="button" class="btn small" data-action="fan-add-color">+ Add color</button>' : ''}
+          </div>
+          <div class="row wrap gap-8">
+            <span class="muted small" style="align-self:center">Ready-made:</span>
+            ${COMBOS.map((c, i) => `<button type="button" class="btn small" data-action="fan-combo" data-index="${i}"><span class="combo-dots">${c.colors.map((x) => `<i style="background:${x}"></i>`).join('')}</span>${esc(c.name)}</button>`).join('')}
+          </div>
+          <span class="muted small">${l.effect === 'swirl' ? 'Swirl: the colors go round each fan, blending into each other.' : 'Alternate: each fan switches between the colors, its neighbours out of step.'}</span>
+        </div>` : '';
   const effects = FAN_EFFECTS.map((e) => `
           <button type="button" class="btn small ${e.id === l.effect ? 'primary' : ''}" role="radio" aria-checked="${e.id === l.effect}" data-action="fan-effect" data-value="${e.id}">${esc(e.label)}</button>`).join('');
   const swatches = SWATCHES.map((sw) => `
@@ -72,7 +110,8 @@ function controlCards(ctx) {
           <span class="muted small">Every fan on your Commanders. Each profile has its own.</span>
         </div>
         <div class="row wrap gap-8" role="radiogroup" aria-labelledby="fanlight-h">${effects}</div>
-        <div class="swatches" role="radiogroup" aria-label="Fan color" style="opacity:${l.effect === 'spectrum' || l.effect === 'cycle' || l.effect === 'off' ? 0.45 : 1}">
+        ${colorsRow}
+        <div class="swatches" role="radiogroup" aria-label="Fan color" style="${multi ? 'display:none;' : ''}opacity:${l.effect === 'spectrum' || l.effect === 'cycle' || l.effect === 'off' ? 0.45 : 1}">
           ${swatches}
           <label class="swatch" title="Pick any color" style="position:relative;${custom ? 'border-color:#fff' : ''}">
             <span class="sr-only">Custom color</span>
@@ -246,7 +285,7 @@ export const coolingView = {
     return `
       <section class="stack gap-24" aria-labelledby="cooling-h">
         <div class="row wrap gap-16">
-          <h1 id="cooling-h">Cooling</h1>
+          <h1 id="cooling-h">Fans &amp; Lighting</h1>
           <button type="button" class="btn small" data-action="cooling-refresh" ${cooling.reading ? 'disabled' : ''}>${cooling.reading ? 'Reading…' : 'Refresh'}</button>
           ${when ? `<span class="muted">Read at ${esc(when)}</span>` : ''}
         </div>
@@ -301,7 +340,13 @@ export const coolingView = {
     async 'fan-effect'(el, ctx) {
       const v = /** @type {import('../model.js').Lighting['effect']} */ (el.dataset.value);
       if (!FAN_EFFECTS.some((e) => e.id === v)) return;
-      fanLighting(ctx).l.effect = v;
+      const { l } = fanLighting(ctx);
+      l.effect = v;
+      // Combining effects start with two colors (red and blue the first time).
+      if (MULTI.includes(v) && !(l.colors && l.colors.length)) {
+        l.color = '#FF0000';
+        l.colors = ['#0000FF'];
+      }
       await ctx.commit();
     },
     async 'fan-color'(el, ctx) {
@@ -310,6 +355,44 @@ export const coolingView = {
     },
     async 'fan-custom-color'(el, ctx) {
       fanLighting(ctx).l.color = /** @type {HTMLInputElement} */ (el).value.toUpperCase();
+      await ctx.commit();
+    },
+    async 'fan-multi-color'(el, ctx) {
+      const { l } = fanLighting(ctx);
+      const i = Number(el.dataset.index);
+      const v = /** @type {HTMLInputElement} */ (el).value.toUpperCase();
+      if (i === 0) l.color = v;
+      else {
+        l.colors = l.colors || [];
+        l.colors[i - 1] = v;
+      }
+      await ctx.commit();
+    },
+    async 'fan-add-color'(_el, ctx) {
+      const { l } = fanLighting(ctx);
+      l.colors = l.colors || [];
+      if (l.colors.length + 1 >= MAX_COLORS) return;
+      const next = SWATCHES.find((sw) => !allColors(l).some((c) => c.toLowerCase() === sw.hex.toLowerCase()));
+      l.colors.push(next ? next.hex : '#FFFFFF');
+      await ctx.commit();
+    },
+    async 'fan-remove-color'(el, ctx) {
+      const { l } = fanLighting(ctx);
+      const all = allColors(l);
+      const i = Number(el.dataset.index);
+      if (all.length < 2 || !(i >= 0 && i < all.length)) return;
+      all.splice(i, 1);
+      l.color = all[0];
+      l.colors = all.slice(1);
+      await ctx.commit();
+    },
+    async 'fan-combo'(el, ctx) {
+      const combo = COMBOS[Number(el.dataset.index)];
+      if (!combo) return;
+      const { l } = fanLighting(ctx);
+      l.effect = /** @type {import('../model.js').Lighting['effect']} */ (combo.effect);
+      l.color = combo.colors[0];
+      l.colors = combo.colors.slice(1);
       await ctx.commit();
     },
     async 'fan-brightness'(el, ctx) {
