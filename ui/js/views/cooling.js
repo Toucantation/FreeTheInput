@@ -2,10 +2,10 @@
 // Cooling: Corsair Commanders (fan and RGB controllers), their fans,
 // temperature sensors and lighting ports.
 //
-// Read once when the page opens, and again with Refresh: reading a
+// Read the first time the page opens, then only with Refresh: reading a
 // Commander that's running its own lighting makes the lights blink for a
-// moment, so it isn't read on a timer (until FreeTheInput runs the fans
-// and lighting itself).
+// moment, so it isn't read on a timer (until FreeTheInput runs the fan
+// lighting itself).
 
 import * as api from '../api.js';
 import { esc, toggle } from '../ui.js';
@@ -26,8 +26,6 @@ const cooling = {
   /** When they were read (ms), 0 = not yet. */
   readAt: 0,
   reading: false,
-  /** Whether the page is open (it's read once each time it's opened). */
-  open: false,
 };
 
 /**
@@ -179,22 +177,16 @@ export const coolingView = {
           <button type="button" class="btn small" data-action="cooling-refresh" ${cooling.reading ? 'disabled' : ''}>${cooling.reading ? 'Reading…' : 'Refresh'}</button>
           ${when ? `<span class="muted">Read at ${esc(when)}</span>` : ''}
         </div>
-        <p class="muted" style="max-width:760px;margin:0">Each profile can set a fan speed per controller; it's written into the controller, which keeps it on its own, and a profile without one gives the controller its own settings back. Speeds are read when you open this page and when you press Refresh. Reading or changing a controller makes its lights blink for a moment.</p>
+        <p class="muted" style="max-width:760px;margin:0">Each profile can set a fan speed per controller; it's written into the controller, which keeps it on its own, and a profile without one gives the controller its own settings back. Speeds are read the first time you open this page and when you press Refresh. Reading or changing a controller makes its lights blink for a moment (until FreeTheInput runs the fan lighting itself).</p>
         <div class="stack gap-16">${cards || empty}</div>
       </section>`;
   },
 
-  // Read each time the page is opened (a redraw mounts it again too, so
-  // only the first mount after opening reads).
+  // Read once, the first time the page is opened (so the controllers and
+  // their switches show); after that only with Refresh, as each reading
+  // makes the lights blink.
   mount(_root, ctx) {
-    if (!cooling.open) {
-      cooling.open = true;
-      read(ctx, false);
-    }
-  },
-
-  leave() {
-    cooling.open = false;
+    if (!cooling.readAt && !cooling.reading) read(ctx, false);
   },
 
   actions: {
