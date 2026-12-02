@@ -458,6 +458,23 @@ pub fn sw_speeds(dev: &mut dyn Hid, size: usize, ports: &[(u8, u8)]) -> Result<(
     sw_write(dev, size, MODE_SW_SPEED, TYPE_SW_SPEED, &data)
 }
 
+/// Reads just the fan speeds and temperatures in software mode (quick, for
+/// the regular readings; which ports are in use doesn't change).
+pub fn sw_speeds_temps(
+    dev: &mut dyn Hid,
+    size: usize,
+    has_pump: bool,
+    c: &mut Commander,
+) -> Result<(), String> {
+    let speeds = parse_speeds(&sw_read(dev, size, MODE_SPEEDS.0, MODE_SPEEDS.1)?);
+    c.temps = parse_temps(&sw_read(dev, size, MODE_TEMPS.0, MODE_TEMPS.1)?);
+    let connected: Vec<bool> = c.fans.iter().map(|f| f.connected).collect();
+    let pump_connected = if has_pump { vec![true] } else { Vec::new() };
+    let connected: Vec<bool> = pump_connected.into_iter().chain(connected).collect();
+    fill_fans(c, &speeds, &connected, has_pump);
+    Ok(())
+}
+
 /// Reads speeds, connected fans, temperatures and LEDs in software mode.
 pub fn sw_status(
     dev: &mut dyn Hid,
@@ -1232,6 +1249,13 @@ mod tests {
             sw_status(&mut dev, size, false, &mut c).unwrap();
             assert_eq!((c.fans[0].rpm, c.fans[1].rpm), (2737, 2786));
             assert_eq!(c.rgb_ports, vec![None, Some(16), Some(8)]);
+            // The quick reading keeps which fans are in use.
+            sw_speeds_temps(&mut dev, size, false, &mut c).unwrap();
+            assert_eq!(
+                (c.fans[0].rpm, c.fans[0].connected, c.fans[2].connected),
+                (2737, true, false)
+            );
+            assert_eq!(c.temps[0], Some(31.5));
             // What's on the ports: nothing on the LED port, an LL fan (16
             // LEDs), an 8-LED fan; the rest off.
             sw_led_ports(&mut dev, size, &c.rgb_ports).unwrap();

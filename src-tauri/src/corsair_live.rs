@@ -198,13 +198,28 @@ fn palette(l: &Lighting) -> Vec<[u8; 3]> {
     p
 }
 
-/// A color along the palette, going round: 0–1 passes every color once,
-/// blending into the next.
-fn along(p: &[[u8; 3]], x: f32) -> [u8; 3] {
+/// Where an LED sits around its fan, 0–1. A 16-LED fan (Corsair LL) has two
+/// rings: 4 LEDs in the middle, then 12 round the edge; each ring goes
+/// round on its own, so patterns turn smoothly on both.
+pub fn ring_pos(i: usize, n: usize) -> f32 {
+    match n {
+        16 if i < 4 => i as f32 / 4.0,
+        16 => (i - 4) as f32 / 12.0,
+        _ => i as f32 / n.max(1) as f32,
+    }
+}
+
+/// A color along the palette for the swirl: each color held for most of
+/// its share, then blending into the next, so the colors stay distinct
+/// (red and blue, not purple all round).
+fn swirl_at(p: &[[u8; 3]], x: f32) -> [u8; 3] {
     let n = p.len() as f32;
     let pos = x.rem_euclid(1.0) * n;
     let i = pos.floor() as usize % p.len();
-    mix(p[i], p[(i + 1) % p.len()], pos - pos.floor())
+    let f = pos - pos.floor();
+    // Held for 60 %, blended over the last 40 %.
+    let blend = ((f - 0.6) / 0.4).clamp(0.0, 1.0);
+    mix(p[i], p[(i + 1) % p.len()], blend)
 }
 
 /// Every LED's color at `t` seconds, RGB, in port order (`leds`: LEDs per
@@ -217,7 +232,7 @@ pub fn render(l: &Lighting, t: f32, leds: &[Option<u16>]) -> Vec<u8> {
     for (fan, n) in leds.iter().flatten().enumerate() {
         let n = *n as usize;
         for i in 0..n {
-            let around = i as f32 / n.max(1) as f32;
+            let around = ring_pos(i, n);
             let rgb = match l.effect {
                 Effect::Off => [0, 0, 0],
                 Effect::Static | Effect::Reactive => scale(base, lv),
@@ -230,7 +245,7 @@ pub fn render(l: &Lighting, t: f32, leds: &[Option<u16>]) -> Vec<u8> {
                 // A rainbow around each fan, turning.
                 Effect::Spectrum => hue_rgb(around - t / period(l, 8.0, 0.8), lv),
                 // The colors around each fan, turning (red and blue: police).
-                Effect::Swirl => scale(along(&pal, around - t / period(l, 6.0, 0.6)), lv),
+                Effect::Swirl => scale(swirl_at(&pal, around - t / period(l, 6.0, 0.6)), lv),
                 // The colors taking turns, neighbouring fans out of step.
                 Effect::Alternate => {
                     let step = (t / period(l, 2.0, 0.15)).floor() as usize;
@@ -373,8 +388,11 @@ fn tick(l: &mut Live, w: &Wanted, t: f32) -> Result<(), String> {
         l.sent_speeds = speeds;
         l.speeds_at = Some(Instant::now());
     }
-    if l.read_at.elapsed() >= Duration::from_secs(1) {
-        corsair::sw_status(&mut l.dev, l.size, false, &mut l.status)?;
+    // Speeds and temperatures every 2 seconds (each reading takes a little
+    // time from the drawing; which ports are in use was read at take-over).
+    if l.read_at.elapsed() >= Duration::from_secs(2) {
+        corsair::sw_speeds_temps(&mut l.dev, l.size, false, &mut l.status)
+            .map_err(|e| format!("reading: {e}"))?;
         l.read_at = Instant::now();
         if let Ok(mut map) = live().lock() {
             map.insert(l.key.clone(), l.status.clone());
@@ -395,20 +413,78 @@ fn tick(l: &mut Live, w: &Wanted, t: f32) -> Result<(), String> {
     Ok(())
 }
 
+/// What a slower helper thread finds every few seconds, so the drawing
+/// never waits for it: whether iCUE runs, which Commanders are plugged in.
+#[derive(Default)]
+struct Seen {
+    checked: bool,
+    icue: bool,
+    keys: Vec<String>,
+}
+
+fn watch(stop: Arc<AtomicBool>, seen: Arc<Mutex<Seen>>) {
+    while !stop.load(Ordering::SeqCst) {
+        let icue = corsair::icue_running();
+        let keys = logitech::api()
+            .ok()
+            .map(|mut api| {
+                let _ = api.refresh_devices();
+                logitech::corsair_parts(&api)
+                    .into_iter()
+                    .map(|p| p.key)
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        if let Ok(mut s) = seen.lock() {
+            *s = Seen {
+                checked: true,
+                icue,
+                keys,
+            };
+        }
+        for _ in 0..50 {
+            if stop.load(Ordering::SeqCst) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
 fn run(stop: Arc<AtomicBool>) {
     let mut running: Vec<Live> = Vec::new();
     let mut failed: BTreeMap<String, Instant> = BTreeMap::new();
-    let mut scanned: Option<Instant> = None;
     let start = Instant::now();
+    let seen = Arc::new(Mutex::new(Seen::default()));
+    let watcher = {
+        let (stop, seen) = (stop.clone(), seen.clone());
+        std::thread::spawn(move || watch(stop, seen))
+    };
     loop {
         let w = wanted().lock().ok().and_then(|w| w.clone());
-        let icue = corsair::icue_running();
+        let (checked, icue, new) = seen
+            .lock()
+            .map(|s| {
+                let new = s.keys.iter().any(|k| {
+                    !running.iter().any(|l| &l.key == k)
+                        && !failed
+                            .get(k)
+                            .is_some_and(|at| at.elapsed() < Duration::from_secs(30))
+                });
+                (s.checked, s.icue, new)
+            })
+            .unwrap_or((false, false, false));
         let Some(w) = w.filter(|_| !stop.load(Ordering::SeqCst) && !icue) else {
             break;
         };
-        if due(scanned, Duration::from_secs(5)) {
+        if !checked {
+            std::thread::sleep(Duration::from_millis(100));
+            continue;
+        }
+        // Only a Commander plugged in that isn't run yet is opened (that
+        // takes a moment); the others keep drawing smoothly.
+        if new {
             take_new(&mut running, &mut failed);
-            scanned = Some(Instant::now());
         }
         let t = start.elapsed().as_secs_f32();
         let mut lost = Vec::new();
@@ -438,6 +514,8 @@ fn run(stop: Arc<AtomicBool>) {
             200
         }));
     }
+    stop.store(true, Ordering::SeqCst);
+    let _ = watcher.join();
     // Back to their own settings.
     let _io = logitech::corsair_lock();
     for mut l in running {
@@ -496,10 +574,17 @@ mod tests {
         l.brightness = 100;
         let leds = [None, Some(16), Some(16)];
         let c = render(&l, 0.0, &leds);
-        // Red at the start of each fan, blue half way round, a blend between.
-        assert_eq!(&c[..3], &[255, 0, 0]);
-        assert_eq!(&c[8 * 3..8 * 3 + 3], &[0, 0, 255]);
-        assert_eq!(&c[4 * 3..4 * 3 + 3], &[128, 0, 128]);
+        let led = |i: usize| [c[i * 3], c[i * 3 + 1], c[i * 3 + 2]];
+        // Outer ring (LEDs 4-15): red for the first part, blue half way
+        // round, a blend just before blue.
+        assert_eq!(led(4), [255, 0, 0]);
+        assert_eq!(led(4 + 6), [0, 0, 255]);
+        assert_eq!(led(4 + 2), [255, 0, 0]);
+        let blend = led(4 + 5);
+        assert!(blend[0] > 0 && blend[2] > 0);
+        // The middle ring goes round on its own: red, then blue.
+        assert_eq!(led(0), [255, 0, 0]);
+        assert_eq!(led(2), [0, 0, 255]);
         // Turning: later, the first LED isn't red any more.
         assert_ne!(&render(&l, 1.0, &leds)[..3], &[255, 0, 0]);
         // Alternate: whole fans, neighbours out of step, swapping.
