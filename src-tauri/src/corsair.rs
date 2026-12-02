@@ -144,6 +144,176 @@ const MODE_CONNECTED: (&[u8], [u8; 2]) = (&[0x1a], [0x09, 0x00]);
 const MODE_LEDS: (&[u8], [u8; 2]) = (&[0x20], [0x0f, 0x00]);
 const MODE_TEMPS: (&[u8], [u8; 2]) = (&[0x21], [0x10, 0x00]);
 
+const CMD_WRITE: [u8; 2] = [0x06, 0x00];
+const CMD_WRITE_MORE: [u8; 2] = [0x07, 0x00];
+
+/// The speed settings the controller runs on its own (hardware mode): a
+/// mode per port, the fixed percentages, the curves.
+const MODE_HW_SPEED_MODE: (&[u8], [u8; 2]) = (&[0x60, 0x6d], [0x03, 0x00]);
+const MODE_HW_FIXED: (&[u8], [u8; 2]) = (&[0x61, 0x6d], [0x04, 0x00]);
+const MODE_HW_CURVE: (&[u8], [u8; 2]) = (&[0x62, 0x6d], [0x05, 0x00]);
+/// Port speed modes.
+const SPEED_FIXED: u8 = 0x00;
+
+/// The lowest fan speed FreeTheInput sets, so fans never stop.
+pub const MIN_PERCENT: u8 = 25;
+
+/// A controller's own speed settings as read, to put back later.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SpeedConfig {
+    pub modes: Vec<u8>,
+    pub fixed: Vec<u8>,
+    pub curves: Vec<u8>,
+}
+
+/// `[count, mode…]`.
+fn trim_modes(d: &[u8]) -> Vec<u8> {
+    let n = *d.first().unwrap_or(&0) as usize;
+    d[..(n + 1).min(d.len())].to_vec()
+}
+
+/// `[count, (u16 percent)…]`.
+fn trim_fixed(d: &[u8]) -> Vec<u8> {
+    let n = *d.first().unwrap_or(&0) as usize;
+    d[..(n * 2 + 1).min(d.len())].to_vec()
+}
+
+/// `[count, per port: (sensor, points, (u16 temp, u16 percent)…)]`.
+fn trim_curves(d: &[u8]) -> Vec<u8> {
+    let n = *d.first().unwrap_or(&0) as usize;
+    let mut at = 1;
+    for _ in 0..n {
+        let points = d.get(at + 1).copied().unwrap_or(0) as usize;
+        at += 2 + 4 * points;
+    }
+    d[..at.min(d.len())].to_vec()
+}
+
+/// Writes one of the device's data "endpoints" (as liquidctl does: read it
+/// first, which checks its data type, then open, write, close).
+fn write_data(
+    dev: &mut dyn Hid,
+    size: usize,
+    mode: &[u8],
+    data_type: [u8; 2],
+    data: &[u8],
+) -> Result<(), String> {
+    read_data(dev, size, mode, data_type)?;
+    send(dev, size, &CMD_OPEN, mode)?;
+    let len = (data.len() + data_type.len()) as u16;
+    // First report: 08 06 00 <len u16> 00 00 <type> <data…> (9 bytes before
+    // the data); then 08 07 00 <data…>.
+    let first = (size - 9).min(data.len());
+    let mut body = Vec::with_capacity(6 + first);
+    body.extend_from_slice(&len.to_le_bytes());
+    body.extend_from_slice(&[0, 0]);
+    body.extend_from_slice(&data_type);
+    body.extend_from_slice(&data[..first]);
+    send(dev, size, &CMD_WRITE, &body)?;
+    let mut at = first;
+    while at < data.len() {
+        let n = (size - 3).min(data.len() - at);
+        send(dev, size, &CMD_WRITE_MORE, &data[at..at + n])?;
+        at += n;
+    }
+    send(dev, size, &CMD_CLOSE, &[])?;
+    Ok(())
+}
+
+/// Runs `f` with the controller woken, and always puts it back to sleep
+/// (its own settings, now the ones written) afterwards.
+fn awake<T>(
+    dev: &mut dyn Hid,
+    size: usize,
+    f: impl FnOnce(&mut dyn Hid) -> Result<T, String>,
+) -> Result<T, String> {
+    send(dev, size, &CMD_WAKE, &[])?;
+    let result = f(dev);
+    let _ = send(dev, size, &CMD_SLEEP, &[]);
+    result
+}
+
+/// Reads the controller's own speed settings.
+pub fn read_speed_config(dev: &mut dyn Hid, size: usize) -> Result<SpeedConfig, String> {
+    awake(dev, size, |dev| {
+        Ok(SpeedConfig {
+            modes: trim_modes(&read_data(
+                dev,
+                size,
+                MODE_HW_SPEED_MODE.0,
+                MODE_HW_SPEED_MODE.1,
+            )?),
+            fixed: trim_fixed(&read_data(dev, size, MODE_HW_FIXED.0, MODE_HW_FIXED.1)?),
+            curves: trim_curves(&read_data(dev, size, MODE_HW_CURVE.0, MODE_HW_CURVE.1)?),
+        })
+    })
+}
+
+/// The ports that are fans: with a pump, port 0 is the pump's and is never
+/// changed.
+fn fan_ports(count: usize, has_pump: bool) -> std::ops::Range<usize> {
+    usize::from(has_pump)..count
+}
+
+/// Sets every fan port to a fixed speed (at least MIN_PERCENT), in the
+/// controller's own settings, so it keeps running them after FreeTheInput
+/// lets go.
+pub fn set_fixed_speed(
+    dev: &mut dyn Hid,
+    size: usize,
+    has_pump: bool,
+    percent: u8,
+) -> Result<(), String> {
+    let percent = u16::from(percent.clamp(MIN_PERCENT, 100));
+    awake(dev, size, |dev| {
+        let mut modes = trim_modes(&read_data(
+            dev,
+            size,
+            MODE_HW_SPEED_MODE.0,
+            MODE_HW_SPEED_MODE.1,
+        )?);
+        let count = (modes.len() - 1).min(modes[0] as usize);
+        if count == 0 {
+            return Err("it reports no fan ports".into());
+        }
+        for port in fan_ports(count, has_pump) {
+            modes[port + 1] = SPEED_FIXED;
+        }
+        write_data(
+            dev,
+            size,
+            MODE_HW_SPEED_MODE.0,
+            MODE_HW_SPEED_MODE.1,
+            &modes,
+        )?;
+        let mut fixed = trim_fixed(&read_data(dev, size, MODE_HW_FIXED.0, MODE_HW_FIXED.1)?);
+        let count = ((fixed.len() - 1) / 2).min(fixed[0] as usize);
+        for port in fan_ports(count, has_pump) {
+            fixed[1 + port * 2..3 + port * 2].copy_from_slice(&percent.to_le_bytes());
+        }
+        write_data(dev, size, MODE_HW_FIXED.0, MODE_HW_FIXED.1, &fixed)
+    })
+}
+
+/// Puts back speed settings read earlier.
+pub fn restore_speed_config(
+    dev: &mut dyn Hid,
+    size: usize,
+    config: &SpeedConfig,
+) -> Result<(), String> {
+    awake(dev, size, |dev| {
+        write_data(dev, size, MODE_HW_CURVE.0, MODE_HW_CURVE.1, &config.curves)?;
+        write_data(dev, size, MODE_HW_FIXED.0, MODE_HW_FIXED.1, &config.fixed)?;
+        write_data(
+            dev,
+            size,
+            MODE_HW_SPEED_MODE.0,
+            MODE_HW_SPEED_MODE.1,
+            &config.modes,
+        )
+    })
+}
+
 /// One fan port.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -160,6 +330,9 @@ pub struct FanStatus {
 pub struct Commander {
     /// e.g. "Commander Core XT".
     pub name: String,
+    /// Tells two of the same model apart, e.g. "0c2a:130D2050…" (where
+    /// profiles keep its fan speed).
+    pub key: String,
     pub product_id: u16,
     /// e.g. "2.10.219"; empty if it couldn't be read.
     pub firmware: String,
@@ -327,29 +500,16 @@ pub fn read_status(
         product_id,
         ..Commander::default()
     };
-    // The firmware is asked for first: it needs no wake, and it finds the
-    // report size the device takes (it differs by model and firmware).
-    let mut size = 0;
-    let mut answer = Err(String::new());
-    for s in report_sizes(product_id) {
-        size = s;
-        answer = send(dev, s, &CMD_FIRMWARE, &[]);
-        match &answer {
-            Err(e) if e.starts_with(REFUSED) => continue,
-            _ => break,
-        }
-    }
-    match answer {
-        Ok(r) => {
-            // Any firmware: what differs between 1.x and 2.x is the report
-            // size, and the one the device took is used from here on.
-            c.firmware = format!("{}.{}.{}", r[3], r[4], r[5]);
+    let size = match find_size(dev, product_id) {
+        Ok((size, firmware)) => {
+            c.firmware = firmware;
+            size
         }
         Err(e) => {
             c.error = Some(format!("Couldn't read the firmware version: {e}"));
             return c;
         }
-    }
+    };
     // Read without waking it first: waking hands its lights to software
     // until it sleeps again, which makes them blink. Only if that doesn't
     // work is it woken (and put back to sleep).
@@ -377,6 +537,23 @@ pub fn read_status(
         c.error = Some(format!("Couldn't read it: {e}"));
     }
     c
+}
+
+/// Asks for the firmware version (it needs no wake), which finds the report
+/// size the device takes (it differs by model and firmware; Windows refuses
+/// a write of the wrong size). Returns the size and the version.
+pub fn find_size(dev: &mut dyn Hid, product_id: u16) -> Result<(usize, String), String> {
+    let mut last = Err(String::new());
+    for size in report_sizes(product_id) {
+        match send(dev, size, &CMD_FIRMWARE, &[]) {
+            // Any firmware: what differs between 1.x and 2.x is the report
+            // size, and the one the device took is used from here on.
+            Ok(r) => return Ok((size, format!("{}.{}.{}", r[3], r[4], r[5]))),
+            Err(e) if e.starts_with(REFUSED) => last = Err(e),
+            Err(e) => return Err(e),
+        }
+    }
+    last
 }
 
 /// Reads speeds, connected fans, temperatures and LEDs into `c`.
@@ -533,6 +710,26 @@ mod tests {
         /// Whether it answers data reads only once woken.
         needs_wake: bool,
         awake: bool,
+        /// Its own speed settings: modes, fixed percentages, curves (data,
+        /// after the data type).
+        hw: [Vec<u8>; 3],
+        /// A write in progress: bytes still expected, and what came so far.
+        writing: Option<(usize, Vec<u8>)>,
+    }
+
+    /// A Core XT's own settings out of the box: fans 1-3 on a curve,
+    /// 4-6 fixed at 40 %.
+    fn factory_hw() -> [Vec<u8>; 3] {
+        let mut curves = vec![6];
+        for _ in 0..6 {
+            // Sensor 0, 2 points: 30 °C 30 %, 50 °C 80 %.
+            curves.extend([0, 2, 0x2c, 0x01, 30, 0, 0xf4, 0x01, 80, 0]);
+        }
+        [
+            vec![6, 2, 2, 2, 0, 0, 0],
+            vec![6, 40, 0, 40, 0, 40, 0, 40, 0, 40, 0, 40, 0],
+            curves,
+        ]
     }
 
     impl FakeXt {
@@ -549,6 +746,8 @@ mod tests {
                 firmware: [2, 10, 219],
                 needs_wake: true,
                 awake: false,
+                hw: factory_hw(),
+                writing: None,
             }
         }
         fn answer(&mut self, cmd: u8, data: &[u8]) {
@@ -586,6 +785,27 @@ mod tests {
                     self.read_step = 0;
                     self.answer(cmd, &[]);
                 }
+                0x06 => {
+                    let len = u16::from_le_bytes([data[4], data[5]]) as usize - 2;
+                    let first = (self.size - 9).min(len);
+                    self.writing = Some((len, data[10..10 + first].to_vec()));
+                    self.answer(cmd, &[]);
+                }
+                0x07 => {
+                    if let Some((len, got)) = &mut self.writing {
+                        let n = (self.size - 3).min(*len - got.len());
+                        got.extend_from_slice(&data[4..4 + n]);
+                    }
+                    self.answer(cmd, &[]);
+                }
+                0x05 => {
+                    if let Some((len, got)) = self.writing.take() {
+                        assert_eq!(got.len(), len, "write cut short");
+                        let slot = (self.mode - 0x60) as usize;
+                        self.hw[slot] = got;
+                    }
+                    self.answer(cmd, &[]);
+                }
                 0x08 => {
                     self.read_step += 1;
                     if self.read_step == 1 {
@@ -596,6 +816,12 @@ mod tests {
                             0x1a => vec![0x09, 0x00, 6, 7, 7, 1, 1, 1, 1],
                             0x21 => vec![0x10, 0x00, 2, 0, 0x3b, 0x01, 1, 0, 0],
                             0x20 => vec![0x0f, 0x00, 1, 2, 0, 8, 0],
+                            0x60..=0x62 => {
+                                let slot = (self.mode - 0x60) as usize;
+                                let mut p = vec![3 + slot as u8, 0x00];
+                                p.extend_from_slice(&self.hw[slot]);
+                                p
+                            }
                             _ => vec![0xff, 0xff],
                         };
                         self.answer(cmd, &payload);
@@ -692,6 +918,54 @@ mod tests {
         assert_eq!(c.fans[1].rpm, 2786);
         assert_eq!(dev.sent.last().unwrap()[..4], CMD_SLEEP);
         assert!(!dev.awake);
+    }
+
+    #[test]
+    fn fixed_speed_is_written_and_put_back() {
+        for size in [96, 384] {
+            let mut dev = FakeXt::with_size(size);
+            let (size, _) = find_size(&mut dev, 0x0c2a).unwrap();
+            let before = read_speed_config(&mut dev, size).unwrap();
+            assert_eq!(before.modes, factory_hw()[0]);
+            assert_eq!(before.curves, factory_hw()[2]);
+            // 10 % is raised to the minimum; every fan port is fixed.
+            set_fixed_speed(&mut dev, size, false, 10).unwrap();
+            assert_eq!(dev.hw[0], vec![6, 0, 0, 0, 0, 0, 0]);
+            assert_eq!(dev.hw[1], vec![6, 25, 0, 25, 0, 25, 0, 25, 0, 25, 0, 25, 0]);
+            set_fixed_speed(&mut dev, size, false, 70).unwrap();
+            assert_eq!(dev.hw[1][1..3], [70, 0]);
+            assert!(!dev.awake, "put back to sleep");
+            restore_speed_config(&mut dev, size, &before).unwrap();
+            assert_eq!(dev.hw, factory_hw());
+        }
+    }
+
+    #[test]
+    fn the_pump_port_is_left_alone() {
+        let mut dev = FakeXt::new();
+        dev.hw[0] = vec![7, 2, 2, 2, 2, 2, 2, 2];
+        dev.hw[1] = vec![7, 90, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0];
+        set_fixed_speed(&mut dev, 96, true, 50).unwrap();
+        assert_eq!(dev.hw[0], vec![7, 2, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(dev.hw[1][1..5], [90, 0, 50, 0]);
+    }
+
+    #[test]
+    fn long_writes_are_split() {
+        // A curve block longer than one 96-byte report.
+        let mut dev = FakeXt::new();
+        let mut curves = vec![6];
+        for _ in 0..6 {
+            curves.extend([0, 7]);
+            curves.extend([0u8; 28]);
+        }
+        let config = SpeedConfig {
+            modes: factory_hw()[0].clone(),
+            fixed: factory_hw()[1].clone(),
+            curves: curves.clone(),
+        };
+        restore_speed_config(&mut dev, 96, &config).unwrap();
+        assert_eq!(dev.hw[2], curves);
     }
 
     #[test]

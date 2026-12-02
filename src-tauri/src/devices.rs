@@ -392,6 +392,9 @@ pub fn apply(
             Err(err) => log.push(format!("OpenRGB: {err}")),
         }
     }
+    // Corsair Commanders: the profile's fan speeds (only written when they
+    // change).
+    log.extend(crate::fans::apply(&profile.fans));
     if settings.demo_devices {
         log.extend(demo_apply_log(profile));
     }

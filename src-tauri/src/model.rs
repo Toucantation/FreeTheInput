@@ -297,7 +297,14 @@ pub struct Profile {
     /// Macros that only exist in this profile.
     #[serde(default)]
     pub macros: Vec<Macro>,
+    /// Fan speed in percent for each Corsair Commander (by its key, see
+    /// corsair::Commander). A Commander not listed keeps its own settings.
+    #[serde(default)]
+    pub fans: std::collections::BTreeMap<String, u8>,
 }
+
+/// Most Commanders a profile keeps a fan speed for.
+pub const MAX_FAN_CONTROLLERS: usize = 16;
 
 /// Largest profile picture kept, in characters of its data: URL.
 pub const MAX_ART_LEN: usize = 1_500_000;
@@ -319,10 +326,22 @@ impl Profile {
             mouse: MouseSettings::default(),
             keyboard: KeyboardSettings::default(),
             macros: Vec::new(),
+            fans: std::collections::BTreeMap::new(),
         }
     }
 
     fn normalize(&mut self) {
+        // Fan speeds: never below the minimum (fans keep turning), at most
+        // 100 %, for a sensible number of controllers.
+        self.fans
+            .retain(|k, _| !k.trim().is_empty() && k.len() <= 200);
+        while self.fans.len() > MAX_FAN_CONTROLLERS {
+            let last = self.fans.keys().next_back().cloned().unwrap_or_default();
+            self.fans.remove(&last);
+        }
+        for p in self.fans.values_mut() {
+            *p = (*p).clamp(crate::corsair::MIN_PERCENT, 100);
+        }
         self.name = self.name.trim().to_string();
         if self.name.is_empty() {
             self.name = "Untitled profile".to_string();
@@ -777,6 +796,18 @@ mod tests {
             "the UI saved something the backend had to repair"
         );
         assert_eq!(store.shared_macros.len(), 1);
+    }
+
+    #[test]
+    fn fan_speeds_are_kept_in_range() {
+        let mut p = Profile::new("a", "A");
+        p.fans.insert("0c2a:X".into(), 5);
+        p.fans.insert("0c2a:Y".into(), 250);
+        p.fans.insert(" ".into(), 50);
+        p.normalize();
+        assert_eq!(p.fans.len(), 2);
+        assert_eq!(p.fans["0c2a:X"], crate::corsair::MIN_PERCENT);
+        assert_eq!(p.fans["0c2a:Y"], 100);
     }
 
     #[test]

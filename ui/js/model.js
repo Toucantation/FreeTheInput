@@ -80,6 +80,7 @@
  * @property {MouseSettings} mouse
  * @property {KeyboardSettings} keyboard
  * @property {Macro[]} macros
+ * @property {Record<string, number>} [fans]  Fan speed in percent per Corsair Commander (by its key); one not listed keeps its own settings.
  */
 
 /**
@@ -236,6 +237,7 @@ export function newProfile(name, color = TILE_COLORS[0]) {
     mouse: defaultMouse(),
     keyboard: defaultKeyboard(),
     macros: [],
+    fans: {},
   };
 }
 
