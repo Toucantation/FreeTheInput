@@ -144,11 +144,12 @@ const cooling = {
  * Reads the Commanders and redraws.
  * @param {import('../main.js').Ctx} ctx
  * @param {boolean} force
+ * @param {boolean} [quiet]  a regular update: no "Reading…" in between
  */
-async function read(ctx, force) {
+async function read(ctx, force, quiet = false) {
   if (cooling.reading) return;
   cooling.reading = true;
-  ctx.rerender();
+  if (!quiet) ctx.rerender();
   try {
     cooling.list = await api.coolingStatus(force);
   } catch {
@@ -156,7 +157,15 @@ async function read(ctx, force) {
   }
   cooling.readAt = Date.now();
   cooling.reading = false;
-  ctx.rerender();
+  // Redrawing the page while a color picker or slider is in use would close
+  // it: the new readings are shown with the next redraw instead.
+  if (!busy()) ctx.rerender();
+}
+
+/** Whether a color picker, slider or number box on the page is in use. */
+function busy() {
+  const a = document.activeElement;
+  return a instanceof HTMLInputElement && ['color', 'range', 'number'].includes(a.type);
 }
 
 /**
@@ -306,7 +315,7 @@ export const coolingView = {
     // blinks): shown every 2 seconds.
     if (!running(ctx)) return undefined;
     const timer = window.setInterval(() => {
-      if (!cooling.reading) read(ctx, false);
+      if (!cooling.reading && !busy()) read(ctx, false, true);
     }, 2000);
     return () => window.clearInterval(timer);
   },
