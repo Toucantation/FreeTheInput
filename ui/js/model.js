@@ -136,7 +136,38 @@
  * @property {{percent: number|null, charging: boolean, full: boolean, powered?: boolean} | null} [battery]  Last battery reading (wireless devices).
  * @property {boolean} simulated
  * @property {'logitech'|'openrgb'|'hid'|'demo'} source  Where it was found: "hid" is any other keyboard or mouse.
+ * @property {Recognized|null} [recognized]  What libratbag's list says about a "hid" device.
  */
+
+/**
+ * A device in libratbag's list, which FreeTheInput can't control yet.
+ * @typedef {Object} Recognized
+ * @property {string} protocol      Whose protocol it speaks: "ASUS", "SteelSeries", …
+ * @property {number|null} buttons
+ * @property {number|null} leds     Lighting zones.
+ * @property {boolean} wireless
+ */
+
+/**
+ * What a recognized device has, for people: "ASUS protocol · 5 buttons ·
+ * 3 lighting zones · 100–16,000 DPI". Empty when it isn't recognized.
+ * @param {Device} d
+ */
+export function recognizedSummary(d) {
+  const r = d.recognized;
+  if (!r) return '';
+  const n = (/** @type {number} */ v) => v.toLocaleString('en-US');
+  const dpi = d.maxDpi ? (d.minDpi ? `${n(d.minDpi)}–${n(d.maxDpi)} DPI` : `up to ${n(d.maxDpi)} DPI`) : '';
+  return [
+    `${r.protocol} protocol`,
+    r.buttons ? `${r.buttons} buttons` : '',
+    r.leds ? `${r.leds} lighting ${r.leds === 1 ? 'zone' : 'zones'}` : '',
+    dpi,
+    r.wireless ? 'wireless' : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
 
 /**
  * @typedef {Object} SourceStatus

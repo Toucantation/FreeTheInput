@@ -3,7 +3,7 @@
 
 import {
   DEFAULT_MOUSE_BUTTONS, MEDIA_FUNCTIONS, MOUSE_FUNCTIONS,
-  allMacros, codeLabel, describeAction, getBinding, keyName, setBinding,
+  allMacros, codeLabel, describeAction, getBinding, keyName, recognizedSummary, setBinding,
 } from '../model.js';
 import { gkeyLearnHeard, gkeyLearnStart, gkeyLearnStop, onMouseButton } from '../api.js';
 import { keyboardMap, layoutKeys } from '../keyboard-layout.js';
@@ -352,7 +352,7 @@ export const keybindsView = {
       left = `
         <section class="card" aria-labelledby="btns-h">
           <div class="card-head"><h2 id="btns-h">Buttons</h2><span class="row wrap gap-12" style="align-items:center">${devicePicker(ctx, 'mouse')}<span class="muted small">${logitech && takeover ? 'Pick a button, or press it on your mouse' : 'Pick a button to change it'}</span></span></div>
-          ${mouse && mouse.source === 'hid' ? `<div class="notice">FreeTheInput recognizes your ${esc(mouse.name)}, but can't change its buttons yet. Changes made here are saved in the profile.</div>` : ''}
+          ${mouse && mouse.source === 'hid' ? `<div class="notice">FreeTheInput recognizes your ${esc(mouse.name)}${recognizedSummary(mouse) ? ` (${esc(recognizedSummary(mouse))})` : ''}, but can't change its buttons yet. Changes made here are saved in the profile.</div>` : ''}
           <div class="row wrap gap-24">
             <div class="mouse-map">
               <svg aria-hidden="true" width="200" height="300" viewBox="0 0 200 300" fill="none">

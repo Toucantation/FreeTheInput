@@ -1,7 +1,7 @@
 // @ts-check
 // Home screen: connected devices and the profile grid.
 
-import { TILE_COLORS, newProfile, profileArt, uniqueName } from '../model.js';
+import { TILE_COLORS, newProfile, profileArt, recognizedSummary, uniqueName } from '../model.js';
 import { batteryBadge, esc, icon, keyboardSvg, mouseSvg } from '../ui.js';
 
 /**
@@ -40,6 +40,7 @@ export const devicesView = {
             <div class="stack gap-4">
               <span class="eyebrow">${d.kind === 'mouse' ? 'Mouse' : 'Keyboard'}</span>
               <h3>${esc(d.name)}</h3>
+              ${recognizedSummary(d) ? `<span class="muted small" title="From libratbag's device list. FreeTheInput can't control this device yet.">${esc(recognizedSummary(d))}</span>` : ''}
             </div>
             ${batteryBadge(d.battery)}
           </div>

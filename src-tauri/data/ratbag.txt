@@ -1,0 +1,213 @@
+# Mice and keyboards known to libratbag (https://github.com/libratbag/libratbag),
+# from its data/devices files at 1aec93b2f81036014063fb8a9ac194a1c71bdec8 2026-11-22.
+# Rebuilt with make_ratbag.py. libratbag's license:
+#
+# Copyright © 2015-2017 Red Hat, Inc.
+# Copyright © 2015 David Herrmann <dh.herrmann@gmail.com>
+#
+# Permission is hereby granted, free of charge, to any person obtaining a
+# copy of this software and associated documentation files (the "Software"),
+# to deal in the Software without restriction, including without limitation
+# the rights to use, copy, modify, merge, publish, distribute, sublicense,
+# and/or sell copies of the Software, and to permit persons to whom the
+# Software is furnished to do so, subject to the following conditions:
+#
+# The above copyright notice and this permission notice (including the next
+# paragraph) shall be included in all copies or substantial portions of the
+# Software.
+#
+# THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+# IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+# FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+# THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+# LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+# FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+# DEALINGS IN THE SOFTWARE.
+#
+bluetooth:046d:b012	mouse	hidpp20	Logitech MX Master						
+bluetooth:046d:b013	mouse	hidpp20	Logitech MX Anywhere 2						
+bluetooth:046d:b015	mouse	hidpp20	Logitech M720						
+bluetooth:046d:b017	mouse	hidpp20	Logitech MX Master						
+bluetooth:046d:b018	mouse	hidpp20	Logitech MX Anywhere 2						
+bluetooth:046d:b019	mouse	hidpp20	Logitech MX Master 2S						
+bluetooth:046d:b01a	mouse	hidpp20	Logitech MX Anywhere 2S						
+bluetooth:046d:b01b	mouse	hidpp20	Logitech M585/M590						
+bluetooth:046d:b01c	mouse	hidpp20	Logitech G603						
+bluetooth:046d:b01d	mouse	hidpp20	Logitech MX Ergo						
+bluetooth:046d:b01e	mouse	hidpp20	Logitech MX Master						
+bluetooth:046d:b01f	mouse	hidpp20	Logitech MX Anywhere 2						
+bluetooth:046d:b020	mouse	hidpp20	Logitech MX Vertical						
+bluetooth:046d:b023	mouse	hidpp20	Logitech MX Master 3						
+bluetooth:046d:b024	mouse	hidpp20	Logitech G604						
+bluetooth:046d:b025	mouse	hidpp20	Logitech MX Anywhere 3						
+bluetooth:046d:b02d	mouse	hidpp20	Logitech MX Anywhere 3B						
+bluetooth:046d:b02e	mouse	hidpp20	Logitech G705						
+bluetooth:046d:b034	mouse	hidpp20	Logitech MX Master 3S						
+bluetooth:046d:b035	mouse	hidpp20	Logitech MX Master 3S for Business						
+bluetooth:046d:b037	mouse	hidpp20	Logitech MX Anywhere 3S						
+bluetooth:046d:b042	mouse	hidpp20	Logitech MX Master 4						
+bluetooth:046d:b35f	keyboard	hidpp20	Logitech G915 TKL						
+usb:046d:0a87	other	hidpp20	Logitech G935						
+usb:046d:0a89	mouse	hidpp20	Logitech G635	0					
+usb:046d:0ab5	mouse	hidpp20	Logitech G733 Gaming Headset	0					
+usb:046d:0afe	mouse	hidpp20	Logitech G733 Gaming Headset	0					
+usb:046d:101b	mouse	hidpp10	Logitech M705						
+usb:046d:1028	mouse	hidpp10	Logitech M570						
+usb:046d:400a	mouse	hidpp20	Logitech M325						
+usb:046d:4011	mouse	hidpp20	Logitech Wireless Touchpad						
+usb:046d:402c	mouse	hidpp20	Logitech G602						
+usb:046d:4041	mouse	hidpp20	Logitech MX Master						
+usb:046d:404a	mouse	hidpp20	Logitech MX Anywhere 2						
+usb:046d:4052	mouse	hidpp20	Logitech M545						
+usb:046d:4053	mouse	hidpp20	Logitech G900						
+usb:046d:405d	mouse	hidpp20	Logitech G403 Wireless						
+usb:046d:405e	mouse	hidpp20	Logitech M720						
+usb:046d:405f	other	hidpp20	Logitech G Powerplay						
+usb:046d:4060	mouse	hidpp20	Logitech MX Master						
+usb:046d:4063	mouse	hidpp20	Logitech MX Anywhere 2						
+usb:046d:4067	mouse	hidpp20	Logitech G903						
+usb:046d:4069	mouse	hidpp20	Logitech MX Master 2S						
+usb:046d:406a	mouse	hidpp20	Logitech MX Anywhere 2S						
+usb:046d:406b	mouse	hidpp20	Logitech M585/M590						
+usb:046d:406c	mouse	hidpp20	Logitech G603						
+usb:046d:406d	mouse	hidpp20	Logitech Marathon M705						
+usb:046d:406f	mouse	hidpp20	Logitech MX Ergo						
+usb:046d:4070	mouse	hidpp20	Logitech G703						
+usb:046d:4071	mouse	hidpp20	Logitech MX Master						
+usb:046d:4072	mouse	hidpp20	Logitech MX Anywhere 2						
+usb:046d:4074	mouse	hidpp20	Logitech Gaming Mouse G305		0				
+usb:046d:4079	mouse	hidpp20	Logitech G Pro Wireless						
+usb:046d:407b	mouse	hidpp20	Logitech MX Vertical						
+usb:046d:407f	mouse	hidpp20	Logitech G502 Hero Wireless						
+usb:046d:4082	mouse	hidpp20	Logitech MX Master 3						
+usb:046d:4085	mouse	hidpp20	Logitech G604						
+usb:046d:4086	mouse	hidpp20	Logitech G703 Hero						
+usb:046d:4087	mouse	hidpp20	Logitech G903 Hero						
+usb:046d:4090	mouse	hidpp20	Logitech MX Anywhere 3						
+usb:046d:4093	mouse	hidpp20	Logitech G Pro X Wireless Superlight						
+usb:046d:4099	mouse	hidpp20	Logitech G502 X PLUS						
+usb:046d:409d	mouse	hidpp20	Logitech G705						
+usb:046d:409f	mouse	hidpp20	Logitech G502 X Wireless						
+usb:046d:4101	mouse	hidpp20	Logitech T650						
+usb:046d:c041	mouse	hidpp10	G5			400	2000		
+usb:046d:c048	mouse	hidpp10	Logitech G9		1	200	3200		
+usb:046d:c049	mouse	hidpp10	Logitech G5			400	2000		
+usb:046d:c066	mouse	hidpp10	G9x [Original]		1	200	5700	50	
+usb:046d:c068	mouse	hidpp10	Logitech G500			0	5700	23.53	
+usb:046d:c06b	mouse	hidpp10	Logitech G700			0	5700	23.53	
+usb:046d:c077	mouse	hidpp20	Logitech MX Vertical						
+usb:046d:c07c	mouse	hidpp10	Logitech G700s			0	8200	50	
+usb:046d:c07d	mouse	hidpp20	Logitech G502 Proteus Core						
+usb:046d:c07e	mouse	hidpp20	Logitech G402 Gaming Mouse						
+usb:046d:c07f	mouse	hidpp20	Logitech Gaming Mouse G302						
+usb:046d:c080	mouse	hidpp20	Logitech Gaming Mouse G303						
+usb:046d:c081	mouse	hidpp20	Logitech G900						
+usb:046d:c082	mouse	hidpp20	Logitech G403 Wireless						
+usb:046d:c083	mouse	hidpp20	Logitech G403						
+usb:046d:c084	mouse	hidpp20	Logitech Gaming Mouse G102/G103/G203						
+usb:046d:c085	mouse	hidpp20	Logitech Gaming Mouse G Pro						
+usb:046d:c086	mouse	hidpp20	Logitech G903						
+usb:046d:c087	mouse	hidpp20	Logitech G703						
+usb:046d:c088	mouse	hidpp20	Logitech G Pro Wireless						
+usb:046d:c08a	mouse	hidpp20	Logitech MX Vertical						
+usb:046d:c08b	mouse	hidpp20	Logitech G502 Hero						
+usb:046d:c08c	mouse	hidpp20	Logitech Gaming Mouse G Pro						
+usb:046d:c08d	mouse	hidpp20	Logitech G502 Hero Wireless						
+usb:046d:c08e	mouse	hidpp20	MX518						
+usb:046d:c08f	mouse	hidpp20	Logitech G403 Hero						
+usb:046d:c090	mouse	hidpp20	Logitech G703 Hero						
+usb:046d:c091	mouse	hidpp20	Logitech G903 Hero						
+usb:046d:c092	mouse	hidpp20	Logitech Gaming Mouse G102/G103/G203						
+usb:046d:c093	mouse	hidpp20	Logitech M500s						
+usb:046d:c094	mouse	hidpp20	Logitech G Pro X Wireless Superlight						
+usb:046d:c095	mouse	hidpp20	Logitech G502 X PLUS						
+usb:046d:c096	mouse	hidpp20	Logitech G705						
+usb:046d:c097	mouse	hidpp20	Logitech G303 Shroud Edition						
+usb:046d:c098	mouse	hidpp20	Logitech G502 X Wireless						
+usb:046d:c099	mouse	hidpp20	Logitech G502 X						
+usb:046d:c09d	mouse	hidpp20	Logitech Gaming Mouse G102/G103/G203						
+usb:046d:c246	mouse	logitech_g300	Logitech G300						
+usb:046d:c249	mouse	hidpp10	Logitech G9x [Call of Duty MW3 Edition]			0	5700	23.53	
+usb:046d:c24a	mouse	logitech_g600	Logitech G600						
+usb:046d:c24e	mouse	hidpp10	Logitech G500s			0	8200	50	
+usb:046d:c332	mouse	hidpp20	Logitech G502 Proteus Spectrum						
+usb:046d:c335	keyboard	hidpp20	Logitech G910						
+usb:046d:c339	keyboard	hidpp20	Logitech G PRO Keyboard						
+usb:046d:c33a	keyboard	hidpp20	Logitech G413						
+usb:046d:c33c	keyboard	hidpp20	Logitech G513						
+usb:046d:c33e	keyboard	hidpp20	Logitech G915						
+usb:046d:c33f	keyboard	hidpp20	Logitech G815						
+usb:046d:c343	keyboard	hidpp20	Logitech G915 TKL						
+usb:046d:c51a	mouse	hidpp10	Logitech G7						
+usb:046d:c531	mouse	hidpp10	Logitech G700			0	5700	23.53	
+usb:04d9:fa58	mouse	marsgaming	Mars Gaming MM4						
+usb:0b05:1816	mouse	asus	ASUS ROG GX860 Buzzard Mouse	10	0	100	8200	100	
+usb:0b05:1845	mouse	asus	ASUS ROG Gladius II	9	3	100	12000	100	
+usb:0b05:1846	mouse	asus	ASUS ROG Pugio	10	3	100	7200	100	
+usb:0b05:1847	mouse	asus	ASUS ROG Strix Impact	6	1	100	5000	100	
+usb:0b05:1877	mouse	asus	ASUS ROG Gladius II Origin	8	3	100	12000	100	
+usb:0b05:18b4	mouse	asus	ASUS ROG Strix Carry	8	0	100	7200	100	1
+usb:0b05:18cd	mouse	asus	ASUS ROG Gladius II Origin PNK LTD	8	3	100	12000	100	
+usb:0b05:18e1	mouse	asus	ASUS ROG Strix Impact II	8	3	200	6200	100	
+usb:0b05:18e3	mouse	asus	ASUS ROG Chakram	5	3	100	16000	100	1
+usb:0b05:18e5	mouse	asus	ASUS ROG Chakram	5	3	100	16000	100	1
+usb:0b05:1947	mouse	asus	ASUS ROG Strix Impact II Wireless	8	3	100	16000	100	1
+usb:0b05:1949	mouse	asus	ASUS ROG Strix Impact II Wireless	8	3	100	16000	100	1
+usb:0b05:1958	mouse	asus	ASUS ROG Chakram Core	5	3	100	16000	100	
+usb:0b05:195c	mouse	asus	ASUS ROG Keris	8	2	100	16000	100	
+usb:0b05:195e	mouse	asus	ASUS ROG Keris Wireless	8	2	100	16000	100	1
+usb:0b05:1960	mouse	asus	ASUS ROG Keris Wireless	8	2	100	16000	100	1
+usb:0b05:1977	mouse	asus	ASUS ROG Spatha X	14	3	100	19000	50	1
+usb:0b05:1979	mouse	asus	ASUS ROG Spatha X	14	3	100	19000	50	1
+usb:0b05:1a03	mouse	asus	ASUS TUF GAMING M4 AIR	6	0	100	16000	100	
+usb:0b05:1a18	mouse	asus	ASUS ROG Chakram X	14	3	100	36000	100	1
+usb:0b05:1a1a	mouse	asus	ASUS ROG Chakram X	14	3	100	36000	100	1
+usb:0b05:1a66	mouse	asus	ASUS ROG Keris Wireless AimPoint	7	1	100	36000	50	1
+usb:0b05:1a68	mouse	asus	ASUS ROG Keris Wireless AimPoint	7	1	100	36000	50	1
+usb:0b05:1a88	mouse	asus	ASUS ROG Strix Impact III	8	2	100	12000	50	
+usb:0b05:1a92	mouse	asus	ASUS ROG Harpe Wireless	5	1	100	36000	50	1
+usb:0b05:1a9b	mouse	asus	ASUSTeK TUF GAMING M3 GEN II	8	1	100	8000	100	
+usb:0b05:1ace	mouse	asus	ASUS ROG Omni Receiver						
+usb:0b05:1ad7	mouse	asus	ASUS ROG Strix Impact III Wireless	8	1	100	36000	50	1
+usb:0b05:1c56	mouse	asus	ASUS TUF GAMING MINI WL MOUSE MIKU	8	1	100	12000	100	1
+usb:0b05:1c57	mouse	asus	ASUS TUF GAMING MINI WL MOUSE MIKU	8	1	100	12000	100	1
+usb:1038:1366	mouse	steelseries	SteelSeries Kinzu V2 Pro Edition	3	0	400	3200		
+usb:1038:1369	mouse	steelseries	SteelSeries Sensei Raw	8	1	90	5670	90	
+usb:1038:1378	mouse	steelseries	SteelSeries Kinzu V2	3	0	400	3200		
+usb:1038:1384	mouse	steelseries	SteelSeries Rival	6	2	50	6500	50	
+usb:1038:1388	mouse	steelseries	SteelSeries Kinzu V3	3	0	250	4000		
+usb:1038:1392	mouse	steelseries	SteelSeries Rival	6	2	50	6500	50	
+usb:1038:1394	mouse	steelseries	SteelSeries Rival	6	2	50	6500	50	
+usb:1038:1702	mouse	steelseries	SteelSeries Rival 100/105	0	1	250	4000		
+usb:1038:170a	mouse	steelseries	SteelSeries Rival 100/105	0	1	250	4000		
+usb:1038:170b	mouse	steelseries	SteelSeries Rival 100/105	0	1	250	4000		
+usb:1038:170c	mouse	steelseries	SteelSeries Rival 100/105	0	1	250	4000		
+usb:1038:1710	mouse	steelseries	SteelSeries Rival	6	2	50	6500	50	
+usb:1038:1712	mouse	steelseries	SteelSeries Rival	6	2	50	6500	50	
+usb:1038:1714	mouse	steelseries	SteelSeries Rival	6	2	50	6500	50	
+usb:1038:1716	mouse	steelseries	SteelSeries Rival	6	2	50	6500	50	
+usb:1038:1718	mouse	steelseries	SteelSeries Rival	6	2	50	6500	50	
+usb:1038:171a	mouse	steelseries	SteelSeries Rival	6	2	50	6500	50	
+usb:1038:171c	mouse	steelseries	SteelSeries Rival	6	2	50	6500	50	
+usb:1038:1720	mouse	steelseries	SteelSeries Rival 310	6	2	100	12000	100	
+usb:1038:1722	mouse	steelseries	SteelSeries Sensei 310	8	2	100	12000	100	
+usb:1038:1724	mouse	steelseries	SteelSeries Rival 600	7	8	100	12000	100	
+usb:1038:1726	mouse	steelseries	SteelSeries Rival 650 Wireless	0	0	100	12000	100	
+usb:1038:172b	mouse	steelseries	SteelSeries Rival 650 Wireless	0	0	100	12000	100	
+usb:1038:1814	mouse	steelseries	SteelSeries Rival 100/105	0	1	250	4000		
+usb:1d50:616a	mouse	openinput	openinput						
+usb:1e7d:2dbe	mouse	roccat-kone-pure	Roccat Kone Pure						
+usb:1e7d:2dc2	mouse	roccat-kone-pure	Roccat Kone Pure						
+usb:1e7d:2dcb	mouse	roccat-kone-pure	Roccat Kone Pure						
+usb:1e7d:2e22	mouse	roccat	Roccat Kone XTD						
+usb:1e7d:2e24	mouse	roccat-kone-emp	Roccat Kone EMP						
+usb:1ea7:4011	mouse	etekcity	Etekcity Scroll Alpha						
+usb:258a:0012	mouse	sinowealth_nubwo	Nubwo x7 spectrum						
+usb:258a:0027	mouse	sinowealth	SinoWealth Generic Mouse (0027)						
+usb:258a:0029	mouse	sinowealth	SinoWealth Generic Mouse (0029)						
+usb:258a:0033	mouse	sinowealth	Glorious Model D						
+usb:258a:0036	mouse	sinowealth	Glorious Model O/O-						
+usb:258a:0051	mouse	sinowealth	Sinowealth Generic Mouse (0051)						
+usb:258a:1007	mouse	sinowealth	SinoWealth Generic Mouse (1007)						
+usb:28da:3101	mouse	gskill	G.Skill MX-780						
+usb:3794:a000	mouse	sinowealth	Glorious Model O Eternal						

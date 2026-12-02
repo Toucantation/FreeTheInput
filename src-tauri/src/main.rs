@@ -20,6 +20,7 @@ mod model;
 mod notify;
 mod openrgb;
 mod portable;
+mod ratbag;
 mod reactive;
 mod single;
 mod store;

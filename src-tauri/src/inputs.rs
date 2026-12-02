@@ -4,6 +4,7 @@
 //! one device usually has several, so they're grouped by device.
 
 use crate::devices::DeviceKind;
+use crate::ratbag;
 use crate::usbids;
 
 /// How a device is connected.
@@ -51,6 +52,11 @@ pub struct InputDevice {
     pub name: String,
     pub manufacturer: String,
     pub bus: Bus,
+    /// The product name the device reports itself ("USB Receiver", say),
+    /// before it's made better from the lists.
+    pub reported: String,
+    /// What libratbag knows about it.
+    pub known: Option<&'static ratbag::Known>,
 }
 
 impl InputDevice {
@@ -150,6 +156,9 @@ pub fn group(collections: &[Collection]) -> Vec<InputDevice> {
         if manufacturer.is_empty() && bus == Bus::Usb {
             manufacturer = usbids::vendor(c.vendor_id).unwrap_or_default();
         }
+        // libratbag's names are the ones on the box ("ASUS ROG Chakram").
+        let known = ratbag::lookup(bus, c.vendor_id, c.product_id);
+        let listed = known.map(|k| k.name.to_string()).or(listed);
         let generic = product.is_empty() || usbids::is_generic(&product);
         let base = match (&listed, generic) {
             (_, false) => product.clone(),
@@ -165,6 +174,7 @@ pub fn group(collections: &[Collection]) -> Vec<InputDevice> {
                 }
             }
         };
+        let told = known.and_then(|k| k.kind);
         let has = |k: DeviceKind| same.iter().any(|o| o.kind == k);
         let lower = format!("{product} {base}").to_lowercase();
         let named_keyboard = lower.contains("keyboard") || lower.contains("kbd");
@@ -174,6 +184,8 @@ pub fn group(collections: &[Collection]) -> Vec<InputDevice> {
             .iter()
             .any(|w| lower.contains(w));
         let kinds: Vec<DeviceKind> = match (has(DeviceKind::Keyboard), has(DeviceKind::Mouse)) {
+            // libratbag says which it is.
+            (true, true) if told.is_some() => told.into_iter().collect(),
             (true, true) if named_keyboard && !named_mouse => vec![DeviceKind::Keyboard],
             (true, true) if named_mouse && !named_keyboard => vec![DeviceKind::Mouse],
             (true, true) if named_combo => vec![DeviceKind::Keyboard, DeviceKind::Mouse],
@@ -214,6 +226,8 @@ pub fn group(collections: &[Collection]) -> Vec<InputDevice> {
                 name,
                 manufacturer: manufacturer.clone(),
                 bus,
+                reported: product.clone(),
+                known,
             });
         }
     }
@@ -348,6 +362,30 @@ mod tests {
                 ("Bluetooth keyboard", ""),
             ]
         );
+    }
+
+    #[test]
+    fn libratbag_names_and_kinds() {
+        use DeviceKind::{Keyboard, Mouse};
+        let at = |kind, interface, product: &str| Collection {
+            interface,
+            manufacturer: String::new(),
+            ..c(0x0b05, 0x18e3, kind, product, Bus::Usb)
+        };
+        // An ASUS ROG Chakram with a generic name and its keyboard part
+        // first: libratbag says it's a mouse, and its name.
+        let found = group(&[at(Keyboard, 0, "USB Gaming Mouse"), at(Mouse, 1, "")]);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].kind, Mouse);
+        assert_eq!(found[0].name, "ASUS ROG Chakram");
+        assert_eq!(found[0].reported, "USB Gaming Mouse");
+        assert_eq!(found[0].manufacturer, "ASUSTek Computer");
+        let k = found[0].known.expect("known");
+        assert_eq!((k.protocol(), k.dpi_max), ("ASUS", Some(16000)));
+        // Its own real name is kept.
+        let found = group(&[at(Mouse, 0, "ROG CHAKRAM")]);
+        assert_eq!(found[0].name, "ROG CHAKRAM");
+        assert!(found[0].known.is_some());
     }
 
     #[test]
