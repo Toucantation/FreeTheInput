@@ -131,6 +131,7 @@ fn main() {
             commands::logitech_listen,
             commands::logitech_recipe,
             commands::cooling_status,
+            commands::cooling_present,
             commands::gkey_learn_start,
             commands::gkey_learn_heard,
             commands::gkey_learn_stop,

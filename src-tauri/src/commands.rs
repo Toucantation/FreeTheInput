@@ -201,6 +201,15 @@ pub fn app_info(app: tauri::AppHandle, state: State<'_, AppState>) -> AppInfo {
     }
 }
 
+/// Whether a Corsair Commander is plugged in (the Fans & Lighting page is
+/// only listed then).
+#[tauri::command]
+pub async fn cooling_present() -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(logitech::corsair_present)
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// Every Corsair Commander and what it reports: fans, temperatures, LEDs.
 #[tauri::command]
 pub async fn cooling_status(force: Option<bool>) -> Result<Vec<crate::corsair::Commander>, String> {

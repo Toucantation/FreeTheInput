@@ -66,6 +66,7 @@ p { margin: 0; line-height: 1.5; }
 /* Sidebar nav */
 .nav { display: flex; flex-direction: column; gap: 4px; }
 .nav a { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 14px; border-radius: var(--radius-sm); color: var(--muted-2); text-decoration: none; font-weight: 500; }
+.nav a[hidden] { display: none; }
 .nav a:hover { color: #fff; background: #12161F; }
 .nav a[aria-current="page"] { background: var(--raised); color: #fff; font-weight: 600; }
 .nav a[aria-current="page"] svg { color: var(--accent); }

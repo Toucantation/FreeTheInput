@@ -124,8 +124,26 @@ async function rescan(force = false) {
   } catch (err) {
     toast(`Couldn't look for devices: ${err}`, 'error');
   }
+  await showFansNav();
   render();
   scheduleApply();
+}
+
+/**
+ * Lists Fans & Lighting in the sidebar only when a Corsair Commander is
+ * plugged in (or FreeTheInput runs one); the page itself still opens from
+ * its address.
+ */
+async function showFansNav() {
+  const link = document.querySelector('.nav a[data-nav="cooling"]');
+  if (!(link instanceof HTMLElement)) return;
+  let present = true;
+  try {
+    present = (await api.coolingPresent()) || ctx.store.settings.corsairControl === true;
+  } catch {
+    // Unknown: keep it listed.
+  }
+  link.hidden = !present;
 }
 
 /** Sends the active profile to the devices, at most a few times a second. */
