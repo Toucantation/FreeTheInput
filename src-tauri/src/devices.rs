@@ -392,9 +392,17 @@ pub fn apply(
             Err(err) => log.push(format!("OpenRGB: {err}")),
         }
     }
-    // Corsair Commanders: the profile's fan speeds (only written when they
-    // change).
-    log.extend(crate::fans::apply(&profile.fans));
+    // Corsair Commanders: run by FreeTheInput (lighting, speeds, readings),
+    // or the profile's fan speeds written into them (only when they change).
+    if settings.corsair_control {
+        crate::corsair_live::set(Some(crate::corsair_live::Wanted {
+            look: lighting_request(&profile.fan_lighting),
+            fans: profile.fans.clone(),
+        }));
+    } else {
+        crate::corsair_live::set(None);
+        log.extend(crate::fans::apply(&profile.fans));
+    }
     if settings.demo_devices {
         log.extend(demo_apply_log(profile));
     }

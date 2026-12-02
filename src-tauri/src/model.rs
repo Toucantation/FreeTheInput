@@ -69,6 +69,9 @@ pub struct AppSettings {
     /// mode still works while its button is held).
     pub always_dpi: bool,
     pub always_dpi_value: u32,
+    /// FreeTheInput runs Corsair Commanders itself while it's open: the fan
+    /// lighting, the fan speeds and live readings (no blinking).
+    pub corsair_control: bool,
     /// How the keyboard is drawn in Map Keybinds; None until its size has
     /// been picked. Now only used for Logitech keyboards without their own
     /// entry in `keyboard_layouts` (it's what earlier versions saved).
@@ -155,6 +158,7 @@ impl Default for AppSettings {
             gkeys_as_fkeys: false,
             always_dpi: false,
             always_dpi_value: 800,
+            corsair_control: false,
             keyboard_layout: None,
             keyboard_layouts: std::collections::BTreeMap::new(),
         }
@@ -301,6 +305,10 @@ pub struct Profile {
     /// corsair::Commander). A Commander not listed keeps its own settings.
     #[serde(default)]
     pub fans: std::collections::BTreeMap<String, u8>,
+    /// The lighting of the fans on Corsair Commanders (when FreeTheInput
+    /// runs them, Settings: corsair_control).
+    #[serde(default)]
+    pub fan_lighting: Lighting,
 }
 
 /// Most Commanders a profile keeps a fan speed for.
@@ -327,6 +335,7 @@ impl Profile {
             keyboard: KeyboardSettings::default(),
             macros: Vec::new(),
             fans: std::collections::BTreeMap::new(),
+            fan_lighting: Lighting::default(),
         }
     }
 
@@ -342,6 +351,7 @@ impl Profile {
         for p in self.fans.values_mut() {
             *p = (*p).clamp(crate::corsair::MIN_PERCENT, 100);
         }
+        self.fan_lighting.normalize();
         self.name = self.name.trim().to_string();
         if self.name.is_empty() {
             self.name = "Untitled profile".to_string();
