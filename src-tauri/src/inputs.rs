@@ -4,6 +4,7 @@
 //! one device usually has several, so they're grouped by device.
 
 use crate::devices::DeviceKind;
+use crate::usbids;
 
 /// How a device is connected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,8 +122,51 @@ pub fn group(collections: &[Collection]) -> Vec<InputDevice> {
             .find(|p| !p.is_empty())
             .unwrap_or("")
             .to_string();
+        // Bluetooth wins: some systems list a Bluetooth device's collections
+        // with an unknown bus too.
+        let bus = if same.iter().any(|o| o.bus == Bus::Bluetooth) {
+            Bus::Bluetooth
+        } else if same.iter().any(|o| o.bus == Bus::Usb) {
+            Bus::Usb
+        } else {
+            Bus::Other
+        };
+        // The USB ID list names devices that don't name themselves (or only
+        // say "USB Receiver"). Only for USB: Bluetooth ids can be from
+        // another list.
+        let listed = if bus == Bus::Usb {
+            usbids::product(c.vendor_id, c.product_id)
+                .filter(|n| !usbids::is_generic(n))
+                .map(|n| n.replace(" [", " (").replace(']', ")"))
+        } else {
+            None
+        };
+        let mut manufacturer = same
+            .iter()
+            .map(|o| o.manufacturer.trim())
+            .find(|m| !m.is_empty())
+            .unwrap_or("")
+            .to_string();
+        if manufacturer.is_empty() && bus == Bus::Usb {
+            manufacturer = usbids::vendor(c.vendor_id).unwrap_or_default();
+        }
+        let generic = product.is_empty() || usbids::is_generic(&product);
+        let base = match (&listed, generic) {
+            (_, false) => product.clone(),
+            (Some(l), true) => l.clone(),
+            (None, true) if product.is_empty() || manufacturer.is_empty() => product.clone(),
+            // "USB Receiver" from Logitech: "Logitech USB Receiver".
+            (None, true) => {
+                let first = manufacturer.split_whitespace().next().unwrap_or("");
+                if product.to_lowercase().contains(&first.to_lowercase()) {
+                    product.clone()
+                } else {
+                    format!("{manufacturer} {product}")
+                }
+            }
+        };
         let has = |k: DeviceKind| same.iter().any(|o| o.kind == k);
-        let lower = product.to_lowercase();
+        let lower = format!("{product} {base}").to_lowercase();
         let named_keyboard = lower.contains("keyboard") || lower.contains("kbd");
         let named_mouse = lower.contains("mouse") || lower.contains("trackball");
         // A receiver or dongle can really be a keyboard and a mouse at once.
@@ -142,27 +186,12 @@ pub fn group(collections: &[Collection]) -> Vec<InputDevice> {
             (false, false) => Vec::new(),
         };
         let both = kinds.len() > 1;
-        // Bluetooth wins: some systems list a Bluetooth device's collections
-        // with an unknown bus too.
-        let bus = if same.iter().any(|o| o.bus == Bus::Bluetooth) {
-            Bus::Bluetooth
-        } else if same.iter().any(|o| o.bus == Bus::Usb) {
-            Bus::Usb
-        } else {
-            Bus::Other
-        };
-        let manufacturer = same
-            .iter()
-            .map(|o| o.manufacturer.trim())
-            .find(|m| !m.is_empty())
-            .unwrap_or("")
-            .to_string();
         for kind in kinds {
             let what = match kind {
                 DeviceKind::Keyboard => "keyboard",
                 DeviceKind::Mouse => "mouse",
             };
-            let name = if product.is_empty() {
+            let name = if base.is_empty() {
                 let maker = if manufacturer.is_empty() {
                     match bus {
                         Bus::Bluetooth => "Bluetooth",
@@ -174,9 +203,9 @@ pub fn group(collections: &[Collection]) -> Vec<InputDevice> {
                 };
                 format!("{maker} {what}")
             } else if both {
-                format!("{product} ({what})")
+                format!("{base} ({what})")
             } else {
-                product.clone()
+                base.clone()
             };
             out.push(InputDevice {
                 vendor_id: c.vendor_id,
@@ -248,8 +277,8 @@ mod tests {
             vec![
                 ("BlackWidow Keyboard", Keyboard),
                 ("Rival 3 Gaming Mouse", Mouse),
-                ("2.4G Receiver (keyboard)", Keyboard),
-                ("2.4G Receiver (mouse)", Mouse),
+                ("Maker 2.4G Receiver (keyboard)", Keyboard),
+                ("Maker 2.4G Receiver (mouse)", Mouse),
                 ("Maker keyboard", Keyboard),
                 ("K120 Keyboard", Keyboard),
             ]
@@ -279,6 +308,46 @@ mod tests {
         // Not known (Bluetooth): the first listed.
         let found = group(&[at(Mouse, -1, "MX Thing"), at(Keyboard, -1, "MX Thing")]);
         assert_eq!((found.len(), found[0].kind), (1, Mouse));
+    }
+
+    #[test]
+    fn usb_ids_name_devices_that_dont_name_themselves() {
+        use DeviceKind::{Keyboard, Mouse};
+        let blank = |vid, pid, kind, product: &str, bus| Collection {
+            manufacturer: String::new(),
+            ..c(vid, pid, kind, product, bus)
+        };
+        let found = group(&[
+            // No name at all: the list's name and maker.
+            blank(0x046d, 0xc52b, Keyboard, "", Bus::Usb),
+            blank(0x046d, 0xc52b, Mouse, "", Bus::Usb),
+            // "USB Receiver": the list knows better.
+            c(0x046d, 0xc53a, Mouse, "USB Receiver", Bus::Usb),
+            // A real name is kept.
+            c(0x046d, 0xc232, Keyboard, "G915 X", Bus::Usb),
+            // Not in the list: the maker from the list, then what it is.
+            blank(0x046d, 0xfffe, Keyboard, "", Bus::Usb),
+            // Generic name, not in the list: the maker in front.
+            c(0x1234, 0x5678, Keyboard, "Gaming Keyboard", Bus::Usb),
+            // Bluetooth ids aren't looked up.
+            blank(0x046d, 0xc539, Keyboard, "", Bus::Bluetooth),
+        ]);
+        let names: Vec<(&str, &str)> = found
+            .iter()
+            .map(|d| (d.name.as_str(), d.manufacturer.as_str()))
+            .collect();
+        assert_eq!(
+            names,
+            vec![
+                ("Unifying Receiver (keyboard)", "Logitech"),
+                ("Unifying Receiver (mouse)", "Logitech"),
+                ("PowerPlay Wireless Charging System", "Maker"),
+                ("G915 X", "Maker"),
+                ("Logitech keyboard", "Logitech"),
+                ("Maker Gaming Keyboard", "Maker"),
+                ("Bluetooth keyboard", ""),
+            ]
+        );
     }
 
     #[test]
