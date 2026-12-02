@@ -142,6 +142,8 @@ jobs:
           path: dist/*-setup.exe
           archive: false
           if-no-files-found: error
+          # Test downloads only: the "Latest build" release keeps main's.
+          retention-days: 14
 
       - name: Upload Windows installer (.msi)
         if: runner.os == 'Windows'
@@ -150,6 +152,8 @@ jobs:
           path: dist/*.msi
           archive: false
           if-no-files-found: error
+          # Test downloads only: the "Latest build" release keeps main's.
+          retention-days: 14
 
       - name: Upload Windows portable (.zip)
         if: runner.os == 'Windows'
@@ -158,6 +162,8 @@ jobs:
           path: dist/FreeTheInput-portable-windows-x64.zip
           archive: false
           if-no-files-found: error
+          # Test downloads only: the "Latest build" release keeps main's.
+          retention-days: 14
 
       - name: Upload Linux package (.deb)
         if: runner.os == 'Linux'
@@ -166,6 +172,8 @@ jobs:
           path: dist/*.deb
           archive: false
           if-no-files-found: error
+          # Test downloads only: the "Latest build" release keeps main's.
+          retention-days: 14
 
       - name: Upload Linux package (.rpm)
         if: runner.os == 'Linux'
@@ -174,6 +182,8 @@ jobs:
           path: dist/*.rpm
           archive: false
           if-no-files-found: error
+          # Test downloads only: the "Latest build" release keeps main's.
+          retention-days: 14
 
       - name: Upload Linux AppImage
         if: runner.os == 'Linux'
@@ -182,6 +192,8 @@ jobs:
           path: dist/*.AppImage
           archive: false
           if-no-files-found: error
+          # Test downloads only: the "Latest build" release keeps main's.
+          retention-days: 14
 
       - name: Upload Linux portable (.tar.gz)
         if: runner.os == 'Linux'
@@ -190,6 +202,8 @@ jobs:
           path: dist/FreeTheInput-portable-linux-x86_64.tar.gz
           archive: false
           if-no-files-found: error
+          # Test downloads only: the "Latest build" release keeps main's.
+          retention-days: 14
 
       # Bundle for the "Latest build" release job below (kept for one day).
       - name: Hand files to the release job
