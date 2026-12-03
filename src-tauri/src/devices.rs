@@ -66,6 +66,22 @@ pub struct Device {
     /// Which source found it: "logitech", "openrgb", "hid" (any other
     /// keyboard or mouse) or "demo".
     pub source: String,
+    /// What libratbag's list says about a device FreeTheInput only knows is
+    /// there (a "hid" one).
+    pub recognized: Option<Recognized>,
+}
+
+/// A device that's in libratbag's list: what it has and which protocol it
+/// speaks, though FreeTheInput can't control it yet.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Recognized {
+    /// Whose protocol: "ASUS", "SteelSeries", "Logitech", …
+    pub protocol: String,
+    pub buttons: Option<u8>,
+    /// Lighting zones.
+    pub leds: Option<u8>,
+    pub wireless: bool,
 }
 
 /// A battery reading, for the device cards.
@@ -239,7 +255,9 @@ pub fn scan(settings: &AppSettings, state: &SourceState, force: bool) -> DeviceS
     for d in inputs::group(&collections) {
         let logitech_direct = settings.logitech_enabled
             && d.vendor_id == logitech::VENDOR_ID
-            && (direct_ids.contains(&d.product_id) || logitech::is_receiver(d.product_id, &d.name));
+            && (direct_ids.contains(&d.product_id)
+                || (logitech::is_receiver(d.product_id, &d.name)
+                    || logitech::is_receiver(d.product_id, &d.reported)));
         let lower = d.name.to_lowercase();
         let shown_already = devices.iter().any(|x: &Device| {
             let other = x.name.to_lowercase();
@@ -437,9 +455,9 @@ fn input_device(d: &inputs::InputDevice) -> Device {
             inputs::Bus::Bluetooth => "bluetooth".into(),
             inputs::Bus::Other => "other".into(),
         },
-        max_dpi: None,
-        min_dpi: None,
-        dpi_step: None,
+        max_dpi: d.known.and_then(|k| k.dpi_max),
+        min_dpi: d.known.and_then(|k| k.dpi_min),
+        dpi_step: d.known.and_then(|k| k.dpi_step),
         polling_rates: Vec::new(),
         buttons: Vec::new(),
         supports_lighting: false,
@@ -451,6 +469,12 @@ fn input_device(d: &inputs::InputDevice) -> Device {
         battery: None,
         simulated: false,
         source: "hid".into(),
+        recognized: d.known.map(|k| Recognized {
+            protocol: k.protocol().into(),
+            buttons: k.buttons,
+            leds: k.leds,
+            wireless: k.wireless,
+        }),
     }
 }
 
@@ -501,6 +525,7 @@ fn logitech_device(f: &logitech::Found) -> Device {
         }),
         simulated: false,
         source: "logitech".into(),
+        recognized: None,
     }
 }
 
@@ -572,6 +597,7 @@ fn openrgb_devices(
             battery: None,
             simulated: false,
             source: "openrgb".into(),
+            recognized: None,
         });
     }
     Ok((devices, other, skipped))
@@ -669,6 +695,7 @@ pub fn demo_mouse() -> Device {
         battery: None,
         simulated: true,
         source: "demo".into(),
+        recognized: None,
     }
 }
 
@@ -692,6 +719,7 @@ pub fn demo_keyboard() -> Device {
         battery: None,
         simulated: true,
         source: "demo".into(),
+        recognized: None,
     }
 }
 

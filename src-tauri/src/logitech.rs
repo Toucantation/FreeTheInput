@@ -2303,9 +2303,19 @@ pub fn diagnostics() -> String {
             .filter(|c| c.vendor_id == d.vendor_id && c.product_id == d.product_id)
             .map(|c| format!("{:?}@{}", c.kind, c.interface))
             .collect();
+        // Where the name came from, when it isn't the device's own.
+        let reported = if d.reported != d.name {
+            format!(" (reports \"{}\")", d.reported)
+        } else {
+            String::new()
+        };
+        let known = d
+            .known
+            .map(|k| format!(" · libratbag: {} ({})", k.name, k.driver))
+            .unwrap_or_default();
         let _ = writeln!(
             out,
-            "  {:?} · {} · {:04x}:{:04x} · {:?} · parts {}{hidden}",
+            "  {:?} · {}{reported} · {:04x}:{:04x} · {:?} · parts {}{known}{hidden}",
             d.kind,
             d.name,
             d.vendor_id,
