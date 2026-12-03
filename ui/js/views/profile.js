@@ -2,7 +2,7 @@
 // Edit Profile: name, linked game, and the per-device actions.
 
 import * as api from '../api.js';
-import { TILE_COLORS, clone, forgetProfileInMacros, profileArt, shrinkPicture, uid, uniqueName } from '../model.js';
+import { TILE_COLORS, clone, forgetProfileInMacros, profileArt, shortName, shrinkPicture, uid, uniqueName } from '../model.js';
 import { esc, icon, keyboardSvg, mouseSvg, toast, toggle } from '../ui.js';
 import { colorWheelHtml, hexToHsv, hsvToHex, mountColorWheel, showColor } from '../colorwheel.js';
 
@@ -185,7 +185,7 @@ export const profileView = {
       return `<section class="device-column" aria-labelledby="dev-h-${n}">
           <div class="stack gap-4" style="align-items:center;text-align:center">
             <span class="eyebrow">${d.kind === 'mouse' ? 'Mouse' : 'Keyboard'}</span>
-            <h2 id="dev-h-${n}" style="font-weight:500">${esc(d.name)}</h2>
+            <h2 id="dev-h-${n}" style="font-weight:500" title="${esc(d.name)}">${esc(shortName(d.name))}</h2>
           </div>
           <div class="device-art">${art}</div>
           <div class="card">

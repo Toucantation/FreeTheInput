@@ -659,3 +659,25 @@ export function profileArt(p, esc) {
   const icon = p.art.startsWith('data:image/png') || p.art.startsWith('data:image/x-icon');
   return `<img class="${icon ? 'art-icon' : 'art-cover'}" src="${esc(p.art)}" alt="">`;
 }
+
+/** Words that describe a device rather than name it. */
+const DESCRIBING = new Set([
+  'lightspeed', 'lightsync', 'wireless', 'wired', 'gaming', 'mouse', 'keyboard', 'mechanical',
+  'optical', 'rgb', 'w/', 'with', 'bluetooth', 'usb',
+]);
+
+/**
+ * A device's name without the words that only describe it, for cards:
+ * "G903 LIGHTSPEED Wireless Gaming Mouse w/ HERO" → "G903". Kept whole when
+ * what's left wouldn't say which model it is ("BlackWidow Keyboard", say).
+ * @param {string} name
+ */
+export function shortName(name) {
+  const words = name.trim().split(/\s+/);
+  const cut = words.findIndex((w) => DESCRIBING.has(w.toLowerCase()));
+  if (cut <= 0) return name.trim();
+  const kept = words.slice(0, cut);
+  // "G903" or "G PRO" names a model; "Maker" or "BlackWidow" alone may not.
+  if (kept.length < 2 && !/\d/.test(kept[0])) return name.trim();
+  return kept.join(' ');
+}

@@ -3,7 +3,7 @@
 
 import {
   DEFAULT_MOUSE_BUTTONS, MEDIA_FUNCTIONS, MOUSE_FUNCTIONS,
-  allMacros, codeLabel, describeAction, getBinding, keyName, recognizedSummary, setBinding,
+  allMacros, codeLabel, describeAction, getBinding, keyName, recognizedSummary, setBinding, shortName,
 } from '../model.js';
 import { gkeyLearnHeard, gkeyLearnStart, gkeyLearnStop, onMouseButton } from '../api.js';
 import { keyboardMap, layoutKeys } from '../keyboard-layout.js';
@@ -135,7 +135,7 @@ function devicePicker(ctx, kind) {
   if (all.length < 2) return '';
   const current = picked(ctx, kind);
   return `<select class="input" style="width:auto;min-height:36px" data-change="pick-${kind}" aria-label="Which ${kind}">${all
-    .map((d) => `<option value="${esc(d.id)}"${current && d.id === current.id ? ' selected' : ''}>${esc(d.name)}</option>`)
+    .map((d) => `<option value="${esc(d.id)}"${current && d.id === current.id ? ' selected' : ''}>${esc(shortName(d.name))}</option>`)
     .join('')}</select>`;
 }
 
@@ -352,7 +352,7 @@ export const keybindsView = {
       left = `
         <section class="card" aria-labelledby="btns-h">
           <div class="card-head"><h2 id="btns-h">Buttons</h2><span class="row wrap gap-12" style="align-items:center">${devicePicker(ctx, 'mouse')}<span class="muted small">${logitech && takeover ? 'Pick a button, or press it on your mouse' : 'Pick a button to change it'}</span></span></div>
-          ${mouse && mouse.source === 'hid' ? `<div class="notice">FreeTheInput recognizes your ${esc(mouse.name)}${recognizedSummary(mouse) ? ` (${esc(recognizedSummary(mouse))})` : ''}, but can't change its buttons yet. Changes made here are saved in the profile.</div>` : ''}
+          ${mouse && mouse.source === 'hid' ? `<div class="notice">FreeTheInput recognizes your ${esc(shortName(mouse.name))}${recognizedSummary(mouse) ? ` (${esc(recognizedSummary(mouse))})` : ''}, but can't change its buttons yet. Changes made here are saved in the profile.</div>` : ''}
           <div class="row wrap gap-24">
             <div class="mouse-map">
               <svg aria-hidden="true" width="200" height="300" viewBox="0 0 200 300" fill="none">
