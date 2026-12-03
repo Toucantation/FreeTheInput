@@ -309,6 +309,56 @@ pub struct Profile {
     /// runs them, Settings: corsair_control).
     #[serde(default)]
     pub fan_lighting: Lighting,
+    /// Commanders (by key) whose fans follow the graphics card's
+    /// temperature (while FreeTheInput runs them), along `gpu_curve`. Their
+    /// entry in `fans` is kept for when they're set back to a fixed speed.
+    #[serde(default)]
+    pub fans_follow_gpu: std::collections::BTreeSet<String>,
+    #[serde(default)]
+    pub gpu_curve: GpuCurve,
+}
+
+/// Fan speed by graphics card temperature: `quiet_percent` up to
+/// `quiet_temp`, rising in a straight line to `full_percent` at `full_temp`
+/// and above.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GpuCurve {
+    pub quiet_temp: u8,
+    pub quiet_percent: u8,
+    pub full_temp: u8,
+    pub full_percent: u8,
+}
+
+impl Default for GpuCurve {
+    fn default() -> Self {
+        GpuCurve {
+            quiet_temp: 50,
+            quiet_percent: 30,
+            full_temp: 80,
+            full_percent: 100,
+        }
+    }
+}
+
+impl GpuCurve {
+    /// The fan speed for a temperature.
+    pub fn percent(&self, celsius: f32) -> u8 {
+        let (t0, t1) = (f32::from(self.quiet_temp), f32::from(self.full_temp));
+        let (p0, p1) = (f32::from(self.quiet_percent), f32::from(self.full_percent));
+        let f = ((celsius - t0) / (t1 - t0).max(1.0)).clamp(0.0, 1.0);
+        let pct = (p0 + (p1 - p0) * f).round() as u8;
+        pct.clamp(crate::corsair::MIN_PERCENT, 100)
+    }
+
+    /// Sensible values: 30–95 °C with the full point at least 5 °C above
+    /// the quiet one, speeds from the minimum to 100 %, full ≥ quiet.
+    pub fn normalize(&mut self) {
+        self.quiet_temp = self.quiet_temp.clamp(30, 90);
+        self.full_temp = self.full_temp.clamp(self.quiet_temp + 5, 95);
+        self.quiet_percent = self.quiet_percent.clamp(crate::corsair::MIN_PERCENT, 100);
+        self.full_percent = self.full_percent.clamp(self.quiet_percent, 100);
+    }
 }
 
 /// Most Commanders a profile keeps a fan speed for.
@@ -336,6 +386,8 @@ impl Profile {
             macros: Vec::new(),
             fans: std::collections::BTreeMap::new(),
             fan_lighting: Lighting::default(),
+            fans_follow_gpu: std::collections::BTreeSet::new(),
+            gpu_curve: GpuCurve::default(),
         }
     }
 
@@ -352,6 +404,12 @@ impl Profile {
             *p = (*p).clamp(crate::corsair::MIN_PERCENT, 100);
         }
         self.fan_lighting.normalize();
+        self.fans_follow_gpu
+            .retain(|k| !k.trim().is_empty() && k.len() <= 200);
+        while self.fans_follow_gpu.len() > MAX_FAN_CONTROLLERS {
+            self.fans_follow_gpu.pop_last();
+        }
+        self.gpu_curve.normalize();
         self.name = self.name.trim().to_string();
         if self.name.is_empty() {
             self.name = "Untitled profile".to_string();
@@ -948,5 +1006,39 @@ mod tests {
         });
         store.normalize();
         assert!(store.shared_macros.is_empty());
+    }
+
+    #[test]
+    fn gpu_curve_speeds() {
+        let c = GpuCurve::default();
+        assert_eq!(c.percent(20.0), 30);
+        assert_eq!(c.percent(50.0), 30);
+        assert_eq!(c.percent(65.0), 65);
+        assert_eq!(c.percent(80.0), 100);
+        assert_eq!(c.percent(95.0), 100);
+        // Never below the minimum.
+        let low = GpuCurve {
+            quiet_percent: 0,
+            ..c
+        };
+        assert_eq!(low.percent(20.0), crate::corsair::MIN_PERCENT);
+    }
+
+    #[test]
+    fn gpu_curve_is_kept_sensible() {
+        let mut c = GpuCurve {
+            quiet_temp: 70,
+            quiet_percent: 90,
+            full_temp: 60,
+            full_percent: 40,
+        };
+        c.normalize();
+        assert_eq!((c.quiet_temp, c.full_temp), (70, 75));
+        assert_eq!((c.quiet_percent, c.full_percent), (90, 90));
+        let mut p = Profile::new("a", "A");
+        p.fans_follow_gpu.insert(" ".into());
+        p.fans_follow_gpu.insert("0c2a:X".into());
+        p.normalize();
+        assert_eq!(p.fans_follow_gpu.len(), 1);
     }
 }

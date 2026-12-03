@@ -83,7 +83,48 @@
  * @property {Macro[]} macros
  * @property {Lighting} [fanLighting]  The lighting of the fans on Corsair Commanders (when FreeTheInput runs them).
  * @property {Record<string, number>} [fans]  Fan speed in percent per Corsair Commander (by its key); one not listed keeps its own settings.
+ * @property {string[]} [fansFollowGpu]  Commanders (by key) whose fans follow the graphics card's temperature, along gpuCurve.
+ * @property {GpuCurve} [gpuCurve]
  */
+
+/**
+ * Fan speed by graphics card temperature: quietPercent up to quietTemp,
+ * rising in a straight line to fullPercent at fullTemp and above.
+ * @typedef {Object} GpuCurve
+ * @property {number} quietTemp     °C
+ * @property {number} quietPercent
+ * @property {number} fullTemp      °C
+ * @property {number} fullPercent
+ */
+
+/** @returns {GpuCurve} */
+export function defaultGpuCurve() {
+  return { quietTemp: 50, quietPercent: 30, fullTemp: 80, fullPercent: 100 };
+}
+
+/**
+ * The fan speed for a temperature (as FreeTheInput sets it: never below 25 %).
+ * @param {GpuCurve} c
+ * @param {number} celsius
+ */
+export function gpuCurvePercent(c, celsius) {
+  const f = Math.min(1, Math.max(0, (celsius - c.quietTemp) / Math.max(1, c.fullTemp - c.quietTemp)));
+  return Math.min(100, Math.max(25, Math.round(c.quietPercent + (c.fullPercent - c.quietPercent) * f)));
+}
+
+/**
+ * Keeps a curve sensible, as the app does: 30–95 °C with the full point at
+ * least 5 °C above the quiet one, 25–100 %, full speed at least the quiet one.
+ * @param {GpuCurve} c
+ */
+export function normalizeGpuCurve(c) {
+  const clamp = (/** @type {number} */ v, /** @type {number} */ lo, /** @type {number} */ hi) => Math.min(hi, Math.max(lo, Math.round(v)));
+  c.quietTemp = clamp(c.quietTemp, 30, 90);
+  c.fullTemp = clamp(c.fullTemp, c.quietTemp + 5, 95);
+  c.quietPercent = clamp(c.quietPercent, 25, 100);
+  c.fullPercent = clamp(c.fullPercent, c.quietPercent, 100);
+  return c;
+}
 
 /**
  * @typedef {Object} AppSettings
@@ -282,6 +323,8 @@ export function newProfile(name, color = TILE_COLORS[0]) {
     macros: [],
     fans: {},
     fanLighting: defaultLighting(),
+    fansFollowGpu: [],
+    gpuCurve: defaultGpuCurve(),
   };
 }
 

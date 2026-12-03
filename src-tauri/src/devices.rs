@@ -416,10 +416,20 @@ pub fn apply(
         crate::corsair_live::set(Some(crate::corsair_live::Wanted {
             lighting: profile.fan_lighting.clone(),
             fans: profile.fans.clone(),
+            follow_gpu: profile.fans_follow_gpu.clone(),
+            curve: profile.gpu_curve,
         }));
     } else {
         crate::corsair_live::set(None);
-        log.extend(crate::fans::apply(&profile.fans));
+        // Following the graphics card needs FreeTheInput running the fans:
+        // without it, those Commanders keep their own settings.
+        let fixed: std::collections::BTreeMap<String, u8> = profile
+            .fans
+            .iter()
+            .filter(|(k, _)| !profile.fans_follow_gpu.contains(*k))
+            .map(|(k, v)| (k.clone(), *v))
+            .collect();
+        log.extend(crate::fans::apply(&fixed));
     }
     if settings.demo_devices {
         log.extend(demo_apply_log(profile));

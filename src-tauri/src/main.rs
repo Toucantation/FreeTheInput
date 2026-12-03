@@ -10,6 +10,7 @@ mod crashlog;
 mod devices;
 mod fans;
 mod games;
+mod gpu;
 mod hidpp;
 mod inject;
 mod inputs;
@@ -134,6 +135,7 @@ fn main() {
             commands::logitech_recipe,
             commands::cooling_status,
             commands::cooling_present,
+            commands::gpu_status,
             commands::gkey_learn_start,
             commands::gkey_learn_heard,
             commands::gkey_learn_stop,
