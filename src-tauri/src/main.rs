@@ -25,6 +25,7 @@ mod single;
 mod store;
 mod switcher;
 mod tray;
+mod usbids;
 mod watcher;
 
 use tauri::{Manager, WebviewWindowBuilder};
