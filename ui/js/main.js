@@ -194,6 +194,48 @@ function focusKey(el) {
   return handler ? `${handler}|${d.index || ''}|${d.input || ''}|${d.value || ''}` : '';
 }
 
+/** Text fields whose typing (and cursor) survive a redraw. */
+const TEXT_TYPES = ['text', 'search', 'url', 'tel', 'email', 'password', 'number'];
+
+/**
+ * What's being typed in the focused text field: its text, its cursor and the
+ * value it was drawn with (fields save when you leave them, so a redraw in
+ * between, e.g. a battery reading coming in, would put the old text back).
+ * @param {Element | null} el
+ */
+function typingIn(el) {
+  const text = (el instanceof HTMLInputElement && TEXT_TYPES.includes(el.type)) || el instanceof HTMLTextAreaElement;
+  if (!text) return null;
+  const f = /** @type {HTMLInputElement | HTMLTextAreaElement} */ (el);
+  let start = null;
+  let end = null;
+  let dir = /** @type {'forward'|'backward'|'none'|undefined} */ (undefined);
+  try {
+    start = f.selectionStart;
+    end = f.selectionEnd;
+    dir = f.selectionDirection || undefined;
+  } catch {
+    // Number fields have no cursor to read.
+  }
+  return { value: f.value, drawn: f.defaultValue, start, end, dir };
+}
+
+/**
+ * Puts back what was being typed, unless the saved value itself changed.
+ * @param {Element | null} el
+ * @param {ReturnType<typeof typingIn>} t
+ */
+function keepTyping(el, t) {
+  if (!t || !((el instanceof HTMLInputElement && TEXT_TYPES.includes(el.type)) || el instanceof HTMLTextAreaElement)) return;
+  if (el.value === t.drawn && t.value !== t.drawn) el.value = t.value;
+  if (t.start === null || t.end === null) return;
+  try {
+    el.setSelectionRange(t.start, t.end, t.dir);
+  } catch {
+    // Number fields have no cursor to set.
+  }
+}
+
 /** @param {string} key */
 function findFocus(key) {
   if (!key) return null;
@@ -216,6 +258,7 @@ function render() {
   const pageScroll = [viewRoot.scrollTop, document.scrollingElement ? document.scrollingElement.scrollTop : 0];
   const boxScroll = sameScreen ? [...viewRoot.querySelectorAll(KEEP_SCROLL)].map((b) => b.scrollTop) : [];
   const focused = sameScreen ? focusKey(document.activeElement) : '';
+  const typing = sameScreen ? typingIn(document.activeElement) : null;
   currentView = r.view;
   ctx.params = r.params;
   ctx.query = r.query;
@@ -235,7 +278,10 @@ function render() {
     viewRoot.scrollTop = pageScroll[0];
     if (document.scrollingElement) document.scrollingElement.scrollTop = pageScroll[1];
     const again = findFocus(focused);
-    if (again instanceof HTMLElement) again.focus({ preventScroll: true });
+    if (again instanceof HTMLElement) {
+      again.focus({ preventScroll: true });
+      keepTyping(again, typing);
+    }
   }
   unmount = currentView.mount ? currentView.mount(viewRoot, ctx) : undefined;
 
