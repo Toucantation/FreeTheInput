@@ -210,6 +210,14 @@ pub async fn cooling_present() -> Result<bool, String> {
         .map_err(|e| e.to_string())
 }
 
+/// The hottest graphics card's temperature (NVIDIA), for fans that follow it.
+#[tauri::command]
+pub async fn gpu_status() -> Result<crate::gpu::GpuTemp, String> {
+    tauri::async_runtime::spawn_blocking(crate::gpu::read)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// Every Corsair Commander and what it reports: fans, temperatures, LEDs.
 #[tauri::command]
 pub async fn cooling_status(force: Option<bool>) -> Result<Vec<crate::corsair::Commander>, String> {

@@ -120,6 +120,16 @@ export async function coolingPresent() {
 }
 
 /**
+ * The hottest graphics card's temperature (NVIDIA), for fans that follow it.
+ * Throws why it can't be read. The browser preview shows a pretend card.
+ * @returns {Promise<{name: string, celsius: number}>}
+ */
+export async function gpuStatus() {
+  if (isDesktop) return invoke('gpu_status');
+  return { name: 'NVIDIA GeForce RTX 4080', celsius: Math.round(62 + Math.sin(Date.now() / 20000) * 12) };
+}
+
+/**
  * Every Corsair Commander plugged in and its fan speeds and temperatures.
  * The browser preview shows a pretend Commander Core XT.
  * @param {boolean} [force] read again even if read a moment ago

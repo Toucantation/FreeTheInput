@@ -8,7 +8,7 @@
 // lighting itself).
 
 import * as api from '../api.js';
-import { EFFECTS, MAX_COLORS, SWATCHES, defaultLighting } from '../model.js';
+import { EFFECTS, MAX_COLORS, SWATCHES, defaultGpuCurve, defaultLighting, gpuCurvePercent, normalizeGpuCurve } from '../model.js';
 import { esc, toggle } from '../ui.js';
 
 /** The lowest fan speed that can be set (corsair::MIN_PERCENT). */
@@ -71,7 +71,7 @@ function controlCards(ctx) {
         <div class="row between gap-16">
           <div class="stack gap-4">
             <h2 id="run-h" style="font-size:20px">Run the fans from FreeTheInput</h2>
-            <span class="muted small" style="max-width:720px">While FreeTheInput is open it runs your Commander Core XTs: their fan lighting (below, per profile), their fan speeds (a profile's speed, or the controller's own settings) and live readings, with no blinking. When FreeTheInput closes, they go back to their own lighting and fan settings. Switching this on or off makes the lights blink once.</span>
+            <span class="muted small" style="max-width:720px">While FreeTheInput is open it runs your Commander Core XTs: their fan lighting (below, per profile), their fan speeds (a profile's fixed speed, following the graphics card's temperature, or the controller's own settings) and live readings, with no blinking. When FreeTheInput closes, they go back to their own lighting and fan settings. Switching this on or off makes the lights blink once.</span>
           </div>
           ${toggle({ action: 'run-fans', checked: on, labelledBy: 'run-h' })}
         </div>
@@ -135,6 +135,10 @@ function controlCards(ctx) {
 const cooling = {
   /** @type {import('../api.js').Commander[]} */
   list: [],
+  /** The graphics card's temperature, or why it can't be read. */
+  /** @type {{name: string, celsius: number} | null} */
+  gpu: null,
+  gpuError: '',
   /** When they were read (ms), 0 = not yet. */
   readAt: 0,
   reading: false,
@@ -154,6 +158,16 @@ async function read(ctx, force, quiet = false) {
     cooling.list = await api.coolingStatus(force);
   } catch {
     cooling.list = [];
+  }
+  // The graphics card only matters when a controller follows it.
+  if (followsGpu(ctx)) {
+    try {
+      cooling.gpu = await api.gpuStatus();
+      cooling.gpuError = '';
+    } catch (e) {
+      cooling.gpu = null;
+      cooling.gpuError = String(e);
+    }
   }
   cooling.readAt = Date.now();
   cooling.reading = false;
@@ -181,26 +195,78 @@ function rgbPortName(c, port) {
 }
 
 /**
+ * The active profile.
+ * @param {import('../main.js').Ctx} ctx
+ */
+function activeProfile(ctx) {
+  return ctx.store.profiles.find((x) => x.id === ctx.store.activeProfileId) || ctx.store.profiles[0];
+}
+
+/**
+ * Whether any controller in the active profile follows the graphics card.
+ * @param {import('../main.js').Ctx} ctx
+ */
+function followsGpu(ctx) {
+  const p = activeProfile(ctx);
+  return Boolean(p && p.fansFollowGpu && p.fansFollowGpu.length);
+}
+
+/**
+ * The active profile's graphics card fan curve (added if missing).
+ * @param {import('../model.js').Profile} p
+ */
+function gpuCurve(p) {
+  if (!p.gpuCurve) p.gpuCurve = defaultGpuCurve();
+  return p.gpuCurve;
+}
+
+/**
+ * How a Commander's fan speed is set in a profile.
+ * @param {import('../model.js').Profile} profile
+ * @param {string} key
+ * @returns {'own'|'fixed'|'gpu'}
+ */
+function fanMode(profile, key) {
+  if (profile.fansFollowGpu && profile.fansFollowGpu.includes(key)) return 'gpu';
+  return profile.fans && typeof profile.fans[key] === 'number' ? 'fixed' : 'own';
+}
+
+/**
+ * What the graphics card is at now, and the speed it gives.
+ * @param {import('../model.js').Profile} profile
+ */
+function gpuNow(profile) {
+  if (cooling.gpu) {
+    return `${esc(cooling.gpu.name)} at <b>${Math.round(cooling.gpu.celsius)}&nbsp;°C</b> → fans at <b>${gpuCurvePercent(gpuCurve(profile), cooling.gpu.celsius)}&nbsp;%</b>`;
+  }
+  if (cooling.gpuError) return `Can't read the graphics card: ${esc(cooling.gpuError)} Until it can be read, these fans keep the controller's own settings.`;
+  return 'Reading the graphics card…';
+}
+
+/**
  * The fan speed control for one Commander, saved in the active profile.
  * @param {import('../api.js').Commander} c
  * @param {import('../model.js').Profile} profile
  * @param {number} n  card number, for unique ids
+ * @param {boolean} live  FreeTheInput runs the fans
  */
-function speedControl(c, profile, n) {
+function speedControl(c, profile, n, live) {
   if (!c.key) return '';
+  const mode = fanMode(profile, c.key);
   const set = profile.fans ? profile.fans[c.key] : undefined;
-  const on = typeof set === 'number';
-  const value = on ? set : 50;
-  return `
-        <div class="stack gap-12 fan-speed">
-          <div class="row between gap-12">
-            <div class="stack gap-4">
-              <span class="label" id="fan-l-${n}">Fan speed in the ${esc(profile.name)} profile</span>
-              <span class="muted small">${on ? `All fans on this controller run at ${value} % while this profile is active.` : 'Off: the controller keeps its own fan settings in this profile.'}</span>
-            </div>
-            ${toggle({ action: 'fan-toggle', checked: on, labelledBy: `fan-l-${n}`, extra: `data-key="${esc(c.key)}"` })}
-          </div>
-          ${on ? `
+  const value = typeof set === 'number' ? set : 50;
+  const modes = [
+    { value: 'own', label: "Controller's own" },
+    { value: 'fixed', label: 'Fixed speed' },
+    { value: 'gpu', label: 'Follow the GPU' },
+  ];
+  const seg = `<div class="seg" style="align-self:flex-start" role="radiogroup" aria-labelledby="fan-l-${n}">${modes.map((m) => `<button type="button" role="radio" aria-checked="${m.value === mode}" data-action="fan-mode" data-key="${esc(c.key)}" data-value="${m.value}">${m.label}</button>`).join('')}</div>`;
+  let body = '';
+  if (mode === 'own') {
+    body = '<span class="muted small">The controller keeps its own fan settings in this profile.</span>';
+  } else if (mode === 'fixed') {
+    body = `
+          <span class="muted small">All fans on this controller run at ${value} % while this profile is active.</span>
           <div class="row wrap gap-8">
             ${PRESETS.map((p) => `<button type="button" class="btn small ${p.value === value ? 'primary' : ''}" data-action="fan-preset" data-key="${esc(c.key)}" data-value="${p.value}">${p.label} ${p.value} %</button>`).join('')}
           </div>
@@ -208,8 +274,70 @@ function speedControl(c, profile, n) {
             <input id="fan-range-${n}" type="range" min="${MIN_PERCENT}" max="100" step="5" value="${value}" aria-label="Fan speed in percent"
               data-input="fan-live" data-change="fan-percent" data-key="${esc(c.key)}" data-out="fan-out-${n}">
             <b id="fan-out-${n}" class="fan-percent">${value} %</b>
-          </div>` : ''}
+          </div>`;
+  } else {
+    body = live
+      ? `<span class="muted small">The fans on this controller speed up as the graphics card heats up, along the curve above. ${gpuNow(profile)}</span>`
+      : '<div class="notice">Following the GPU needs FreeTheInput running the fans: turn on <b>Run the fans from FreeTheInput</b> above. Until then this controller keeps its own settings.</div>';
+  }
+  return `
+        <div class="stack gap-12 fan-speed">
+          <span class="label" id="fan-l-${n}">Fan speed in the ${esc(profile.name)} profile</span>
+          ${seg}
+          ${body}
         </div>`;
+}
+
+/**
+ * The graphics card fan curve of the active profile, while a controller
+ * follows it: two points (quiet, full) with a straight line between.
+ * @param {import('../main.js').Ctx} ctx
+ */
+function curveCard(ctx) {
+  if (!running(ctx) || !followsGpu(ctx)) return '';
+  const profile = activeProfile(ctx);
+  const c = gpuCurve(profile);
+  // A small drawing of the curve, 20–100 °C across, 0–100 % up.
+  const W = 360;
+  const H = 120;
+  const x = (/** @type {number} */ t) => Math.round(((Math.min(100, Math.max(20, t)) - 20) / 80) * W);
+  const y = (/** @type {number} */ p) => Math.round(H - (p / 100) * H);
+  const line = `0,${y(c.quietPercent)} ${x(c.quietTemp)},${y(c.quietPercent)} ${x(c.fullTemp)},${y(c.fullPercent)} ${W},${y(c.fullPercent)}`;
+  const dot = cooling.gpu
+    ? `<circle cx="${x(cooling.gpu.celsius)}" cy="${y(gpuCurvePercent(c, cooling.gpu.celsius))}" r="6" fill="var(--accent, #C6F432)"></circle>`
+    : '';
+  /** @param {string} field @param {string} label @param {number} min @param {number} max @param {string} unit */
+  const slider = (field, label, min, max, unit) => `
+          <label class="stack gap-4" style="min-width:200px;flex:1">
+            <span class="muted small">${label}</span>
+            <span class="slider-row">
+              <input type="range" min="${min}" max="${max}" step="1" value="${c[/** @type {keyof import('../model.js').GpuCurve} */ (field)]}" aria-label="${label}"
+                data-input="fan-live" data-unit="${unit}" data-out="curve-${field}" data-change="gpu-curve" data-field="${field}">
+              <b id="curve-${field}" class="fan-percent">${c[/** @type {keyof import('../model.js').GpuCurve} */ (field)]}${unit}</b>
+            </span>
+          </label>`;
+  return `
+      <section class="card stack gap-16" aria-labelledby="curve-h">
+        <div class="stack gap-4">
+          <h2 id="curve-h" style="font-size:20px">Following the GPU in the ${esc(profile.name)} profile</h2>
+          <span class="muted small" style="max-width:720px">Fans that follow the GPU run at the quiet speed up to the quiet temperature, then rise in a straight line to the full speed at the full temperature. Small changes of a degree or two don't change them. ${gpuNow(profile)}</span>
+        </div>
+        <svg viewBox="-8 -8 ${W + 16} ${H + 16}" width="100%" style="max-width:${W + 16}px;height:auto" role="img"
+          aria-label="Fan speed ${c.quietPercent} % up to ${c.quietTemp} °C, rising to ${c.fullPercent} % at ${c.fullTemp} °C">
+          <rect x="0" y="0" width="${W}" height="${H}" fill="none" stroke="currentColor" stroke-opacity="0.15"></rect>
+          <polyline points="${line}" fill="none" stroke="var(--accent, #C6F432)" stroke-width="3" stroke-linejoin="round"></polyline>
+          ${dot}
+        </svg>
+        <div class="row wrap gap-16">
+          ${slider('quietTemp', 'Quiet up to', 30, 90, ' °C')}
+          ${slider('quietPercent', 'Quiet speed', MIN_PERCENT, 100, ' %')}
+        </div>
+        <div class="row wrap gap-16">
+          ${slider('fullTemp', 'Full from', 35, 95, ' °C')}
+          ${slider('fullPercent', 'Full speed', MIN_PERCENT, 100, ' %')}
+        </div>
+        <div><button type="button" class="btn small" data-action="gpu-curve-reset">Back to 30 % up to 50 °C, 100 % from 80 °C</button></div>
+      </section>`;
 }
 
 /**
@@ -217,8 +345,9 @@ function speedControl(c, profile, n) {
  * @param {string} title
  * @param {import('../model.js').Profile} profile
  * @param {number} n
+ * @param {boolean} live  FreeTheInput runs the fans
  */
-function card(c, title, profile, n) {
+function card(c, title, profile, n, live) {
   const fans = c.fans.map((f) => {
     const leds = c.rgbPorts[f.fan];
     return `
@@ -253,7 +382,7 @@ function card(c, title, profile, n) {
         <div class="fan-tiles">${fans}</div>
         <div class="fan-tiles">${temps}</div>
         ${other ? `<span class="muted small">${esc(other)}</span>` : ''}
-        ${speedControl(c, profile, n)}`}
+        ${speedControl(c, profile, n, live)}`}
       </article>`;
 }
 
@@ -283,7 +412,7 @@ export const coolingView = {
     const seen = /** @type {Record<string, number>} */ ({});
     const cards = cooling.list.map((c, i) => {
       seen[c.name] = (seen[c.name] || 0) + 1;
-      return card(c, `Corsair ${c.name}${count[c.name] > 1 ? ` ${seen[c.name]}` : ''}`, profile, i);
+      return card(c, `Corsair ${c.name}${count[c.name] > 1 ? ` ${seen[c.name]}` : ''}`, profile, i, running(ctx));
     }).join('');
 
     const when = cooling.readAt ? new Date(cooling.readAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }) : '';
@@ -299,8 +428,9 @@ export const coolingView = {
           ${when ? `<span class="muted">Read at ${esc(when)}</span>` : ''}
         </div>
         ${controlCards(ctx)}
+        ${curveCard(ctx)}
         <p class="muted" style="max-width:760px;margin:0">${running(ctx)
-          ? 'Fan speeds update every few seconds. Each profile can set a fan speed per controller; without one, the controller keeps its own settings.'
+          ? 'Fan speeds update every few seconds. Each profile sets the fan speed per controller: the controller\'s own settings, a fixed speed, or following the graphics card\'s temperature.'
           : "Each profile can set a fan speed per controller; it's written into the controller, which keeps it on its own, and a profile without one gives the controller its own settings back. Speeds are read the first time you open this page and when you press Refresh. Reading or changing a controller makes its lights blink for a moment, unless FreeTheInput runs the fans (above)."}</p>
         <div class="stack gap-16">${cards || empty}</div>
       </section>`;
@@ -324,13 +454,35 @@ export const coolingView = {
     'cooling-refresh'(_el, ctx) {
       read(ctx, true);
     },
-    async 'fan-toggle'(el, ctx) {
+    async 'fan-mode'(el, ctx) {
       const key = el.dataset.key;
+      const mode = el.dataset.value;
       const p = ctx.store.profiles.find((x) => x.id === ctx.store.activeProfileId);
-      if (!key || !p) return;
+      if (!key || !p || !['own', 'fixed', 'gpu'].includes(mode || '')) return;
       p.fans = p.fans || {};
-      if (typeof p.fans[key] === 'number') delete p.fans[key];
-      else p.fans[key] = 50;
+      p.fansFollowGpu = (p.fansFollowGpu || []).filter((k) => k !== key);
+      if (mode === 'own') delete p.fans[key];
+      if (mode === 'fixed' && typeof p.fans[key] !== 'number') p.fans[key] = 50;
+      if (mode === 'gpu') {
+        p.fansFollowGpu.push(key);
+        gpuCurve(p);
+      }
+      await ctx.commit();
+      if (mode === 'gpu') read(ctx, false, true);
+    },
+    async 'gpu-curve'(el, ctx) {
+      const p = ctx.store.profiles.find((x) => x.id === ctx.store.activeProfileId);
+      const field = /** @type {keyof import('../model.js').GpuCurve} */ (el.dataset.field);
+      if (!p || !['quietTemp', 'quietPercent', 'fullTemp', 'fullPercent'].includes(field)) return;
+      const c = gpuCurve(p);
+      c[field] = Number(/** @type {HTMLInputElement} */ (el).value);
+      normalizeGpuCurve(c);
+      await ctx.commit();
+    },
+    async 'gpu-curve-reset'(_el, ctx) {
+      const p = ctx.store.profiles.find((x) => x.id === ctx.store.activeProfileId);
+      if (!p) return;
+      p.gpuCurve = defaultGpuCurve();
       await ctx.commit();
     },
     async 'fan-preset'(el, ctx) {

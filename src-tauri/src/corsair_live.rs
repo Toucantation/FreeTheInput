@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use crate::corsair::{self, Commander};
 use crate::logitech;
-use crate::model::{Effect, Lighting};
+use crate::model::{Effect, GpuCurve, Lighting};
 use crate::openrgb::parse_hex;
 
 /// What the profile wants.
@@ -28,6 +28,28 @@ pub struct Wanted {
     pub lighting: Lighting,
     /// Fan speed in percent by Commander key; others keep their own.
     pub fans: BTreeMap<String, u8>,
+    /// Commanders whose fans follow the graphics card's temperature, along
+    /// `curve` (their own settings while it can't be read).
+    pub follow_gpu: std::collections::BTreeSet<String>,
+    pub curve: GpuCurve,
+}
+
+/// A temperature change smaller than this doesn't change the fans, so they
+/// don't rise and fall with every degree.
+const GPU_STEP: f32 = 3.0;
+
+/// The temperature the fans go by, from the one just read: it only moves
+/// when the reading is GPU_STEP away (or crosses the curve's ends).
+pub fn settle(used: Option<f32>, now: Option<f32>, curve: &GpuCurve) -> Option<f32> {
+    let now = now?;
+    let Some(used) = used else { return Some(now) };
+    let (quiet, full) = (f32::from(curve.quiet_temp), f32::from(curve.full_temp));
+    let crossed = (now >= full && used < full) || (now <= quiet && used > quiet);
+    if crossed || (now - used).abs() >= GPU_STEP {
+        Some(now)
+    } else {
+        Some(used)
+    }
 }
 
 struct Runner {
@@ -260,6 +282,16 @@ pub fn render(l: &Lighting, t: f32, leds: &[Option<u16>]) -> Vec<u8> {
 
 /// The speeds to send: the profile's for every fan port, or the
 /// controller's own per port.
+/// The speed a Commander's fans should run at: following the graphics card,
+/// fixed, or (None) their own settings.
+pub fn fan_percent(w: &Wanted, key: &str, gpu_percent: Option<u8>) -> Option<u8> {
+    if w.follow_gpu.contains(key) {
+        gpu_percent
+    } else {
+        w.fans.get(key).copied()
+    }
+}
+
 pub fn speeds_for(wanted: Option<u8>, own: &[u8], ports: usize) -> Vec<(u8, u8)> {
     (0..ports)
         .map(|p| {
@@ -370,7 +402,7 @@ fn take_new(running: &mut Vec<Live>, failed: &mut BTreeMap<String, Instant>) {
 }
 
 /// One round for one Commander: colors, speeds, readings.
-fn tick(l: &mut Live, w: &Wanted, t: f32) -> Result<(), String> {
+fn tick(l: &mut Live, w: &Wanted, t: f32, gpu_percent: Option<u8>) -> Result<(), String> {
     let colors = render(&w.lighting, t, &l.status.rgb_ports);
     let keepalive = due(l.colors_at, Duration::from_millis(1000));
     if !colors.is_empty() && (colors != l.sent_colors || keepalive) {
@@ -381,7 +413,7 @@ fn tick(l: &mut Live, w: &Wanted, t: f32) -> Result<(), String> {
         l.frames += 1;
     }
     let ports = l.status.fans.len().max(l.own.len()).min(6);
-    let speeds = speeds_for(w.fans.get(&l.key).copied(), &l.own, ports);
+    let speeds = speeds_for(fan_percent(w, &l.key, gpu_percent), &l.own, ports);
     if !speeds.is_empty() && (speeds != l.sent_speeds || due(l.speeds_at, Duration::from_secs(5))) {
         corsair::sw_speeds(&mut l.dev, l.size, &speeds)
             .map_err(|e| format!("setting speeds: {e}"))?;
@@ -414,16 +446,30 @@ fn tick(l: &mut Live, w: &Wanted, t: f32) -> Result<(), String> {
 }
 
 /// What a slower helper thread finds every few seconds, so the drawing
-/// never waits for it: whether iCUE runs, which Commanders are plugged in.
-#[derive(Default)]
+/// never waits for it: whether iCUE runs, which Commanders are plugged in,
+/// the graphics card's temperature.
 struct Seen {
     checked: bool,
     icue: bool,
     keys: Vec<String>,
+    /// The graphics card's temperature, or why it can't be read.
+    gpu: Result<crate::gpu::GpuTemp, String>,
+}
+
+impl Default for Seen {
+    fn default() -> Self {
+        Seen {
+            checked: false,
+            icue: false,
+            keys: Vec::new(),
+            gpu: Err("not read yet".into()),
+        }
+    }
 }
 
 fn watch(stop: Arc<AtomicBool>, seen: Arc<Mutex<Seen>>) {
     while !stop.load(Ordering::SeqCst) {
+        let gpu = crate::gpu::read();
         let icue = corsair::icue_running();
         let keys = logitech::api()
             .ok()
@@ -440,13 +486,21 @@ fn watch(stop: Arc<AtomicBool>, seen: Arc<Mutex<Seen>>) {
                 checked: true,
                 icue,
                 keys,
+                gpu,
             };
         }
-        for _ in 0..50 {
+        // The graphics card every 2 seconds in between (a quick reading).
+        for i in 1..=50 {
             if stop.load(Ordering::SeqCst) {
                 return;
             }
             std::thread::sleep(Duration::from_millis(100));
+            if i % 20 == 0 {
+                let gpu = crate::gpu::read();
+                if let Ok(mut s) = seen.lock() {
+                    s.gpu = gpu;
+                }
+            }
         }
     }
 }
@@ -456,13 +510,15 @@ fn run(stop: Arc<AtomicBool>) {
     let mut failed: BTreeMap<String, Instant> = BTreeMap::new();
     let start = Instant::now();
     let seen = Arc::new(Mutex::new(Seen::default()));
+    // The graphics card temperature the fans go by (see settle).
+    let mut gpu_used: Option<f32> = None;
     let watcher = {
         let (stop, seen) = (stop.clone(), seen.clone());
         std::thread::spawn(move || watch(stop, seen))
     };
     loop {
         let w = wanted().lock().ok().and_then(|w| w.clone());
-        let (checked, icue, new) = seen
+        let (checked, icue, new, gpu) = seen
             .lock()
             .map(|s| {
                 let new = s.keys.iter().any(|k| {
@@ -471,9 +527,9 @@ fn run(stop: Arc<AtomicBool>) {
                             .get(k)
                             .is_some_and(|at| at.elapsed() < Duration::from_secs(30))
                 });
-                (s.checked, s.icue, new)
+                (s.checked, s.icue, new, s.gpu.clone())
             })
-            .unwrap_or((false, false, false));
+            .unwrap_or((false, false, false, Err("not read yet".into())));
         let Some(w) = w.filter(|_| !stop.load(Ordering::SeqCst) && !icue) else {
             break;
         };
@@ -487,11 +543,35 @@ fn run(stop: Arc<AtomicBool>) {
             take_new(&mut running, &mut failed);
         }
         let t = start.elapsed().as_secs_f32();
+        gpu_used = settle(gpu_used, gpu.as_ref().ok().map(|g| g.celsius), &w.curve);
+        if gpu.is_err() {
+            gpu_used = None;
+        }
+        let gpu_percent = gpu_used.map(|c| w.curve.percent(c));
+        if let Ok(mut n) = notes().lock() {
+            if w.follow_gpu.is_empty() {
+                n.remove("graphics card");
+            } else {
+                n.insert(
+                    "graphics card".into(),
+                    match (&gpu, gpu_used, gpu_percent) {
+                        (Ok(g), Some(c), Some(p)) => format!(
+                            "{} at {:.0} °C, fans following it go by {c:.0} °C: {p} %",
+                            g.name, g.celsius
+                        ),
+                        (Err(e), _, _) => format!(
+                            "can't read it ({e}); fans following it keep their own settings"
+                        ),
+                        _ => "not read yet".into(),
+                    },
+                );
+            }
+        }
         let mut lost = Vec::new();
         {
             let _io = logitech::corsair_lock();
             for (i, l) in running.iter_mut().enumerate() {
-                if let Err(e) = tick(l, &w, t) {
+                if let Err(e) = tick(l, &w, t, gpu_percent) {
                     lost.push((i, e));
                 }
             }
@@ -619,5 +699,39 @@ mod tests {
             speeds_for(None, &[40, 10], 3),
             vec![(0, 40), (1, 25), (2, 50)]
         );
+    }
+
+    #[test]
+    fn the_gpu_temperature_settles() {
+        let c = GpuCurve::default(); // 50 °C quiet, 80 °C full
+        assert_eq!(settle(None, Some(60.0), &c), Some(60.0));
+        assert_eq!(settle(Some(60.0), None, &c), None);
+        // Small changes are ignored, bigger ones followed.
+        assert_eq!(settle(Some(60.0), Some(62.0), &c), Some(60.0));
+        assert_eq!(settle(Some(60.0), Some(58.5), &c), Some(60.0));
+        assert_eq!(settle(Some(60.0), Some(63.0), &c), Some(63.0));
+        assert_eq!(settle(Some(60.0), Some(56.0), &c), Some(56.0));
+        // Reaching the curve's ends always counts.
+        assert_eq!(settle(Some(78.5), Some(80.0), &c), Some(80.0));
+        assert_eq!(settle(Some(51.0), Some(49.5), &c), Some(49.5));
+    }
+
+    #[test]
+    fn fans_follow_the_gpu_fixed_or_their_own() {
+        let mut w = Wanted {
+            lighting: Lighting::default(),
+            fans: BTreeMap::new(),
+            follow_gpu: Default::default(),
+            curve: GpuCurve::default(),
+        };
+        w.fans.insert("A".into(), 60);
+        w.fans.insert("B".into(), 40);
+        w.follow_gpu.insert("B".into());
+        w.follow_gpu.insert("C".into());
+        assert_eq!(fan_percent(&w, "A", Some(90)), Some(60));
+        assert_eq!(fan_percent(&w, "B", Some(90)), Some(90));
+        // Can't read the card: their own settings.
+        assert_eq!(fan_percent(&w, "C", None), None);
+        assert_eq!(fan_percent(&w, "D", Some(90)), None);
     }
 }
