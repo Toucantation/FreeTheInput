@@ -156,23 +156,32 @@ pub fn group(collections: &[Collection]) -> Vec<InputDevice> {
         if manufacturer.is_empty() && bus == Bus::Usb {
             manufacturer = usbids::vendor(c.vendor_id).unwrap_or_default();
         }
-        // "ASUSTek Computer Inc." → "ASUSTek Computer".
+        // "ASUSTeK Computer Inc." → "ASUSTeK Computer".
         manufacturer = usbids::short_vendor(&manufacturer);
         // libratbag's names are the ones on the box ("ASUS ROG Chakram").
         let known = ratbag::lookup(bus, c.vendor_id, c.product_id);
         let listed = known.map(|k| k.name.to_string()).or(listed);
-        let generic = product.is_empty() || usbids::is_generic(&product);
+        // Some devices give their maker as their name ("ASUSTeK Computer
+        // Inc."): that's no name.
+        let own = if !manufacturer.is_empty()
+            && usbids::short_vendor(&product).eq_ignore_ascii_case(&manufacturer)
+        {
+            String::new()
+        } else {
+            product.clone()
+        };
+        let generic = own.is_empty() || usbids::is_generic(&own);
         let base = match (&listed, generic) {
-            (_, false) => product.clone(),
+            (_, false) => own.clone(),
             (Some(l), true) => l.clone(),
-            (None, true) if product.is_empty() || manufacturer.is_empty() => product.clone(),
+            (None, true) if own.is_empty() || manufacturer.is_empty() => own.clone(),
             // "USB Receiver" from Logitech: "Logitech USB Receiver".
             (None, true) => {
                 let first = manufacturer.split_whitespace().next().unwrap_or("");
-                if product.to_lowercase().contains(&first.to_lowercase()) {
-                    product.clone()
+                if own.to_lowercase().contains(&first.to_lowercase()) {
+                    own.clone()
                 } else {
-                    format!("{manufacturer} {product}")
+                    format!("{manufacturer} {own}")
                 }
             }
         };
@@ -348,8 +357,17 @@ mod tests {
             // The ROG Ally X's controller isn't in usb.ids; its maker loses
             // the "Inc.".
             Collection {
-                manufacturer: "ASUSTek Computer Inc.".into(),
+                manufacturer: "ASUSTeK Computer Inc.".into(),
                 ..c(0x0b05, 0x1b4c, Mouse, "", Bus::Usb)
+            },
+            // Its maker as its name: the list's name, or maker and kind.
+            Collection {
+                manufacturer: "ASUSTeK Computer Inc.".into(),
+                ..c(0x0b05, 0x1abe, Mouse, "ASUSTeK Computer Inc.", Bus::Usb)
+            },
+            Collection {
+                manufacturer: "ASUSTeK Computer Inc.".into(),
+                ..c(0x0b05, 0xfff0, Mouse, "ASUSTeK Computer Inc.", Bus::Usb)
             },
             // Bluetooth ids aren't looked up.
             blank(0x046d, 0xc539, Keyboard, "", Bus::Bluetooth),
@@ -367,7 +385,9 @@ mod tests {
                 ("G915 X", "Maker"),
                 ("Logitech keyboard", "Logitech"),
                 ("Maker Gaming Keyboard", "Maker"),
-                ("ROG Ally X controller", "ASUSTek Computer"),
+                ("ROG Ally X controller", "ASUSTeK Computer"),
+                ("ROG Ally controller", "ASUSTeK Computer"),
+                ("ASUSTeK Computer mouse", "ASUSTeK Computer"),
                 ("Bluetooth keyboard", ""),
             ]
         );
