@@ -205,8 +205,12 @@ pub fn reports(m: &Model, stages: &[u32], active: usize, rate_hz: u32) -> Vec<(b
             }
             kind => {
                 let n = stages.len().min(c.max_presets.max(1));
-                let dpis = &stages[..n];
-                let active = active.min(n - 1);
+                // More stages than the mouse holds: the ones around the
+                // active stage, so it's still the one selected.
+                let active = active.min(stages.len() - 1);
+                let start = (active + 1).saturating_sub(n);
+                let dpis = &stages[start..start + n];
+                let active = active - start;
                 let count = if c.count_flag {
                     (0xFFu16 >> (8 - n.min(8))) as u8
                 } else {
@@ -269,6 +273,16 @@ fn sent() -> &'static Mutex<Sent> {
 pub fn apply(api: &HidApi, stages: &[u32], active: usize, rate_hz: u32) -> Vec<String> {
     let mut log = Vec::new();
     let mut seen: Vec<(u16, String)> = Vec::new();
+    // A mouse unplugged is back on its own settings when it returns: forget
+    // what was sent to mice that aren't here, so they get it again.
+    let present: Vec<(u16, String)> = api
+        .device_list()
+        .filter(|i| model(i.vendor_id(), i.product_id()).is_some())
+        .map(|i| (i.product_id(), i.serial_number().unwrap_or("").to_string()))
+        .collect();
+    if let Ok(mut s) = sent().lock() {
+        s.retain(|k, _| present.contains(k));
+    }
     for info in api.device_list() {
         let Some(m) = model(info.vendor_id(), info.product_id()) else {
             continue;
@@ -376,6 +390,33 @@ mod tests {
         want.extend(&c.suffix);
         want.resize(want.len().max(c.packet_length + 1), 0);
         assert_eq!(r[0].1, want);
+    }
+
+    #[test]
+    fn more_stages_than_presets_keep_the_active_one() {
+        let r3 = model(0x1038, 0x1824).unwrap(); // 5 presets
+        let e = |d| encode(&r3.dpi[0].table, d) as u8;
+        let stages = [400, 800, 1200, 1600, 2000, 3200];
+        // Stage 6 active: stages 2–6 sent, the last one selected.
+        let r = reports(r3, &stages, 5, 1000);
+        assert_eq!(
+            r[0].1,
+            vec![
+                0,
+                0x0B,
+                0x00,
+                5,
+                5,
+                e(800),
+                e(1200),
+                e(1600),
+                e(2000),
+                e(3200)
+            ]
+        );
+        // Stage 2 active: the first five, the second selected.
+        let r = reports(r3, &stages, 1, 1000);
+        assert_eq!(&r[0].1[3..6], &[5, 2, e(400)]);
     }
 
     #[test]
