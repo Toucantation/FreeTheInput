@@ -22,6 +22,7 @@ mod notify;
 mod openrgb;
 mod portable;
 mod ratbag;
+mod razer;
 mod reactive;
 mod single;
 mod store;

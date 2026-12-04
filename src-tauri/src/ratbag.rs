@@ -1,9 +1,10 @@
-//! Mice and keyboards known to libratbag (the project behind Linux's mouse
-//! tool, Piper): their names, which protocol they speak and what they have
-//! (buttons, lighting zones, DPI range). From `data/ratbag.txt`, made from
-//! libratbag's device files by `data/make_ratbag.py` (MIT license, notice at
-//! the top of the file). FreeTheInput uses it to recognize them; it can't
-//! control the non-Logitech ones yet.
+//! Mice and keyboards known to open-source projects: libratbag (the project
+//! behind Linux's mouse tool, Piper: names, protocol, buttons, lighting
+//! zones, DPI range; `data/ratbag.txt`, MIT) and, for Razer, OpenRazer
+//! (names and max DPI of about 250 keyboards and mice;
+//! `data/openrazer.txt`, GPL-2.0-or-later). Each list has the script that
+//! makes it next to it. FreeTheInput uses them to recognize devices; it
+//! can't control the non-Logitech ones yet.
 
 use crate::devices::DeviceKind;
 use crate::inputs::Bus;
@@ -11,6 +12,8 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 const DATA: &str = include_str!("../data/ratbag.txt");
+const OPENRAZER: &str = include_str!("../data/openrazer.txt");
+const RAZER: u16 = 0x1532;
 
 /// One device libratbag knows.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,6 +45,7 @@ impl Known {
             "marsgaming" => "Mars Gaming",
             "etekcity" => "Etekcity",
             "openinput" => "OpenInput",
+            "openrazer" => "Razer",
             other => other,
         }
     }
@@ -102,14 +106,63 @@ fn parse(text: &'static str) -> HashMap<Key, Known> {
     out
 }
 
-/// What libratbag knows about a device, if anything.
+/// OpenRazer's list: Razer product id → what it is.
+fn razer_table() -> &'static HashMap<u16, Known> {
+    static T: OnceLock<HashMap<u16, Known>> = OnceLock::new();
+    T.get_or_init(|| parse_openrazer(OPENRAZER))
+}
+
+/// Reads the tab-separated lines: product id, type, name, driver mode,
+/// max DPI.
+fn parse_openrazer(text: &'static str) -> HashMap<u16, Known> {
+    let mut out = HashMap::new();
+    for line in text.lines() {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let f: Vec<&'static str> = line.split('\t').collect();
+        if f.len() < 3 {
+            continue;
+        }
+        let Ok(pid) = u16::from_str_radix(f[0].trim(), 16) else {
+            continue;
+        };
+        let name = f[2].trim();
+        out.insert(
+            pid,
+            Known {
+                name,
+                kind: match f[1] {
+                    "mouse" => Some(DeviceKind::Mouse),
+                    "keyboard" => Some(DeviceKind::Keyboard),
+                    _ => None,
+                },
+                driver: "openrazer",
+                buttons: None,
+                leds: None,
+                dpi_min: None,
+                dpi_max: f.get(4).and_then(|s| s.trim().parse().ok()),
+                dpi_step: None,
+                wireless: name.to_lowercase().contains("wireless"),
+            },
+        );
+    }
+    out
+}
+
+/// What the open-source lists know about a device, if anything: libratbag
+/// first, then OpenRazer for Razer's (USB) devices.
 pub fn lookup(bus: Bus, vid: u16, pid: u16) -> Option<&'static Known> {
-    let bus = match bus {
+    let key = match bus {
         Bus::Usb => "usb",
         Bus::Bluetooth => "bluetooth",
         Bus::Other => return None,
     };
-    table().get(&(bus, vid, pid))
+    table().get(&(key, vid, pid)).or_else(|| {
+        (bus == Bus::Usb && vid == RAZER)
+            .then(|| razer_table().get(&pid))
+            .flatten()
+    })
 }
 
 #[cfg(test)]
@@ -156,5 +209,14 @@ mod tests {
         assert!(lookup(Bus::Bluetooth, 0x0b05, 0x18e3).is_none());
         assert!(lookup(Bus::Other, 0x0b05, 0x18e3).is_none());
         assert!(table().len() > 150);
+        // Razer devices libratbag doesn't know come from OpenRazer.
+        let bw = lookup(Bus::Usb, 0x1532, 0x011A).expect("BlackWidow");
+        assert_eq!(bw.name, "Razer BlackWidow Ultimate 2013");
+        assert_eq!(
+            (bw.kind, bw.protocol()),
+            (Some(DeviceKind::Keyboard), "Razer")
+        );
+        assert!(razer_table().len() > 200);
+        assert!(lookup(Bus::Bluetooth, 0x1532, 0x011A).is_none());
     }
 }

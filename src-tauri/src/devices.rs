@@ -69,6 +69,17 @@ pub struct Device {
     /// What libratbag's list says about a device FreeTheInput only knows is
     /// there (a "hid" one).
     pub recognized: Option<Recognized>,
+    /// Keys beyond the usual ones that type a key of their own, drawn in Map
+    /// Keybinds (a Razer BlackWidow's M1–M5 type F13–F17).
+    pub extra_keys: Vec<ExtraKey>,
+}
+
+/// A key beyond the usual ones: what it types, and its name on the keyboard.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtraKey {
+    pub code: String,
+    pub label: String,
 }
 
 /// A device that's in libratbag's list: what it has and which protocol it
@@ -484,6 +495,19 @@ fn input_device(d: &inputs::InputDevice) -> Device {
         battery: None,
         simulated: false,
         source: "hid".into(),
+        extra_keys: if crate::razer::has_macro_keys(d.vendor_id, d.product_id)
+            && d.kind == DeviceKind::Keyboard
+        {
+            crate::razer::MACRO_KEYS
+                .iter()
+                .map(|(code, label)| ExtraKey {
+                    code: (*code).into(),
+                    label: (*label).into(),
+                })
+                .collect()
+        } else {
+            Vec::new()
+        },
         recognized: d.known.map(|k| Recognized {
             protocol: k.protocol().into(),
             buttons: k.buttons,
@@ -541,6 +565,7 @@ fn logitech_device(f: &logitech::Found) -> Device {
         simulated: false,
         source: "logitech".into(),
         recognized: None,
+        extra_keys: Vec::new(),
     }
 }
 
@@ -613,6 +638,7 @@ fn openrgb_devices(
             simulated: false,
             source: "openrgb".into(),
             recognized: None,
+            extra_keys: Vec::new(),
         });
     }
     Ok((devices, other, skipped))
@@ -711,6 +737,7 @@ pub fn demo_mouse() -> Device {
         simulated: true,
         source: "demo".into(),
         recognized: None,
+        extra_keys: Vec::new(),
     }
 }
 
@@ -735,6 +762,7 @@ pub fn demo_keyboard() -> Device {
         simulated: true,
         source: "demo".into(),
         recognized: None,
+        extra_keys: Vec::new(),
     }
 }
 

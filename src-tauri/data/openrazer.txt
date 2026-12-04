@@ -1,0 +1,252 @@
+# Razer keyboards and mice known to OpenRazer (https://github.com/openrazer/openrazer),
+# from its daemon's device classes at 8523c5e37db8b94aa61d65a85731c880428ea6ce 2026-12-01.
+# Rebuilt with make_openrazer.py. OpenRazer is licensed GPL-2.0-or-later;
+# FreeTheInput (GPL-3.0-or-later) uses this list under that license.
+# Columns: product id, type, name, driver mode, max DPI.
+0013	mouse	Razer Orochi 2011		4000
+0015	mouse	Razer Naga		5600
+0016	mouse	Razer DeathAdder 3.5G		3500
+001f	mouse	Razer Naga Epic		5600
+0020	mouse	Razer Abyssus 1800		1800
+0024	mouse	Razer Mamba 2012 (Wired)		6400
+0025	mouse	Razer Mamba 2012 (Wireless)		6400
+0029	mouse	Razer DeathAdder 3.5G Black		3500
+002e	mouse	Razer Naga 2012		5600
+002f	mouse	Razer Imperator 2012		6400
+0032	mouse	Razer Ouroboros		8200
+0034	mouse	Razer Taipan		8200
+0036	mouse	Razer Naga Hex (Red)		5600
+0037	mouse	Razer DeathAdder 2013		6400
+0038	mouse	Razer DeathAdder 1800		1800
+0039	mouse	Razer Orochi 2013		6400
+003e	mouse	Razer Naga Epic Chroma (Wired)		8200
+003f	mouse	Razer Naga Epic Chroma (Wireless)		
+0040	mouse	Razer Naga 2014		8200
+0041	mouse	Razer Naga Hex		5600
+0042	mouse	Razer Abyssus		
+0043	mouse	Razer DeathAdder Chroma		10000
+0044	mouse	Razer Mamba Chroma (Wired)		16000
+0045	mouse	Razer Mamba Chroma (Wireless)		16000
+0046	mouse	Razer Mamba Tournament Edition		16000
+0048	mouse	Razer Orochi (Wired)		8200
+004c	mouse	Razer Diamondback Chroma		16000
+004f	mouse	Razer DeathAdder 2000		2000
+0050	mouse	Razer Naga Hex V2		16000
+0053	mouse	Razer Naga Chroma		16000
+0054	mouse	Razer DeathAdder 3500		3500
+0059	mouse	Razer Lancehead (Wired)		16000
+005a	mouse	Razer Lancehead (Wireless)		
+005b	mouse	Razer Abyssus V2		5000
+005c	mouse	Razer DeathAdder Elite		16000
+005e	mouse	Razer Abyssus 2000		2000
+005f	mouse	Razer DeathAdder 2000		
+0060	mouse	Razer Lancehead Tournament Edition		16000
+0062	mouse	Razer Atheris (Receiver)		7200
+0064	mouse	Razer Basilisk		16000
+0065	mouse	Razer Basilisk Essential		6400
+0067	mouse	Razer Naga Trinity		16000
+006a	mouse	Razer Abyssus Elite (D.Va Edition)		7200
+006b	mouse	Razer Abyssus Essential		7200
+006c	mouse	Razer Mamba Elite		16000
+006e	mouse	Razer DeathAdder Essential		6400
+006f	mouse	Razer Lancehead Wireless (Receiver)		
+0070	mouse	Razer Lancehead Wireless (Wired)		16000
+0071	mouse	Razer DeathAdder Essential (White Edition)		6400
+0072	mouse	Razer Mamba Wireless (Receiver)		
+0073	mouse	Razer Mamba Wireless (Wired)		16000
+0077	mouse	Razer Pro Click (Receiver)		16000
+0078	mouse	Razer Viper		16000
+007a	mouse	Razer Viper Ultimate (Wired)		20000
+007b	mouse	Razer Viper Ultimate (Wireless)		
+007c	mouse	Razer DeathAdder V2 Pro (Wired)		20000
+007d	mouse	Razer DeathAdder V2 Pro (Wireless)		
+0080	mouse	Razer Pro Click (Wired)		
+0083	mouse	Razer Basilisk X HyperSpeed		16000
+0084	mouse	Razer DeathAdder V2		20000
+0085	mouse	Razer Basilisk V2		20000
+0086	mouse	Razer Basilisk Ultimate		20000
+0088	mouse	RazerBasiliskUltimateReceiver		
+008a	mouse	Razer Viper Mini		8500
+008c	mouse	Razer DeathAdder V2 Mini		8500
+008d	mouse	Razer Naga Left Handed Edition 2020		20000
+008f	mouse	Razer Naga Pro (Wired)		20000
+0090	mouse	Razer Naga Pro (Wireless)		
+0091	mouse	Razer Viper 8KHz		20000
+0094	mouse	Razer Orochi V2 (Receiver)		18000
+0095	mouse	Razer Orochi V2 (Bluetooth)		
+0096	mouse	Razer Naga X		18000
+0098	mouse	Razer DeathAdder Essential (2021)		6400
+0099	mouse	Razer Basilisk V3		26000
+009a	mouse	Razer Pro Click Mini (Receiver)		12000
+009c	mouse	Razer DeathAdder V2 X HyperSpeed		14000
+009e	mouse	Razer Viper Mini SE (Wired)		30000
+009f	mouse	Razer Viper Mini SE (Wireless)		
+00a1	mouse	Razer DeathAdder V2 Lite		8500
+00a3	mouse	Razer Cobra		8500
+00a5	mouse	Razer Viper V2 Pro (Wired)		30000
+00a6	mouse	Razer Viper V2 Pro (Wireless)		
+00a7	mouse	Razer Naga V2 Pro (Wired)		30000
+00a8	mouse	Razer Naga V2 Pro (Wireless)		
+00aa	mouse	Razer Basilisk V3 Pro (Wired)		30000
+00ab	mouse	Razer Basilisk V3 Pro (Wireless)		
+00af	mouse	Razer Cobra Pro (Wired)		30000
+00b0	mouse	Razer Cobra Pro (Wireless)		
+00b2	mouse	Razer DeathAdder V3		30000
+00b3	mouse	Razer HyperPolling Wireless Dongle		30000
+00b4	mouse	Razer Naga V2 HyperSpeed (Receiver)		30000
+00b6	mouse	Razer DeathAdder V3 Pro (Wired)		35000
+00b7	mouse	Razer DeathAdder V3 Pro (Wireless)		
+00b8	mouse	Razer Viper V3 HyperSpeed		30000
+00b9	mouse	Razer Basilisk V3 X HyperSpeed		18000
+00be	mouse	Razer DeathAdder V4 Pro (Wired)		45000
+00bf	mouse	Razer DeathAdder V4 Pro (Wireless)		
+00c0	mouse	Razer Viper V3 Pro (Wired)		35000
+00c1	mouse	Razer Viper V3 Pro (Wireless)		
+00c2	mouse	Razer DeathAdder V3 Pro (Wired)		
+00c3	mouse	Razer DeathAdder V3 Pro (Wireless)		
+00c4	mouse	Razer DeathAdder V3 HyperSpeed (Wired)		26000
+00c5	mouse	Razer DeathAdder V3 HyperSpeed (Wireless)		
+00c7	mouse	Razer Pro Click V2 Vertical Edition (Wired)		30000
+00c8	mouse	Razer Pro Click V2 Vertical Edition (Wireless)		
+00cb	mouse	Razer Basilisk V3 35K		35000
+00cc	mouse	Razer Basilisk V3 Pro 35K (Wired)		35000
+00cd	mouse	Razer Basilisk V3 Pro 35K (Wireless)		
+00d0	mouse	Razer Pro Click V2 (Wired)		30000
+00d1	mouse	Razer Pro Click V2 (Wireless)		
+00d3	mouse	Razer Basilisk Mobile (Wired)		18000
+00d4	mouse	Razer Basilisk Mobile (Receiver)		
+00d6	mouse	Razer Basilisk V3 Pro 35K Phantom Green Edition (Wired)		35000
+00d7	mouse	Razer Basilisk V3 Pro 35K Phantom Green Edition (Wireless)		
+00da	mouse	Razer Cobra HyperSpeed		26000
+00db	mouse	Razer Cobra HyperSpeed Receiver		
+00de	mouse	Razer Viper V3 Pro SE (Wired)		35000
+00df	mouse	Razer Viper V3 Pro SE (Wireless)		
+00e0	mouse	Razer Orochi V2 (2026) (Receiver)		18000
+00e5	mouse	Razer Viper V4 Pro (Wired)		50000
+00e6	mouse	Razer Viper V4 Pro (Wireless)		
+010d	keyboard	Razer BlackWidow Ultimate 2012	1	
+010e	keyboard	Razer BlackWidow Stealth Edition	1	
+010f	keyboard	Razer Anansi	1	
+0111	keyboard	Razer Nostromo		
+0113	keyboard	Razer Orbweaver		
+0118	keyboard	Razer DeathStalker/DeathStalker Essential	1	
+011a	keyboard	Razer BlackWidow Ultimate 2013	1	
+011b	keyboard	Razer BlackWidow (Classic)	1	
+011c	keyboard	Razer BlackWidow Tournament Edition 2014	1	
+0201	keyboard	Razer Tartarus		
+0202	keyboard	Razer DeathStalker Expert	1	
+0203	keyboard	Razer BlackWidow Chroma	1	
+0204	keyboard	Razer DeathStalker Chroma	1	
+0205	keyboard	Razer Blade Stealth	1	
+0207	keyboard	Razer Orbweaver Chroma	1	
+0208	keyboard	Razer Tartarus Chroma		
+0209	keyboard	Razer BlackWidow Tournament Edition Chroma	1	
+020f	keyboard	Razer Blade (QHD)	1	
+0210	keyboard	Razer Blade Pro (Late 2016)	1	
+0211	keyboard	Razer BlackWidow Chroma (Overwatch)	1	
+0214	keyboard	Razer BlackWidow Ultimate 2016	1	
+0216	keyboard	Razer BlackWidow X Chroma	1	
+0217	keyboard	Razer BlackWidow X Ultimate	1	
+021a	keyboard	Razer BlackWidow X Tournament Edition Chroma	1	
+021e	keyboard	Razer Ornata Chroma	1	
+021f	keyboard	Razer Ornata	1	
+0220	keyboard	Razer Blade Stealth (Late 2016)	1	
+0221	keyboard	Razer BlackWidow Chroma V2	1	
+0224	keyboard	Razer Blade (Late 2016)	1	
+0225	keyboard	Razer Blade Pro (2017)	1	
+0226	keyboard	Razer Huntsman Elite	1	
+0227	keyboard	Razer Huntsman	1	
+0228	keyboard	Razer BlackWidow Elite	1	
+022a	keyboard	Razer Cynosa Chroma	1	
+022b	keyboard	Razer Tartarus V2	1	
+022c	keyboard	Razer Cynosa Chroma Pro	1	
+022d	keyboard	Razer Blade Stealth (Mid 2017)	1	
+022f	keyboard	Razer Blade Pro FullHD (2017)	1	
+0232	keyboard	Razer Blade Stealth (Late 2017)	1	
+0233	keyboard	Razer Blade 15 (2018)	1	
+0234	keyboard	Razer Blade Pro 17 (2019)	1	
+0235	keyboard	Razer BlackWidow Lite	1	
+0237	keyboard	Razer BlackWidow Essential	1	
+0239	keyboard	Razer Blade Stealth (2019)	1	
+023a	keyboard	Razer Blade 15 (2019) Advanced	1	
+023b	keyboard	Razer Blade 15 (2018) Base Model	1	
+023f	keyboard	Razer Cynosa Lite	1	
+0240	keyboard	Razer Blade 15 (2018) Mercury	1	
+0241	keyboard	Razer BlackWidow 2019	1	
+0243	keyboard	Razer Huntsman Tournament Edition	1	
+0244	keyboard	Razer Tartarus Pro	1	
+0245	keyboard	Razer Blade 15 (Mid 2019) Mercury	1	
+0246	keyboard	Razer Blade 15 (Mid 2019) Base Model	1	
+024a	keyboard	Razer Blade Stealth (Late 2019)	1	
+024b	keyboard	Razer Blade Advanced (Late 2019)	1	
+024c	keyboard	Razer Blade Pro (Late 2019)	1	
+024d	keyboard	Razer Blade 15 Studio Edition (2019)	1	
+024e	keyboard	Razer BlackWidow V3	1	
+0252	keyboard	Razer Blade Stealth (Early 2020)	1	
+0253	keyboard	Razer Blade 15 Advanced (2020)	1	
+0255	keyboard	Razer Blade Base (Early 2020)	1	
+0256	keyboard	Razer Blade Pro (Early 2020)	1	
+0257	keyboard	Razer Huntsman Mini	1	
+0258	keyboard	Razer BlackWidow V3 Mini HyperSpeed (Wired)	1	
+0259	keyboard	Razer Blade Stealth (Late 2020)	1	
+025a	keyboard	Razer BlackWidow V3 Pro Wired	1	
+025c	keyboard	Razer BlackWidow V3 Pro 2.4 Ghz Wireless	1	
+025d	keyboard	Razer Ornata V2	1	
+025e	keyboard	Razer Cynosa V2	1	
+0266	keyboard	Razer Huntsman V2 Analog		
+0268	keyboard	Razer Blade Late 2020 Base	1	
+0269	keyboard	Razer Huntsman Mini JP	1	
+026a	keyboard	Razer Book (2020)	1	
+026b	keyboard	Razer Huntsman V2 Tenkeyless	1	
+026c	keyboard	Razer Huntsman V2	1	
+026d	keyboard	Razer Blade 15 Advanced (Early 2021)	1	
+026e	keyboard	Razer Blade 17 Pro (Early 2021)	1	
+026f	keyboard	Razer Blade Base (Early 2021)	1	
+0270	keyboard	Razer Blade 14 (2021)	1	
+0271	keyboard	Razer BlackWidow V3 Mini HyperSpeed (Wireless)	1	
+0276	keyboard	Razer Blade 15 Advanced (Mid 2021)	1	
+0279	keyboard	Razer Blade 17 Pro (Mid 2021)	1	
+027a	keyboard	Razer Blade Base (Early 2022)	1	
+0282	keyboard	Razer Huntsman Mini Analog		
+0287	keyboard	Razer BlackWidow V4	1	
+028a	keyboard	Razer Blade 15 Advanced (Early 2022)	1	
+028b	keyboard	Razer Blade 17 (2022)	1	
+028c	keyboard	Razer Blade 14 (2022)	1	
+028d	keyboard	Razer BlackWidow V4 Pro	1	
+028f	keyboard	Razer Ornata V3 (Alternate)	1	
+0290	keyboard	Razer DeathStalker V2 Pro (Wireless)	1	
+0292	keyboard	Razer DeathStalker V2 Pro (Wired)	1	
+0293	keyboard	Razer BlackWidow V4 X	1	
+0294	keyboard	Razer Ornata V3 X	1	
+0295	keyboard	Razer DeathStalker V2	1	
+0296	keyboard	Razer DeathStalker V2 Pro TKL (Wireless)	1	
+0298	keyboard	Razer DeathStalker V2 Pro TKL (Wired)	1	
+029d	keyboard	Razer Blade 14 (2023)	1	
+029e	keyboard	Razer Blade 15 (2023)	1	
+029f	keyboard	Razer Blade 16 (2023)	1	
+02a0	keyboard	Razer Blade 18 (2023)	1	
+02a1	keyboard	Razer Ornata V3	1	
+02a2	keyboard	Razer Ornata V3 X (Alternate)	1	
+02a3	keyboard	Razer Ornata V3 Tenkeyless	1	
+02a5	keyboard	Razer BlackWidow V4 75%	1	
+02a6	keyboard	Razer Huntsman V3 Pro		
+02a7	keyboard	Razer Huntsman V3 Pro TKL		
+02b0	keyboard	Razer Huntsman V3 Pro Mini		
+02b6	keyboard	Razer Blade 14 (2024)	1	
+02b8	keyboard	Razer Blade 18 (2024)	1	
+02b9	keyboard	Razer BlackWidow V4 Mini HyperSpeed (Wired)	1	
+02ba	keyboard	Razer BlackWidow V4 Mini HyperSpeed (Wireless)	1	
+02c5	keyboard	Razer Blade 14 (2025)	1	
+02c6	keyboard	Razer Blade 16 (2025)	1	
+02c7	keyboard	Razer Blade 18 (2025)	1	
+02cd	keyboard	Razer Joro	1	
+02cf	keyboard	Razer Huntsman V3 Pro 8KHz		
+02d2	keyboard	Razer BlackWidow V4 Low-profile Tenkeyless HyperSpeed (Wireless)	1	
+02d4	keyboard	Razer BlackWidow V4 Low-profile Tenkeyless HyperSpeed (Wired)	1	
+02d5	keyboard	Razer BlackWidow V4 Tenkeyless HyperSpeed (Wireless)	1	
+02d7	keyboard	Razer BlackWidow V4 Tenkeyless HyperSpeed (Wired)	1	
+02e0	keyboard	Razer Blade 16 (2026)	1	
+02e1	keyboard	Razer Blade 18 (2026)	1	
+02e3	keyboard	Razer Reclusa X Mini 65%	1	
+02ea	keyboard	Razer Huntsman V3 HE Magnetic Tenkeyless 8KHz		
+0a24	keyboard	Razer BlackWidow V3 TK	1	

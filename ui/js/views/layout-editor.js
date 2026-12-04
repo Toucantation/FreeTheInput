@@ -235,11 +235,12 @@ export function editorCard(esc, labelOf) {
  * Opens the editor with the keyboard as it's drawn now.
  * @param {Ctx} ctx
  * @param {number} gkeys
+ * @param {{code: string, label: string}[]} [extra]  keys beyond the usual ones (Razer M1–M5)
  */
-export function openEditor(ctx, gkeys) {
+export function openEditor(ctx, gkeys, extra = []) {
   const saved = savedLayout(ctx);
   ed.size = saved ? saved.size : 'full';
-  ed.keys = layoutKeys(saved, gkeys).map((k) => ({ ...k, shape: k.shape || 'key' }));
+  ed.keys = layoutKeys(saved, gkeys, extra).map((k) => ({ ...k, shape: k.shape || 'key' }));
   ed.sel = -1;
   ed.listening = false;
   ed.confirmReset = false;
