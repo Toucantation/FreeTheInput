@@ -35,7 +35,7 @@
  * @property {string} name
  * @property {'recorded'|'fixed'|'none'} delayMode
  * @property {number} fixedDelayMs
- * @property {'once'|'whileHeld'|'toggle'} playMode
+ * @property {'once'|'whileHeld'|'toggle'|'hold'} playMode
  * @property {MacroStep[]} steps
  * @property {string[]} [hiddenIn]  For a shared macro: profiles it was deleted from.
  * @property {string[]} [profiles]  Only for a shared macro: the ids of the profiles it's in. Left out means every profile.
