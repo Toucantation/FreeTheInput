@@ -146,9 +146,9 @@ export const profileView = {
     const onlyOne = ctx.store.profiles.length === 1;
     const confirming = confirmDelete === p.id;
 
-    let autoText = 'While the game is in front. Your previous profile comes back when you switch away.';
+    let autoText = 'While the game is in front. Otherwise your everyday profile is used: the last non-game profile you picked.';
     if (!p.linkedGame) autoText = 'Link a game first.';
-    else if (ctx.info && ctx.info.os === 'linux') autoText = 'While the game is running. Your previous profile comes back when it closes.';
+    else if (ctx.info && ctx.info.os === 'linux') autoText = 'While the game is running. Otherwise your everyday profile is used: the last non-game profile you picked.';
 
     const custom = !TILE_COLORS.includes(p.color);
     const swatches = [...TILE_COLORS, ...(custom ? [p.color] : [])]
