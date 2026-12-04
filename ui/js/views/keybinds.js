@@ -182,6 +182,16 @@ function gkeyCount(ctx) {
 }
 
 /**
+ * Keys beyond the usual ones on the connected keyboard (a Razer
+ * BlackWidow's M1–M5, which type F13–F17).
+ * @param {import('../main.js').Ctx} ctx
+ */
+function extraKeys(ctx) {
+  const kb = picked(ctx, 'keyboard');
+  return kb && kb.extraKeys ? kb.extraKeys : [];
+}
+
+/**
  * The G-key note above the keyboard drawing, with "Set up G-keys" for
  * keyboards whose G-keys send numbers (G HUB hands them out, so FreeTheInput
  * learns them: press G1, G2, … in order).
@@ -299,7 +309,7 @@ function keyboardCard(ctx, p, list, input) {
         <div class="card-head"><h2 id="kbmap-h">${esc(board ? board.name : 'Keyboard')}</h2><span class="row wrap gap-12" style="align-items:center"><span class="muted small">Click a key to change it · <span class="kb-legend"></span> changed</span><button type="button" class="btn small" data-action="layout-edit">Edit layout</button></span></div>
         ${gkeyNote(ctx)}
         ${keyboardMap({
-          keys: layoutKeys(layout, gkeyCount(ctx)),
+          keys: layoutKeys(layout, gkeyCount(ctx), extraKeys(ctx)),
           selected: input,
           changed: new Set(list.filter((b) => b.action.type !== 'default').map((b) => b.input)),
           describe: (code) => bindingText(ctx, p, getBinding(list, code)),
@@ -530,7 +540,7 @@ export const keybindsView = {
       ctx.rerender();
     },
     'layout-edit'(_el, ctx) {
-      openEditor(ctx, gkeyCount(ctx));
+      openEditor(ctx, gkeyCount(ctx), extraKeys(ctx));
       state.capturing = '';
       ctx.rerender();
     },
