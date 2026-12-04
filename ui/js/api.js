@@ -268,6 +268,45 @@ export async function appInfo() {
 }
 
 /**
+ * What Settings shows about updates (updater.rs).
+ * @typedef {Object} UpdateStatus
+ * @property {boolean} supported  This copy can update (release builds made with the signing key).
+ * @property {boolean} portable
+ * @property {string} current
+ * @property {boolean} checked
+ * @property {string|null} latest  A newer version, when one was found.
+ * @property {string|null} notes
+ * @property {string|null} error
+ * @property {string} page  Where to download it by hand.
+ */
+
+/**
+ * The update status; `check` asks GitHub for a newer version first.
+ * @param {boolean} check
+ * @returns {Promise<UpdateStatus>}
+ */
+export async function updateStatus(check) {
+  if (isDesktop) return invoke('update_status', { check });
+  return { supported: false, portable: false, current: '0.1.0', checked: false, latest: null, notes: null, error: null, page: 'https://github.com/jwolf1199/FreeTheInput/releases/latest' };
+}
+
+/** Installs the newer version and restarts FreeTheInput (throws on failure). */
+export async function updateInstall() {
+  if (isDesktop) await invoke('update_install');
+  else throw new Error('Updates are only available in the desktop app.');
+}
+
+/**
+ * Calls back when a check (at start or once a day) finds a newer version.
+ * @param {() => void} callback
+ */
+export function onUpdateAvailable(callback) {
+  if (isDesktop && tauri.event && tauri.event.listen) {
+    tauri.event.listen('update-available', () => callback());
+  }
+}
+
+/**
  * Opens a link in the user's normal browser.
  * @param {string} url
  */

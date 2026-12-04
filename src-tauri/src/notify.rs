@@ -38,7 +38,7 @@ fn now() -> u64 {
 }
 
 /// Shows a notification, noting how it went.
-fn show(app: &AppHandle, body: &str) -> Result<(), String> {
+pub fn show(app: &AppHandle, body: &str) -> Result<(), String> {
     let result = app
         .notification()
         .builder()

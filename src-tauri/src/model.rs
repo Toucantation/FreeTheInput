@@ -72,6 +72,12 @@ pub struct AppSettings {
     /// FreeTheInput runs Corsair Commanders itself while it's open: the fan
     /// lighting, the fan speeds and live readings (no blinking).
     pub corsair_control: bool,
+    /// Look for a newer version when FreeTheInput starts and once a day
+    /// (builds that can update; see updater.rs).
+    pub check_updates: bool,
+    /// Install a newer version as soon as it's found (installed copies, not
+    /// the portable one); otherwise Settings offers it.
+    pub install_updates: bool,
     /// How the keyboard is drawn in Map Keybinds; None until its size has
     /// been picked. Now only used for Logitech keyboards without their own
     /// entry in `keyboard_layouts` (it's what earlier versions saved).
@@ -159,6 +165,8 @@ impl Default for AppSettings {
             always_dpi: false,
             always_dpi_value: 800,
             corsair_control: false,
+            check_updates: true,
+            install_updates: false,
             keyboard_layout: None,
             keyboard_layouts: std::collections::BTreeMap::new(),
         }
