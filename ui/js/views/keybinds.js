@@ -9,7 +9,7 @@ import { gkeyLearnHeard, gkeyLearnStart, gkeyLearnStop, onMouseButton } from '..
 import { keyboardMap, layoutKeys } from '../keyboard-layout.js';
 import { KEY_LIST, bestKey, keyChoice, matchRank } from '../key-list.js';
 import {
-  editing, editorActions, editorCard, editorChanges, editorGkey, editorKey, leaveEditor, mountEditor, openEditor, savedLayout,
+  addKeyToLayout, editing, editorActions, editorCard, editorChanges, editorGkey, editorKey, leaveEditor, mountEditor, openEditor, savedLayout,
   sizePrompt, useKeyboard,
 } from './layout-editor.js';
 import { esc, icon, lastDevice, pageHeader, profileNav, rememberDevice, takeoverCard, toast } from '../ui.js';
@@ -53,6 +53,8 @@ const state = {
   /** What's typed in the keystroke list's search box, and on which tab. */
   keySearch: '',
   searchFor: '',
+  /** A key just pressed that isn't on the keyboard drawing (offered to add). */
+  unplaced: '',
 };
 
 /**
@@ -308,6 +310,14 @@ function keyboardCard(ctx, p, list, input) {
       <section class="card" aria-labelledby="kbmap-h">
         <div class="card-head"><h2 id="kbmap-h">${esc(board ? board.name : 'Keyboard')}</h2><span class="row wrap gap-12" style="align-items:center"><span class="muted small">Click a key to change it · <span class="kb-legend"></span> changed</span><button type="button" class="btn small" data-action="layout-edit">Edit layout</button></span></div>
         ${gkeyNote(ctx)}
+        ${state.unplaced ? `
+        <div class="notice row between" role="status" style="flex-wrap:wrap;gap:12px">
+          <span>You pressed <b>${esc(codeLabel(state.unplaced))}</b>, which isn't on the drawing. Add it, so it can be changed like the other keys.</span>
+          <span class="row" style="gap:8px">
+            <button type="button" class="btn small primary" data-action="key-add-pressed">Add it</button>
+            <button type="button" class="btn small" data-action="key-add-dismiss">Not now</button>
+          </span>
+        </div>` : ''}
         ${keyboardMap({
           keys: layoutKeys(layout, gkeyCount(ctx), extraKeys(ctx)),
           selected: input,
@@ -327,6 +337,26 @@ function keyboardCard(ctx, p, list, input) {
 function pressedCode(ctx, code) {
   const f = /^F(1[3-9]|2[01])$/.exec(code);
   return f && gkeyCount(ctx) && ctx.store.settings.gkeysAsFkeys === true ? `G${Number(f[1]) - 12}` : code;
+}
+
+/**
+ * A key pressed on the keyboard screen that isn't on the drawing (F13–F24,
+ * media keys, a brand's extra keys): offers to add it. Keys on the drawing
+ * do nothing here, so Tab, Enter and the arrows still move around.
+ * @param {KeyboardEvent} e
+ * @param {import('../main.js').Ctx} ctx
+ */
+function offerToAdd(e, ctx) {
+  const t = e.target;
+  if (!e.code || e.repeat || t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement) return;
+  if (context(ctx).device !== 'keyboard' || editing()) return;
+  const layout = savedLayout(ctx);
+  if (!layout) return;
+  const code = pressedCode(ctx, e.code);
+  if (code === 'Unidentified' || layoutKeys(layout, gkeyCount(ctx), extraKeys(ctx)).some((k) => k.code === code)) return;
+  if (state.unplaced === code) return;
+  state.unplaced = code;
+  ctx.rerender();
 }
 
 /** @type {import('../main.js').View} */
@@ -519,6 +549,19 @@ export const keybindsView = {
   },
 
   actions: {
+    'key-add-pressed'(_el, ctx) {
+      const code = state.unplaced;
+      state.unplaced = '';
+      if (!code) return;
+      addKeyToLayout(ctx, code, gkeyCount(ctx), extraKeys(ctx));
+      state.keySel = code;
+      state.cat = '';
+      ctx.commit();
+    },
+    'key-add-dismiss'(_el, ctx) {
+      state.unplaced = '';
+      ctx.rerender();
+    },
     ...editorActions,
     ...editorChanges,
     'key-search'(el) {
@@ -676,7 +719,10 @@ export const keybindsView = {
         return;
       }
       if (editorKey(e, ctx, (code) => pressedCode(ctx, code))) return;
-      if (!state.capturing) return;
+      if (!state.capturing) {
+        offerToAdd(e, ctx);
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
       if (e.key === 'Escape') {
