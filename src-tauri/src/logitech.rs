@@ -1656,12 +1656,39 @@ pub fn spawn_lighting_refresh() {
         });
 }
 
+/// The DPI each mouse was at when a profile was left: (mouse key, profile
+/// id) → (the profile's DPI then, the mouse's DPI).
+type LeftAt = HashMap<(String, String), (u32, u32)>;
+
+fn left_at() -> &'static Mutex<LeftAt> {
+    static L: OnceLock<Mutex<LeftAt>> = OnceLock::new();
+    L.get_or_init(Mutex::default)
+}
+
+/// The DPI to send a mouse for a profile: the one it was at when that
+/// profile was last left (its DPI buttons may have changed it), unless the
+/// profile's DPI was changed since, or it doesn't resume.
+pub fn resume_dpi(left: &LeftAt, key: &str, req: &HostRequest) -> u32 {
+    if !req.resume {
+        return req.dpi;
+    }
+    match left.get(&(key.to_string(), req.profile.clone())) {
+        Some((then, was)) if *then == req.dpi => *was,
+        _ => req.dpi,
+    }
+}
+
 /// What FreeTheInput wants a Logitech mouse to do in host mode.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostRequest {
     /// False: leave the mouse on its built-in profile.
     pub takeover: bool,
+    /// The profile's DPI (its starting stage, or "Always use one DPI").
     pub dpi: u32,
+    /// The profile it's for, and whether coming back to it picks up the DPI
+    /// the mouse was at when it was left (see resume_dpi).
+    pub profile: String,
+    pub resume: bool,
     pub rate_hz: u32,
     /// Ids of buttons FreeTheInput handles itself (their normal click is
     /// switched off). The left button is never taken.
@@ -1758,8 +1785,26 @@ pub fn apply_host(
             index: f.slot,
             timeout: APPLY_TIMEOUT,
         };
+        // Leaving a profile: remember the DPI the mouse is at now, for
+        // coming back to it (DPI buttons can change it without FreeTheInput
+        // knowing).
+        if let Some(b) = before
+            .as_ref()
+            .filter(|b| b.takeover && b.resume && b.profile != req.profile)
+        {
+            if let Ok(now) = dev.dpi(caps.index) {
+                if let Ok(mut l) = left_at().lock() {
+                    l.insert((key.clone(), b.profile.clone()), (b.dpi, now));
+                }
+            }
+        }
+        let mut wanted = req.clone();
+        wanted.dpi = left_at()
+            .lock()
+            .map(|l| resume_dpi(&l, &key, req))
+            .unwrap_or(req.dpi);
         let result = if req.takeover {
-            take_over(&mut dev, f, caps, req)
+            take_over(&mut dev, f, caps, &wanted)
         } else if before.as_ref().is_some_and(|b| b.takeover) {
             hand_back(&mut dev, &key, caps.profiles).map(|what| (what, true))
         } else {
@@ -3485,6 +3530,8 @@ mod tests {
         let req = HostRequest {
             takeover: true,
             dpi: 1600,
+            profile: "a".into(),
+            resume: true,
             rate_hz: 500,
             // The left button is never taken; unknown ids are ignored.
             captured: vec![
@@ -3546,5 +3593,30 @@ mod tests {
         f.kind = 0;
         assert!(f.is_keyboard() && !f.is_mouse());
         assert_eq!(f.key(), "logitech:x:1");
+    }
+
+    #[test]
+    fn coming_back_to_a_profile_picks_up_its_dpi() {
+        let req = |profile: &str, dpi, resume| HostRequest {
+            takeover: true,
+            dpi,
+            profile: profile.into(),
+            resume,
+            rate_hz: 1000,
+            captured: Vec::new(),
+        };
+        let mut left = LeftAt::new();
+        // Never left: the profile's own DPI.
+        assert_eq!(resume_dpi(&left, "m", &req("game", 800, true)), 800);
+        // Left at 1600 (DPI button): back at 1600.
+        left.insert(("m".into(), "game".into()), (800, 1600));
+        assert_eq!(resume_dpi(&left, "m", &req("game", 800, true)), 1600);
+        // Another mouse, or another profile: their own.
+        assert_eq!(resume_dpi(&left, "other", &req("game", 800, true)), 800);
+        assert_eq!(resume_dpi(&left, "m", &req("desktop", 400, true)), 400);
+        // The profile's DPI changed since: the new one.
+        assert_eq!(resume_dpi(&left, "m", &req("game", 1200, true)), 1200);
+        // "Always use one DPI": always that one.
+        assert_eq!(resume_dpi(&left, "m", &req("game", 800, false)), 800);
     }
 }

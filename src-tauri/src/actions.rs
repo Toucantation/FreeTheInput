@@ -18,6 +18,8 @@ use crate::model::{Action, DelayMode, Macro, MacroStep, PlayMode, Profile};
 /// The parts of a profile that decide what buttons do.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Setup {
+    /// The profile it's from: each profile's last DPI stage is remembered.
+    pub profile_id: String,
     /// Button id → action, for buttons that don't do their normal thing.
     pub bindings: HashMap<String, Action>,
     pub macros: HashMap<String, Macro>,
@@ -38,6 +40,7 @@ impl Setup {
             .filter(|b| b.action != Action::Default)
             .map(|b| (kbhook::input_id(&b.input), b.action.clone()));
         Setup {
+            profile_id: profile.id.clone(),
             bindings: m
                 .bindings
                 .iter()
@@ -104,6 +107,10 @@ pub struct Engine {
     out: SharedOutput,
     set_dpi: DpiSetter,
     stage: usize,
+    /// The DPI stage last used in each profile left (by profile id), with
+    /// the stages and starting stage it was for: coming back to a profile
+    /// (clicking back into its game) picks up where its DPI was.
+    left_at: HashMap<String, (Vec<u32>, usize, usize)>,
     held: HashMap<String, Held>,
     /// Stop switches of macros that are playing, by macro id.
     playing: HashMap<String, Arc<AtomicBool>>,
@@ -117,24 +124,52 @@ impl Engine {
             out,
             set_dpi,
             stage: 0,
+            left_at: HashMap::new(),
             held: HashMap::new(),
             playing: HashMap::new(),
             last_error: None,
         }
     }
 
+    /// The DPI stage a profile starts at, for the DPI buttons: the same
+    /// profile keeps the current stage, one left earlier picks up its last
+    /// stage, unless its stages (or the stage it starts at) were changed
+    /// since. (The mouse itself is put back at its DPI by logitech.rs.)
+    fn stage_for(&self, setup: &Setup) -> usize {
+        let unchanged = |stages: &Vec<u32>, active: usize| {
+            *stages == setup.dpi_stages && active == setup.active_stage
+        };
+        if setup.profile_id == self.setup.profile_id {
+            if unchanged(&self.setup.dpi_stages, self.setup.active_stage) {
+                return self.stage;
+            }
+        } else if let Some((stages, active, stage)) = self.left_at.get(&setup.profile_id) {
+            if unchanged(stages, *active) && *stage < setup.dpi_stages.len() {
+                return *stage;
+            }
+        }
+        setup.active_stage
+    }
+
     /// Uses a new profile. Anything held or playing is let go first. The
-    /// current DPI stage is kept unless the profile's stages changed.
+    /// DPI stage is the one `stage_for` picks.
     pub fn configure(&mut self, setup: Setup) {
         if setup == self.setup {
             return;
         }
         self.stop_everything();
-        let same_stages = setup.dpi_stages == self.setup.dpi_stages
-            && setup.active_stage == self.setup.active_stage;
-        if !same_stages {
-            self.stage = setup.active_stage;
+        let stage = self.stage_for(&setup);
+        if setup.profile_id != self.setup.profile_id && !self.setup.profile_id.is_empty() {
+            self.left_at.insert(
+                self.setup.profile_id.clone(),
+                (
+                    self.setup.dpi_stages.clone(),
+                    self.setup.active_stage,
+                    self.stage,
+                ),
+            );
         }
+        self.stage = stage;
         if !setup.captured().is_empty() {
             let result = self.out.lock().map(|mut o| o.prepare());
             self.note(result.unwrap_or(Ok(())));
@@ -823,5 +858,45 @@ mod tests {
         rec.take();
         e.configure(Setup::from_profile(&profile_with(vec![]), &[]));
         assert_eq!(rec.take(), vec![Ev::Key(32, false)]);
+    }
+
+    #[test]
+    fn each_profile_picks_up_its_last_dpi() {
+        let (mut e, _, dpi) = engine();
+        let f = |s: &str| Action::MouseFunction { function: s.into() };
+        let mut game = profile_with(vec![("g6", f("DPI cycle"))]);
+        game.id = "game".into();
+        game.mouse.dpi_stages = vec![400, 800, 1600];
+        game.mouse.active_dpi_stage = 1;
+        let mut desktop = profile_with(vec![("g6", f("DPI cycle"))]);
+        desktop.id = "desktop".into();
+        desktop.mouse.dpi_stages = vec![800, 1200];
+        desktop.mouse.active_dpi_stage = 0;
+        e.configure(Setup::from_profile(&game, &[]));
+        // In the game: up to 1600.
+        e.button("m", "g6", true);
+        e.button("m", "g6", false);
+        assert_eq!(e.stage_dpi(), Some(1600));
+        // Out to the desktop: its own starting DPI.
+        let d = Setup::from_profile(&desktop, &[]);
+        assert_eq!(e.stage_for(&d), 0);
+        e.configure(d);
+        assert_eq!(e.stage_dpi(), Some(800));
+        e.button("m", "g6", true);
+        e.button("m", "g6", false);
+        assert_eq!(e.stage_dpi(), Some(1200));
+        // Back into the game: 1600 again, and the desktop's 1200 after.
+        let g = Setup::from_profile(&game, &[]);
+        assert_eq!(e.stage_for(&g), 2);
+        e.configure(g);
+        assert_eq!(e.stage_dpi(), Some(1600));
+        e.configure(Setup::from_profile(&desktop, &[]));
+        assert_eq!(e.stage_dpi(), Some(1200));
+        // The game's stages edited meanwhile: its starting stage again.
+        game.mouse.dpi_stages = vec![400, 800, 3200];
+        e.configure(Setup::from_profile(&game, &[]));
+        assert_eq!(e.stage_dpi(), Some(800));
+        let sent: Vec<u32> = dpi.lock().unwrap().iter().map(|(_, d)| *d).collect();
+        assert_eq!(sent, vec![1600, 1200]);
     }
 }
