@@ -26,6 +26,7 @@ mod ratbag;
 mod razer;
 mod reactive;
 mod single;
+mod steelseries;
 mod store;
 mod switcher;
 mod tray;

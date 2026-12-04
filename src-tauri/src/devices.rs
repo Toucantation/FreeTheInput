@@ -410,6 +410,20 @@ pub fn apply(
         }
         log.push("Logitech: mice are back on their built-in profiles".to_string());
     }
+    // SteelSeries mice: the profile's DPI stages and polling rate
+    // (steelseries.rs; only when they change).
+    {
+        let m = &profile.mouse;
+        let (stages, active) = match settings.fixed_dpi() {
+            Some(d) => (vec![d], 0),
+            None => (m.dpi_stages.clone(), m.active_dpi_stage),
+        };
+        log.extend(logitech::steelseries_apply(
+            &stages,
+            active,
+            m.polling_rate_hz,
+        ));
+    }
     // What changed buttons and keys do (actions.rs), and which keyboard keys
     // are changed (kbhook.rs).
     let remapping = !keyboard_codes.is_empty();
@@ -482,6 +496,11 @@ fn status(id: &str, name: &str, connected: bool, detail: String) -> SourceStatus
 /// A card for a keyboard or mouse FreeTheInput only knows is there.
 fn input_device(d: &inputs::InputDevice) -> Device {
     let keyboard = d.kind == DeviceKind::Keyboard;
+    // A SteelSeries mouse FreeTheInput sets the DPI of (steelseries.rs).
+    let steel = (d.kind == DeviceKind::Mouse && d.bus == inputs::Bus::Usb)
+        .then(|| crate::steelseries::model(d.vendor_id, d.product_id))
+        .flatten();
+    let steel_dpi = steel.and_then(|m| m.dpi_range());
     Device {
         id: d.id(),
         kind: d.kind,
@@ -492,13 +511,14 @@ fn input_device(d: &inputs::InputDevice) -> Device {
             inputs::Bus::Bluetooth => "bluetooth".into(),
             inputs::Bus::Other => "other".into(),
         },
-        max_dpi: d.known.and_then(|k| k.dpi_max),
-        min_dpi: d.known.and_then(|k| k.dpi_min),
-        dpi_step: d.known.and_then(|k| k.dpi_step),
+        max_dpi: steel_dpi.map(|r| r.1).or(d.known.and_then(|k| k.dpi_max)),
+        min_dpi: steel_dpi.map(|r| r.0).or(d.known.and_then(|k| k.dpi_min)),
+        dpi_step: steel_dpi.map(|r| r.2).or(d.known.and_then(|k| k.dpi_step)),
         polling_rates: Vec::new(),
         buttons: Vec::new(),
         supports_lighting: false,
-        supports_dpi: false,
+        // The DPI page works for SteelSeries mice FreeTheInput sets.
+        supports_dpi: steel.is_some_and(|m| !m.dpi.is_empty()),
         // Keyboard keys can be changed on any keyboard (Windows).
         supports_buttons: keyboard && cfg!(windows),
         supports_macros: keyboard && cfg!(windows),
