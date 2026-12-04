@@ -143,6 +143,8 @@ export function normalizeGpuCurve(c) {
  * @property {boolean} [alwaysDpi]  Always use alwaysDpiValue on mice, in every profile (DPI stages and DPI buttons are left out; sniper still works).
  * @property {number} [alwaysDpiValue]  The DPI used while alwaysDpi is on.
  * @property {boolean} [corsairControl]  FreeTheInput runs Corsair Commanders while open: fan lighting, fan speeds, live readings.
+ * @property {boolean} [checkUpdates]  Look for a newer version at start and once a day (builds that can update).
+ * @property {boolean} [installUpdates]  Install a newer version as soon as it's found (installed copies).
  * @property {{size: string, keys: import('./keyboard-layout.js').LayoutKey[] | null} | null} [keyboardLayout]  The layout earlier versions saved; still used for Logitech keyboards without their own.
  * @property {Record<string, {size: string, keys: import('./keyboard-layout.js').LayoutKey[] | null}>} [keyboardLayouts]  Each keyboard's drawing in Map Keybinds, by device id.
  * @property {number[]} gkeyIds  The number each G-key sends (G1 first), learned with "Set up G-keys". Empty: the usual ones.
@@ -338,7 +340,7 @@ export function newMacro(name) {
 
 /** @returns {AppSettings} */
 export function defaultSettings() {
-  return { openrgbEnabled: true, openrgbHost: '127.0.0.1', openrgbPort: 6742, demoDevices: true, logitechEnabled: true, logitechDpiTakeover: true, keepLightsOn: true, autoAddGames: true, closeToTray: true, startWithComputer: false, notifyProfileChange: true, gkeyIds: [], gkeysAsFkeys: false, alwaysDpi: false, alwaysDpiValue: 800, corsairControl: false, keyboardLayout: null, keyboardLayouts: {} };
+  return { openrgbEnabled: true, openrgbHost: '127.0.0.1', openrgbPort: 6742, demoDevices: true, logitechEnabled: true, logitechDpiTakeover: true, keepLightsOn: true, autoAddGames: true, closeToTray: true, startWithComputer: false, notifyProfileChange: true, gkeyIds: [], gkeysAsFkeys: false, alwaysDpi: false, alwaysDpiValue: 800, corsairControl: false, checkUpdates: true, installUpdates: false, keyboardLayout: null, keyboardLayouts: {} };
 }
 
 /** @returns {Store} */

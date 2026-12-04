@@ -110,7 +110,7 @@ Profiles are saved to `profiles.json` in your user config folder, or next to the
 | **Windows** | `FreeTheInput_…_x64-setup.exe` (or the `.msi`) | `FreeTheInput-portable-windows-x64.zip` |
 | **Linux** | `.deb` (Debian/Ubuntu), `.rpm` (Fedora/openSUSE) | `.AppImage`, or `FreeTheInput-portable-linux-x86_64.tar.gz` |
 
-Tagged versions (like `v0.1.0`) are published under **Releases**. Builds of pull requests appear on each run's page under **Actions**, also as single files.
+Tagged versions (like `v0.1.0`) are published under **Releases**. Installed copies of a published version can update themselves (Settings → **Updates**: check automatically, install automatically, or *Update and restart*); every update is signed and checked against the key built into the app. The portable version and the test builds don't update themselves. How releases are made, and the one-time signing key setup that switches updates on, is in [docs/RELEASING.md](docs/RELEASING.md). Builds of pull requests appear on each run's page under **Actions**, also as single files.
 
 ### Portable version
 
