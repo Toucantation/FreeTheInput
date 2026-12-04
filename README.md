@@ -50,6 +50,8 @@ Something not working? Go to **Settings → Devices → Run Logitech diagnostics
 
 ## Changing keyboard keys
 
+**Extra keys on any keyboard:** press a key on the Map Keybinds keyboard screen that isn't on the drawing (F13–F24, media keys, a brand's extra keys such as macro keys) and FreeTheInput offers to add it: **Add it** puts it in a row under the keyboard, selected, ready to change like any other key (move it with **Edit layout**). Keys already on the drawing do nothing there, so Tab, Enter and the arrows still move around the screen.
+
 **Map Keybinds → Keyboard** changes what a key does: another key or combination, a mouse function (including DPI up/down/cycle for a controlled mouse), a media key, a program, a macro, or nothing. Every other key works as normal.
 
 - **Keystrokes:** press the key to send, or pick it from the list under it: every key FreeTheInput can send (letters, numbers, F1–F24, arrows, modifiers, media keys…), with a search box. Type "f24" and F24 is marked; press Enter or click it. Ctrl, Shift and Alt can be added either way. The same list is there for mouse buttons.
