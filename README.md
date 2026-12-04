@@ -50,6 +50,8 @@ Something not working? Go to **Settings → Devices → Run Logitech diagnostics
 
 ## Changing keyboard keys
 
+**Mouse buttons on any mouse (Windows):** the right button, wheel click and both side buttons (back, forward) reach Windows the same way on every mouse, so a profile's changes to them work on any brand: a low-level mouse hook swallows a changed button and does its new action; every other button and every move goes through untouched. The left button is never taken, so you can always click. A controlled Logitech mouse hands its changed buttons to FreeTheInput directly, so they're not handled twice. Buttons beyond these five need support for the mouse (Logitech today).
+
 **Map Keybinds → Keyboard** changes what a key does: another key or combination, a mouse function (including DPI up/down/cycle for a controlled mouse), a media key, a program, a macro, or nothing. Every other key works as normal.
 
 - **Keystrokes:** press the key to send, or pick it from the list under it: every key FreeTheInput can send (letters, numbers, F1–F24, arrows, modifiers, media keys…), with a search box. Type "f24" and F24 is marked; press Enter or click it. Ctrl, Shift and Alt can be added either way. The same list is there for mouse buttons.

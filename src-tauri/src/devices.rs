@@ -328,6 +328,14 @@ pub fn apply(
         setup.active_stage = 0;
     }
     let keyboard_codes = setup.keyboard_codes();
+    // Mouse buttons changed in the profile: the ones every mouse has are
+    // changed on any mouse too (mousehook.rs).
+    let mouse_buttons: HashSet<String> = setup
+        .bindings
+        .keys()
+        .filter(|id| !id.starts_with("kbd:"))
+        .cloned()
+        .collect();
     let mut capturing = false;
     let mut direct_models = Vec::new();
     // G915 X G-keys type F13–F21 until G HUB sets them up.
@@ -408,6 +416,9 @@ pub fn apply(
         .collect();
     if let Some(note) = kbhook::set_remapped(ordinary) {
         log.push(format!("Keyboard: {note}"));
+    }
+    if let Some(note) = crate::mousehook::set_remapped(mouse_buttons) {
+        log.push(format!("Mouse: {note}"));
     }
     if settings.openrgb_enabled {
         match apply_openrgb(settings, mouse, keyboard, &state.sent, &direct_models) {
