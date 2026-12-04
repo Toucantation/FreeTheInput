@@ -11,27 +11,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # TEMPORARY (removed before merging): records the new updater library in
-  # Cargo.lock and pushes it to the branch, when run by hand.
-  lockfile:
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Add new dependencies to Cargo.lock (nothing else changes)
-        run: cargo metadata --manifest-path src-tauri/Cargo.toml --format-version 1 > /dev/null
-      - name: Push Cargo.lock
-        run: |
-          git diff --stat
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add src-tauri/Cargo.lock
-          git commit -m "Cargo.lock: add tauri-plugin-updater" || exit 0
-          git push origin HEAD:${{ github.ref_name }}
-
   ui:
     name: UI type check
     runs-on: ubuntu-latest
