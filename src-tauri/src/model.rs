@@ -662,7 +662,11 @@ pub enum PlayMode {
     #[default]
     Once,
     WhileHeld,
+    /// Repeats until pressed again.
     Toggle,
+    /// Holds the keys and mouse buttons it presses down until pressed again
+    /// (a "latch": one key held without repeating, e.g. to keep walking).
+    Hold,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

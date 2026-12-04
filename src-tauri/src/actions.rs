@@ -114,6 +114,9 @@ pub struct Engine {
     held: HashMap<String, Held>,
     /// Stop switches of macros that are playing, by macro id.
     playing: HashMap<String, Arc<AtomicBool>>,
+    /// Keys and mouse buttons held down by "Hold on/off" macros, by macro
+    /// id, until pressed again.
+    latched: HashMap<String, (Vec<Key>, Vec<MouseButton>)>,
     pub last_error: Option<String>,
 }
 
@@ -127,6 +130,7 @@ impl Engine {
             left_at: HashMap::new(),
             held: HashMap::new(),
             playing: HashMap::new(),
+            latched: HashMap::new(),
             last_error: None,
         }
     }
@@ -185,6 +189,68 @@ impl Engine {
         }
         for (_, stop) in self.playing.drain() {
             stop.store(true, Ordering::SeqCst);
+        }
+        // Nothing stays held down in another profile (another program).
+        let ids: Vec<String> = self.latched.keys().cloned().collect();
+        for id in ids {
+            self.let_go(&id);
+        }
+    }
+
+    /// Lets go of what a "Hold on/off" macro holds down.
+    fn let_go(&mut self, id: &str) {
+        if let Some((keys, buttons)) = self.latched.remove(id) {
+            self.with_out(|o| {
+                buttons.iter().rev().try_for_each(|b| o.button(*b, false))?;
+                keys.iter().rev().try_for_each(|k| o.key(*k, false))
+            });
+        }
+    }
+
+    /// "Hold on/off": the first press presses the macro's keys and mouse
+    /// buttons and keeps them down (its key-up steps and waits are
+    /// skipped; clicks still click); the next press lets go of them.
+    fn hold_macro(&mut self, id: &str, m: &Macro) {
+        if self.latched.contains_key(id) {
+            self.let_go(id);
+            return;
+        }
+        let mut keys: Vec<Key> = Vec::new();
+        let mut buttons: Vec<MouseButton> = Vec::new();
+        self.with_out(|o| {
+            for step in &m.steps {
+                match step {
+                    MacroStep::KeyDown { key } => {
+                        if let Some(t) = keys::lookup(key) {
+                            if !keys.contains(&t.key) {
+                                o.key(t.key, true)?;
+                                keys.push(t.key);
+                            }
+                        }
+                    }
+                    MacroStep::MouseDown { button } => {
+                        if let Some(b) = MouseButton::from_name(button) {
+                            if !buttons.contains(&b) {
+                                o.button(b, true)?;
+                                buttons.push(b);
+                            }
+                        }
+                    }
+                    MacroStep::Mouse { button } => {
+                        if let Some(b) = MouseButton::from_name(button) {
+                            o.button(b, true)?;
+                            o.button(b, false)?;
+                        }
+                    }
+                    MacroStep::KeyUp { .. }
+                    | MacroStep::MouseUp { .. }
+                    | MacroStep::Wait { .. } => {}
+                }
+            }
+            Ok(())
+        });
+        if !keys.is_empty() || !buttons.is_empty() {
+            self.latched.insert(id.to_string(), (keys, buttons));
         }
     }
 
@@ -332,6 +398,10 @@ impl Engine {
             self.note(Err("that macro was deleted".into()));
             return;
         };
+        if m.play_mode == PlayMode::Hold {
+            self.hold_macro(id, &m);
+            return;
+        }
         self.playing.retain(|_, stop| !stop.load(Ordering::SeqCst));
         if let Some(stop) = self.playing.get(id) {
             // Pressing a toggle macro again stops it; a macro that's still
@@ -805,6 +875,38 @@ mod tests {
         assert_eq!(wait_for(&rec, 1), vec![Ev::Key(30, true)]);
         e.button("m", "g6", false);
         assert_eq!(wait_for(&rec, 1), vec![Ev::Key(30, false)]);
+    }
+
+    #[test]
+    fn hold_macro_keeps_keys_down_until_pressed_again() {
+        let (mut e, rec, _) = engine();
+        let mut p = profile_with(vec![("g6", Action::Macro { id: "m1".into() })]);
+        let mut steps = vec![MacroStep::KeyDown {
+            key: "Shift".into(),
+        }];
+        steps.extend(tap("W"));
+        steps.push(MacroStep::KeyUp {
+            key: "Shift".into(),
+        });
+        p.macros = vec![macro_of(PlayMode::Hold, DelayMode::Recorded, steps)];
+        e.configure(Setup::from_profile(&p, &[]));
+        // First press: Shift and W go down and stay down (no repeats).
+        e.button("m", "g6", true);
+        e.button("m", "g6", false);
+        assert_eq!(rec.take(), vec![Ev::Key(42, true), Ev::Key(17, true)]);
+        thread::sleep(Duration::from_millis(40));
+        assert!(rec.take().is_empty(), "held, not repeated");
+        // Second press: let go, in reverse.
+        e.button("m", "g6", true);
+        e.button("m", "g6", false);
+        assert_eq!(rec.take(), vec![Ev::Key(17, false), Ev::Key(42, false)]);
+        // Held again, then another profile: let go.
+        e.button("m", "g6", true);
+        rec.take();
+        let mut other = p.clone();
+        other.id = "other".into();
+        e.configure(Setup::from_profile(&other, &[]));
+        assert_eq!(rec.take(), vec![Ev::Key(17, false), Ev::Key(42, false)]);
     }
 
     #[test]
