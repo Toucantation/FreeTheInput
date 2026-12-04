@@ -38,6 +38,7 @@ const PLAY = /** @type {Record<string, string>} */ ({
   once: 'Plays the whole macro one time per press.',
   whileHeld: 'Plays over and over while you hold the button, and stops when you let go.',
   toggle: 'First press starts it repeating, the next press stops it.',
+  hold: 'First press holds its keys and mouse buttons down (no repeating), the next press lets them go. Switching to another program lets them go too.',
 });
 
 /**
@@ -458,7 +459,7 @@ export const macrosView = {
           <div class="grid-2" style="gap:16px;padding-top:16px;border-top:1px solid var(--line)">
             <div class="field">
               <h3 style="margin:0" id="play-l">2. When the button is pressed</h3>
-              ${segmented({ action: 'play', value: macro.playMode, labelledBy: 'play-l', options: [{ value: 'once', label: 'Play once' }, { value: 'whileHeld', label: 'Repeat while held' }, { value: 'toggle', label: 'Toggle on/off' }] })}
+              ${segmented({ action: 'play', value: macro.playMode, labelledBy: 'play-l', options: [{ value: 'once', label: 'Play once' }, { value: 'whileHeld', label: 'Repeat while held' }, { value: 'toggle', label: 'Repeat on/off' }, { value: 'hold', label: 'Hold on/off' }] })}
               <span class="muted small">${PLAY[macro.playMode]}</span>
             </div>
             <div class="field">
@@ -682,7 +683,7 @@ export const macrosView = {
     async play(el, ctx) {
       const { found } = current(ctx);
       const v = el.dataset.value;
-      if (!found || (v !== 'once' && v !== 'whileHeld' && v !== 'toggle')) return;
+      if (!found || (v !== 'once' && v !== 'whileHeld' && v !== 'toggle' && v !== 'hold')) return;
       found.macro.playMode = v;
       await ctx.commit();
     },

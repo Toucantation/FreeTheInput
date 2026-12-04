@@ -35,7 +35,7 @@
  * @property {string} name
  * @property {'recorded'|'fixed'|'none'} delayMode
  * @property {number} fixedDelayMs
- * @property {'once'|'whileHeld'|'toggle'} playMode
+ * @property {'once'|'whileHeld'|'toggle'|'hold'} playMode
  * @property {MacroStep[]} steps
  * @property {string[]} [hiddenIn]  For a shared macro: profiles it was deleted from.
  * @property {string[]} [profiles]  Only for a shared macro: the ids of the profiles it's in. Left out means every profile.
@@ -176,6 +176,7 @@ export function normalizeGpuCurve(c) {
  * @property {boolean} supportsButtons
  * @property {boolean} supportsMacros
  * @property {number} [gkeys]  G-keys FreeTheInput can read (keyboards), e.g. 9 on a G915 X.
+ * @property {{code: string, label: string}[]} [extraKeys]  Keys beyond the usual ones that type a key of their own (a Razer BlackWidow's M1–M5 type F13–F17), drawn in Map Keybinds.
  * @property {{percent: number|null, charging: boolean, full: boolean, powered?: boolean} | null} [battery]  Last battery reading (wireless devices).
  * @property {boolean} simulated
  * @property {'logitech'|'openrgb'|'hid'|'demo'} source  Where it was found: "hid" is any other keyboard or mouse.

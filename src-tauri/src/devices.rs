@@ -69,6 +69,17 @@ pub struct Device {
     /// What libratbag's list says about a device FreeTheInput only knows is
     /// there (a "hid" one).
     pub recognized: Option<Recognized>,
+    /// Keys beyond the usual ones that type a key of their own, drawn in Map
+    /// Keybinds (a Razer BlackWidow's M1–M5 type F13–F17).
+    pub extra_keys: Vec<ExtraKey>,
+}
+
+/// A key beyond the usual ones: what it types, and its name on the keyboard.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ExtraKey {
+    pub code: String,
+    pub label: String,
 }
 
 /// A device that's in libratbag's list: what it has and which protocol it
@@ -328,6 +339,14 @@ pub fn apply(
         setup.active_stage = 0;
     }
     let keyboard_codes = setup.keyboard_codes();
+    // Mouse buttons changed in the profile: the ones every mouse has are
+    // changed on any mouse too (mousehook.rs).
+    let mouse_buttons: HashSet<String> = setup
+        .bindings
+        .keys()
+        .filter(|id| !id.starts_with("kbd:"))
+        .cloned()
+        .collect();
     let mut capturing = false;
     let mut direct_models = Vec::new();
     // G915 X G-keys type F13–F21 until G HUB sets them up.
@@ -423,6 +442,9 @@ pub fn apply(
     if let Some(note) = kbhook::set_remapped(ordinary) {
         log.push(format!("Keyboard: {note}"));
     }
+    if let Some(note) = crate::mousehook::set_remapped(mouse_buttons) {
+        log.push(format!("Mouse: {note}"));
+    }
     if settings.openrgb_enabled {
         match apply_openrgb(settings, mouse, keyboard, &state.sent, &direct_models) {
             Ok(lines) => log.extend(lines),
@@ -504,6 +526,19 @@ fn input_device(d: &inputs::InputDevice) -> Device {
         battery: None,
         simulated: false,
         source: "hid".into(),
+        extra_keys: if crate::razer::has_macro_keys(d.vendor_id, d.product_id)
+            && d.kind == DeviceKind::Keyboard
+        {
+            crate::razer::MACRO_KEYS
+                .iter()
+                .map(|(code, label)| ExtraKey {
+                    code: (*code).into(),
+                    label: (*label).into(),
+                })
+                .collect()
+        } else {
+            Vec::new()
+        },
         recognized: d.known.map(|k| Recognized {
             protocol: k.protocol().into(),
             buttons: k.buttons,
@@ -561,6 +596,7 @@ fn logitech_device(f: &logitech::Found) -> Device {
         simulated: false,
         source: "logitech".into(),
         recognized: None,
+        extra_keys: Vec::new(),
     }
 }
 
@@ -633,6 +669,7 @@ fn openrgb_devices(
             simulated: false,
             source: "openrgb".into(),
             recognized: None,
+            extra_keys: Vec::new(),
         });
     }
     Ok((devices, other, skipped))
@@ -731,6 +768,7 @@ pub fn demo_mouse() -> Device {
         simulated: true,
         source: "demo".into(),
         recognized: None,
+        extra_keys: Vec::new(),
     }
 }
 
@@ -755,6 +793,7 @@ pub fn demo_keyboard() -> Device {
         simulated: true,
         source: "demo".into(),
         recognized: None,
+        extra_keys: Vec::new(),
     }
 }
 

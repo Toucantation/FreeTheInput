@@ -9,7 +9,7 @@ import { gkeyLearnHeard, gkeyLearnStart, gkeyLearnStop, onMouseButton } from '..
 import { keyboardMap, layoutKeys } from '../keyboard-layout.js';
 import { KEY_LIST, bestKey, keyChoice, matchRank } from '../key-list.js';
 import {
-  editing, editorActions, editorCard, editorChanges, editorGkey, editorKey, leaveEditor, mountEditor, openEditor, savedLayout,
+  addKeyToLayout, editing, editorActions, editorCard, editorChanges, editorGkey, editorKey, leaveEditor, mountEditor, openEditor, savedLayout,
   sizePrompt, useKeyboard,
 } from './layout-editor.js';
 import { esc, icon, lastDevice, pageHeader, profileNav, rememberDevice, takeoverCard, toast } from '../ui.js';
@@ -53,6 +53,8 @@ const state = {
   /** What's typed in the keystroke list's search box, and on which tab. */
   keySearch: '',
   searchFor: '',
+  /** A key just pressed that isn't on the keyboard drawing (offered to add). */
+  unplaced: '',
 };
 
 /**
@@ -182,6 +184,16 @@ function gkeyCount(ctx) {
 }
 
 /**
+ * Keys beyond the usual ones on the connected keyboard (a Razer
+ * BlackWidow's M1–M5, which type F13–F17).
+ * @param {import('../main.js').Ctx} ctx
+ */
+function extraKeys(ctx) {
+  const kb = picked(ctx, 'keyboard');
+  return kb && kb.extraKeys ? kb.extraKeys : [];
+}
+
+/**
  * The G-key note above the keyboard drawing, with "Set up G-keys" for
  * keyboards whose G-keys send numbers (G HUB hands them out, so FreeTheInput
  * learns them: press G1, G2, … in order).
@@ -241,7 +253,11 @@ function context(ctx) {
   // "Both" (from Lighting) still covers the mouse, so it's kept.
   if (device === 'keyboard' || lastDevice() !== 'both') rememberDevice(device);
   const mouse = picked(ctx, 'mouse');
-  const buttons = mouse && mouse.buttons.length ? mouse.buttons : DEFAULT_MOUSE_BUTTONS;
+  // A mouse FreeTheInput doesn't control: the buttons every mouse has
+  // (the DPI button only works on a controlled mouse).
+  const buttons = mouse && mouse.buttons.length
+    ? mouse.buttons
+    : mouse && mouse.source === 'hid' ? DEFAULT_MOUSE_BUTTONS.filter((b) => b.id !== 'dpi') : DEFAULT_MOUSE_BUTTONS;
   if (device === 'mouse' && !buttons.some((b) => b.id === state.mouseSel)) state.mouseSel = buttons[0].id;
   const list = device === 'mouse' ? p.mouse.bindings : p.keyboard.remaps;
   const input = device === 'mouse' ? state.mouseSel : state.keySel;
@@ -298,8 +314,16 @@ function keyboardCard(ctx, p, list, input) {
       <section class="card" aria-labelledby="kbmap-h">
         <div class="card-head"><h2 id="kbmap-h">${esc(board ? board.name : 'Keyboard')}</h2><span class="row wrap gap-12" style="align-items:center"><span class="muted small">Click a key to change it · <span class="kb-legend"></span> changed</span><button type="button" class="btn small" data-action="layout-edit">Edit layout</button></span></div>
         ${gkeyNote(ctx)}
+        ${state.unplaced ? `
+        <div class="notice row between" role="status" style="flex-wrap:wrap;gap:12px">
+          <span>You pressed <b>${esc(codeLabel(state.unplaced))}</b>, which isn't on the drawing. Add it, so it can be changed like the other keys.</span>
+          <span class="row" style="gap:8px">
+            <button type="button" class="btn small primary" data-action="key-add-pressed">Add it</button>
+            <button type="button" class="btn small" data-action="key-add-dismiss">Not now</button>
+          </span>
+        </div>` : ''}
         ${keyboardMap({
-          keys: layoutKeys(layout, gkeyCount(ctx)),
+          keys: layoutKeys(layout, gkeyCount(ctx), extraKeys(ctx)),
           selected: input,
           changed: new Set(list.filter((b) => b.action.type !== 'default').map((b) => b.input)),
           describe: (code) => bindingText(ctx, p, getBinding(list, code)),
@@ -317,6 +341,26 @@ function keyboardCard(ctx, p, list, input) {
 function pressedCode(ctx, code) {
   const f = /^F(1[3-9]|2[01])$/.exec(code);
   return f && gkeyCount(ctx) && ctx.store.settings.gkeysAsFkeys === true ? `G${Number(f[1]) - 12}` : code;
+}
+
+/**
+ * A key pressed on the keyboard screen that isn't on the drawing (F13–F24,
+ * media keys, a brand's extra keys): offers to add it. Keys on the drawing
+ * do nothing here, so Tab, Enter and the arrows still move around.
+ * @param {KeyboardEvent} e
+ * @param {import('../main.js').Ctx} ctx
+ */
+function offerToAdd(e, ctx) {
+  const t = e.target;
+  if (!e.code || e.repeat || t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement) return;
+  if (context(ctx).device !== 'keyboard' || editing()) return;
+  const layout = savedLayout(ctx);
+  if (!layout) return;
+  const code = pressedCode(ctx, e.code);
+  if (code === 'Unidentified' || layoutKeys(layout, gkeyCount(ctx), extraKeys(ctx)).some((k) => k.code === code)) return;
+  if (state.unplaced === code) return;
+  state.unplaced = code;
+  ctx.rerender();
 }
 
 /** @type {import('../main.js').View} */
@@ -352,7 +396,7 @@ export const keybindsView = {
       left = `
         <section class="card" aria-labelledby="btns-h">
           <div class="card-head"><h2 id="btns-h">Buttons</h2><span class="row wrap gap-12" style="align-items:center">${devicePicker(ctx, 'mouse')}<span class="muted small">${logitech && takeover ? 'Pick a button, or press it on your mouse' : 'Pick a button to change it'}</span></span></div>
-          ${mouse && mouse.source === 'hid' ? `<div class="notice">FreeTheInput recognizes your ${esc(shortName(mouse.name))}${recognizedSummary(mouse) ? ` (${esc(recognizedSummary(mouse))})` : ''}, but can't change its buttons yet. Changes made here are saved in the profile.</div>` : ''}
+          ${mouse && mouse.source === 'hid' ? `<div class="notice">Your ${esc(shortName(mouse.name))}${recognizedSummary(mouse) ? ` (${esc(recognizedSummary(mouse))})` : ''}: its right button, wheel click and side buttons can be changed, like on any mouse (Windows). The left button always clicks. Extra buttons beyond these need FreeTheInput to support this mouse.</div>` : ''}
           <div class="row wrap gap-24">
             <div class="mouse-map">
               <svg aria-hidden="true" width="200" height="300" viewBox="0 0 200 300" fill="none">
@@ -400,7 +444,7 @@ export const keybindsView = {
 
     // Right side: what the selected input does.
     let right;
-    if (logitech && input === 'left') {
+    if ((logitech || (mouse && mouse.source === 'hid')) && input === 'left') {
       right = `<section class="card"><span class="eyebrow">Assign</span><h2>Left button</h2><p class="muted">The left button always clicks, so you can never lose it. Pick another button to change it.</p></section>`;
     } else if (!input) {
       right = `<section class="card"><h2>Assign</h2><p class="muted">Click a key on the keyboard above, or use “Change a key” and press it.</p></section>`;
@@ -509,6 +553,19 @@ export const keybindsView = {
   },
 
   actions: {
+    'key-add-pressed'(_el, ctx) {
+      const code = state.unplaced;
+      state.unplaced = '';
+      if (!code) return;
+      addKeyToLayout(ctx, code, gkeyCount(ctx), extraKeys(ctx));
+      state.keySel = code;
+      state.cat = '';
+      ctx.commit();
+    },
+    'key-add-dismiss'(_el, ctx) {
+      state.unplaced = '';
+      ctx.rerender();
+    },
     ...editorActions,
     ...editorChanges,
     'key-search'(el) {
@@ -530,7 +587,7 @@ export const keybindsView = {
       ctx.rerender();
     },
     'layout-edit'(_el, ctx) {
-      openEditor(ctx, gkeyCount(ctx));
+      openEditor(ctx, gkeyCount(ctx), extraKeys(ctx));
       state.capturing = '';
       ctx.rerender();
     },
@@ -666,7 +723,10 @@ export const keybindsView = {
         return;
       }
       if (editorKey(e, ctx, (code) => pressedCode(ctx, code))) return;
-      if (!state.capturing) return;
+      if (!state.capturing) {
+        offerToAdd(e, ctx);
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
       if (e.key === 'Escape') {
