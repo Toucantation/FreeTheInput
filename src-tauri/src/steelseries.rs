@@ -257,8 +257,10 @@ pub fn reports(m: &Model, stages: &[u32], active: usize, rate_hz: u32) -> Vec<(b
 
 /// What was last sent to each mouse (product id, serial), so a profile
 /// switch with the same settings sends nothing.
-fn sent() -> &'static Mutex<HashMap<(u16, String), Vec<Vec<u8>>>> {
-    static S: OnceLock<Mutex<HashMap<(u16, String), Vec<Vec<u8>>>>> = OnceLock::new();
+type Sent = HashMap<(u16, String), Vec<Vec<u8>>>;
+
+fn sent() -> &'static Mutex<Sent> {
+    static S: OnceLock<Mutex<Sent>> = OnceLock::new();
     S.get_or_init(Mutex::default)
 }
 
