@@ -354,6 +354,11 @@ pub fn apply(
             dpi: settings
                 .fixed_dpi()
                 .unwrap_or_else(|| m.dpi_stages.get(m.active_dpi_stage).copied().unwrap_or(800)),
+            profile: profile.id.clone(),
+            // "Always use one DPI" is always that DPI; otherwise coming back
+            // to a profile (clicking back into its game) picks up the DPI
+            // the mouse was at when it was left.
+            resume: settings.fixed_dpi().is_none(),
             rate_hz: m.polling_rate_hz,
             captured: if settings.logitech_dpi_takeover {
                 setup.captured()
@@ -891,6 +896,8 @@ mod tests {
             logitech::HostRequest {
                 takeover: true,
                 dpi: 800,
+                profile: "a".into(),
+                resume: true,
                 rate_hz: 1000,
                 captured: Vec::new(),
             },
