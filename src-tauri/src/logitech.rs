@@ -1678,6 +1678,15 @@ pub fn resume_dpi(left: &LeftAt, key: &str, req: &HostRequest) -> u32 {
     }
 }
 
+/// Sends a profile's DPI stages and polling rate to SteelSeries mice
+/// (steelseries.rs). Returns lines for the "Last sent" log.
+pub fn steelseries_apply(stages: &[u32], active: usize, rate_hz: u32) -> Vec<String> {
+    let Ok(api) = api() else {
+        return Vec::new();
+    };
+    crate::steelseries::apply(&api, stages, active, rate_hz)
+}
+
 /// What FreeTheInput wants a Logitech mouse to do in host mode.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostRequest {
