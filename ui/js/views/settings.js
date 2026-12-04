@@ -6,6 +6,90 @@ import { MAX_DPI, MIN_DPI, defaultStore } from '../model.js';
 import { esc, icon, toast, toggle } from '../ui.js';
 
 let confirmReset = false;
+
+/** @type {import('../api.js').UpdateStatus | null} */
+let update = null;
+let updateLoading = false;
+/** 'check' or 'install' while one runs. */
+let updateBusy = '';
+
+/** Reads the update status again next time Settings is drawn (a check found something). */
+export function forgetUpdateStatus() {
+  update = null;
+}
+
+/**
+ * The Updates rows: the version, what the last check found, and the two
+ * switches.
+ * @param {import('../main.js').Ctx} ctx
+ */
+function updateRows(ctx) {
+  const s = ctx.store.settings;
+  if (!update) {
+    if (!updateLoading) {
+      updateLoading = true;
+      api
+        .updateStatus(false)
+        .then((u) => {
+          update = u;
+        })
+        .catch(() => {})
+        .finally(() => {
+          updateLoading = false;
+          ctx.rerender();
+        });
+    }
+    return '<div class="setting-row"><span class="muted small">Reading…</span></div>';
+  }
+  const u = update;
+  let line = '';
+  let button = '';
+  if (!u.supported) {
+    line = "This copy can't update itself: it's a test build. Versions published on GitHub update themselves.";
+  } else if (updateBusy === 'check') {
+    line = 'Looking for a newer version…';
+  } else if (updateBusy === 'install') {
+    line = `Downloading version ${esc(u.latest || '')}… FreeTheInput restarts when it's installed.`;
+  } else if (u.latest) {
+    line = `<b>Version ${esc(u.latest)} is available.</b>${u.notes ? ` ${esc(u.notes.length > 300 ? `${u.notes.slice(0, 300)}…` : u.notes)}` : ''}`;
+    button = u.portable
+      ? `<a class="btn small primary" href="${esc(u.page)}" data-external>Download it</a>`
+      : '<button type="button" class="btn small primary" data-action="update-install">Update and restart</button>';
+    if (u.portable) line += ' The portable version is updated by hand: download the new one and replace this folder\'s FreeTheInput.exe (your settings stay).';
+  } else if (u.error) {
+    line = esc(u.error);
+    button = '<button type="button" class="btn small" data-action="update-check">Check again</button>';
+  } else if (u.checked) {
+    line = 'You have the newest version.';
+    button = '<button type="button" class="btn small" data-action="update-check">Check again</button>';
+  } else {
+    line = 'Not checked yet.';
+    button = '<button type="button" class="btn small" data-action="update-check">Check now</button>';
+  }
+  return `
+          <div class="setting-row">
+            <div class="stack gap-4">
+              <span class="label">Version ${esc(u.current)}</span>
+              <span class="muted small">${line}</span>
+            </div>
+            ${button}
+          </div>
+          <div class="setting-row">
+            <div class="stack gap-4">
+              <span class="label" id="upd-check-l">Check for updates automatically</span>
+              <span class="muted small">When FreeTheInput starts and once a day while it runs. You get a notification when there's a new version.</span>
+            </div>
+            ${toggle({ action: 'update-auto-check', checked: s.checkUpdates !== false, labelledBy: 'upd-check-l', disabled: !u.supported })}
+          </div>
+          ${u.portable ? '' : `
+          <div class="setting-row">
+            <div class="stack gap-4">
+              <span class="label" id="upd-install-l">Install updates automatically</span>
+              <span class="muted small">Installs a new version as soon as it's found, and FreeTheInput restarts by itself. Off: you choose when, here.</span>
+            </div>
+            ${toggle({ action: 'update-auto-install', checked: s.installUpdates === true, labelledBy: 'upd-install-l', disabled: !u.supported || s.checkUpdates === false })}
+          </div>`}`;
+}
 /** Last Logitech diagnostics report, shown until the app is closed. */
 let diagnostics = '';
 /** How long "Listen" records, in seconds. */
@@ -270,6 +354,8 @@ export const settingsView = {
               ${toggle({ action: 'notify', checked: s.notifyProfileChange, labelledBy: 'notify-l' })}
             </span>
           </div>
+          <h2 id="upd-h" style="padding-top:14px;border-top:1px solid var(--line)">Updates</h2>
+          ${updateRows(ctx)}
           <div class="setting-row" style="padding-top:14px;border-top:1px solid var(--line)">
             <span class="label">Start over</span>
             <button type="button" class="btn danger ${confirmReset ? 'confirm' : ''}" data-action="reset">${confirmReset ? 'Click again to erase everything' : 'Reset all profiles'}</button>
@@ -279,6 +365,40 @@ export const settingsView = {
   },
 
   actions: {
+    async 'update-check'(_el, ctx) {
+      if (updateBusy) return;
+      updateBusy = 'check';
+      ctx.rerender();
+      try {
+        update = await api.updateStatus(true);
+      } catch (err) {
+        toast(String(err), 'error');
+      }
+      updateBusy = '';
+      ctx.rerender();
+    },
+    async 'update-install'(_el, ctx) {
+      if (updateBusy) return;
+      updateBusy = 'install';
+      ctx.rerender();
+      try {
+        // Returns only if it failed: otherwise FreeTheInput restarts.
+        await api.updateInstall();
+      } catch (err) {
+        toast(String(err), 'error');
+        update = await api.updateStatus(false).catch(() => update);
+      }
+      updateBusy = '';
+      ctx.rerender();
+    },
+    async 'update-auto-check'(_el, ctx) {
+      ctx.store.settings.checkUpdates = ctx.store.settings.checkUpdates === false;
+      await ctx.commit();
+    },
+    async 'update-auto-install'(_el, ctx) {
+      ctx.store.settings.installUpdates = !ctx.store.settings.installUpdates;
+      await ctx.commit();
+    },
     async logitech(_el, ctx) {
       ctx.store.settings.logitechEnabled = !ctx.store.settings.logitechEnabled;
       await ctx.commit();

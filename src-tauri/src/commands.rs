@@ -210,6 +210,23 @@ pub async fn cooling_present() -> Result<bool, String> {
         .map_err(|e| e.to_string())
 }
 
+/// What Settings shows about updates; `check` asks GitHub for a newer version
+/// first.
+#[tauri::command]
+pub async fn update_status(app: tauri::AppHandle, check: bool) -> crate::updater::UpdateStatus {
+    if check {
+        crate::updater::check(&app).await
+    } else {
+        crate::updater::status(&app)
+    }
+}
+
+/// Installs the newer version and restarts (returns only on failure).
+#[tauri::command]
+pub async fn update_install(app: tauri::AppHandle) -> Result<(), String> {
+    crate::updater::install(&app).await
+}
+
 /// The hottest graphics card's temperature (NVIDIA), for fans that follow it.
 #[tauri::command]
 pub async fn gpu_status() -> Result<crate::gpu::GpuTemp, String> {

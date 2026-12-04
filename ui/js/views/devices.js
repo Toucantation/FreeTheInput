@@ -40,7 +40,7 @@ export const devicesView = {
             <div class="stack gap-4">
               <span class="eyebrow">${d.kind === 'mouse' ? 'Mouse' : 'Keyboard'}</span>
               <h3 title="${esc(d.name)}">${esc(shortName(d.name))}</h3>
-              ${recognizedSummary(d) ? `<span class="muted small" title="From libratbag's device list. FreeTheInput can't control this device yet.">${recognizedSummary(d).split(' · ').map((part) => `<span style="white-space:nowrap">${esc(part)}</span>`).join(' · ')}</span>` : ''}
+              ${recognizedSummary(d) ? `<span class="muted small" title="From open-source device lists (libratbag, OpenRazer). FreeTheInput can't control this device yet.">${recognizedSummary(d).split(' · ').map((part) => `<span style="white-space:nowrap">${esc(part)}</span>`).join(' · ')}</span>` : ''}
             </div>
             ${batteryBadge(d.battery)}
           </div>

@@ -86,14 +86,17 @@ const G_COLUMN = 1.25;
 /**
  * The keyboard drawn for a size: "full" (with a number pad) or "compact"
  * (without). `gkeys` G-keys go down the left (G1–G5) and, past five, along
- * the top (G6 and up), as on the G915 X.
+ * the top (G6 and up), as on the G915 X. Without G-keys, `extra` keys (a
+ * Razer BlackWidow's M1–M5) go down the left instead.
  * @param {string} size
  * @param {number} gkeys
+ * @param {{code: string, label: string}[]} [others]
  * @returns {LayoutKey[]}
  */
-export function defaultLayout(size, gkeys) {
+export function defaultLayout(size, gkeys, others = []) {
   const compact = size === 'compact';
-  const left = gkeys > 0 ? G_COLUMN : 0;
+  const column = gkeys > 0 ? [] : others.slice(0, 6);
+  const left = gkeys > 0 || column.length ? G_COLUMN : 0;
   const extra = Math.max(0, Math.min(gkeys - 5, 8));
   const top = extra ? 1.25 : 0;
   /** @type {LayoutKey[]} */
@@ -102,17 +105,24 @@ export function defaultLayout(size, gkeys) {
     .map(([code, label, x, y, w = 1, h = 1]) => ({ code, label, x: x + left, y: y + top, w, h, shape: 'key' }));
   for (let n = 1; n <= Math.min(gkeys, 5); n++) keys.push({ code: `G${n}`, label: `G${n}`, x: 0, y: top + 0.5 + n, w: 1, h: 1, shape: 'key' });
   for (let n = 0; n < extra; n++) keys.push({ code: `G${n + 6}`, label: `G${n + 6}`, x: left + n, y: 0, w: 1, h: 1, shape: 'key' });
+  column.forEach((k, n) => keys.push({ code: k.code, label: k.label, x: 0, y: top + 1.5 + n, w: 1, h: 1, shape: 'key' }));
   return keys;
 }
 
 /**
  * The keys to draw: the edited layout if there is one, else the one for the
- * chosen size.
+ * chosen size. `extra` keys (a Razer BlackWidow's M1–M5) an edited layout
+ * doesn't have yet are added in a row under it, to be moved where they are.
  * @param {{size: string, keys?: LayoutKey[] | null} | null | undefined} saved
  * @param {number} gkeys
+ * @param {{code: string, label: string}[]} [extra]
  */
-export function layoutKeys(saved, gkeys) {
-  return saved && saved.keys && saved.keys.length ? saved.keys : defaultLayout(saved ? saved.size : 'full', gkeys);
+export function layoutKeys(saved, gkeys, extra = []) {
+  if (!(saved && saved.keys && saved.keys.length)) return defaultLayout(saved ? saved.size : 'full', gkeys, extra);
+  const missing = extra.filter((k) => !saved.keys.some((s) => s.code === k.code));
+  if (!missing.length) return saved.keys;
+  const bottom = Math.max(...saved.keys.map((k) => k.y + (k.h || 1)));
+  return [...saved.keys, ...missing.map((k, n) => ({ code: k.code, label: k.label, x: n * 1.25, y: bottom + 0.5, w: 1, h: 1, shape: 'key' }))];
 }
 
 /** How wide and tall the keys reach, in key units. @param {LayoutKey[]} keys */

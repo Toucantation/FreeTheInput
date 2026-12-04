@@ -420,6 +420,8 @@ pub fn hid_inputs() -> Vec<crate::inputs::Collection> {
     if api.refresh_devices().is_err() {
         return Vec::new();
     }
+    // Razer BlackWidow M1–M5 send nothing until switched on (razer.rs).
+    crate::razer::enable_macro_keys(&api);
     input_collections(&api)
 }
 
@@ -2356,7 +2358,17 @@ pub fn diagnostics() -> String {
         };
         let known = d
             .known
-            .map(|k| format!(" · libratbag: {} ({})", k.name, k.driver))
+            .map(|k| {
+                format!(
+                    " · known to {}: {}",
+                    if k.driver == "openrazer" {
+                        "OpenRazer"
+                    } else {
+                        "libratbag"
+                    },
+                    k.name
+                )
+            })
             .unwrap_or_default();
         let _ = writeln!(
             out,
@@ -2368,6 +2380,34 @@ pub fn diagnostics() -> String {
             d.bus,
             parts.join(" ")
         );
+    }
+    // Razer keyboards: their parts, and M1–M5 (razer.rs).
+    let razer: Vec<_> = api
+        .device_list()
+        .filter(|i| i.vendor_id() == crate::razer::VENDOR_ID)
+        .collect();
+    if !razer.is_empty() {
+        let _ = writeln!(out, "\nRazer HID interfaces:");
+        for info in razer {
+            let _ = writeln!(
+                out,
+                "  {:04x}:{:04x} if{} usage {:04x}:{:04x}  {}{}",
+                info.vendor_id(),
+                info.product_id(),
+                info.interface_number(),
+                info.usage_page(),
+                info.usage(),
+                info.product_string().unwrap_or("?"),
+                if crate::razer::has_macro_keys(info.vendor_id(), info.product_id()) {
+                    "  (M1–M5: known)"
+                } else {
+                    ""
+                }
+            );
+        }
+        for line in crate::razer::report() {
+            let _ = writeln!(out, "  {line}");
+        }
     }
     let _ = writeln!(out, "\nLogitech HID interfaces:");
     let mut any = false;

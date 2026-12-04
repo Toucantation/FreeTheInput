@@ -23,15 +23,28 @@ mod notify;
 mod openrgb;
 mod portable;
 mod ratbag;
+mod razer;
 mod reactive;
 mod single;
 mod store;
 mod switcher;
 mod tray;
+mod updater;
 mod usbids;
 mod watcher;
 
 use tauri::{Manager, WebviewWindowBuilder};
+
+/// Gives the devices back their own settings, as when quitting: Logitech
+/// mice their buttons and settings, Corsair Commanders their lighting and
+/// fans. Also run before an update's installer closes FreeTheInput.
+pub fn hand_back() {
+    actions::release_all();
+    logitech::hand_back_all();
+    logitech::release_gkeys();
+    reactive::stop_all();
+    corsair_live::shutdown();
+}
 
 fn main() {
     // Already running: that copy shows its window, and this one stops.
@@ -39,9 +52,15 @@ fn main() {
         return;
     }
     let minimized = std::env::args().any(|a| a == autostart::MINIMIZED_ARG);
-    tauri::Builder::default()
+    let context = tauri::generate_context!();
+    let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_notification::init());
+    // Only release builds made with the signing key can update (updater.rs).
+    if updater::configured(context.config()) {
+        builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    }
+    builder
         .setup(move |app| {
             let portable_dir = portable::data_dir();
             let home_dir = app.path().app_config_dir()?;
@@ -123,6 +142,8 @@ fn main() {
             watcher::start(app.handle().clone());
             // Switch to a game's profile while it's played (see switcher.rs).
             switcher::start(app.handle().clone());
+            // Look for a newer version now and then (see updater.rs).
+            updater::start(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -144,18 +165,14 @@ fn main() {
             commands::list_steam_games,
             commands::list_open_programs,
             commands::game_art,
+            commands::update_status,
+            commands::update_install,
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("FreeTheInput failed to start")
         .run(|_app, event| {
             if let tauri::RunEvent::Exit = event {
-                // Give Logitech mice back their own buttons and settings.
-                actions::release_all();
-                logitech::hand_back_all();
-                logitech::release_gkeys();
-                reactive::stop_all();
-                // Corsair Commanders back on their own lighting and fans.
-                corsair_live::shutdown();
+                hand_back();
             }
         });
 }

@@ -121,6 +121,30 @@ function saveLayout(ctx, layout) {
   if (kb.source === 'logitech') s.keyboardLayout = null;
 }
 
+/**
+ * Adds a key that isn't on the drawing (pressed on the keyboard: F13–F24,
+ * media keys, a brand's extra keys) to the keyboard's layout, in the row of
+ * added keys under it (a new row the first time).
+ * @param {Ctx} ctx
+ * @param {string} code
+ * @param {number} gkeys
+ * @param {{code: string, label: string}[]} extra
+ */
+export function addKeyToLayout(ctx, code, gkeys, extra) {
+  const saved = savedLayout(ctx);
+  const keys = layoutKeys(saved, gkeys, extra).map((k) => ({ ...k }));
+  if (keys.some((k) => k.code === code)) return;
+  const lowest = Math.max(...keys.map((k) => k.y));
+  const row = keys.filter((k) => k.y === lowest);
+  const above = Math.max(-1, ...keys.filter((k) => k.y < lowest).map((k) => k.y + (k.h || 1)));
+  // A row of single keys set apart under the keyboard is the added keys'.
+  const addedRow = row.length < 16 && row.every((k) => (k.w || 1) === 1 && (k.h || 1) === 1) && lowest - above >= 0.4;
+  const y = addedRow ? lowest : Math.max(...keys.map((k) => k.y + (k.h || 1))) + 0.5;
+  const x = addedRow ? Math.max(...row.map((k) => k.x + (k.w || 1))) + 0.25 : 0;
+  keys.push({ code, label: shortLabel(code), x, y, w: 1, h: 1, shape: 'key' });
+  saveLayout(ctx, { size: saved ? saved.size : 'full', keys });
+}
+
 /** Whether the layout editor is open. */
 export function editing() {
   return ed.open;
@@ -235,11 +259,12 @@ export function editorCard(esc, labelOf) {
  * Opens the editor with the keyboard as it's drawn now.
  * @param {Ctx} ctx
  * @param {number} gkeys
+ * @param {{code: string, label: string}[]} [extra]  keys beyond the usual ones (Razer M1–M5)
  */
-export function openEditor(ctx, gkeys) {
+export function openEditor(ctx, gkeys, extra = []) {
   const saved = savedLayout(ctx);
   ed.size = saved ? saved.size : 'full';
-  ed.keys = layoutKeys(saved, gkeys).map((k) => ({ ...k, shape: k.shape || 'key' }));
+  ed.keys = layoutKeys(saved, gkeys, extra).map((k) => ({ ...k, shape: k.shape || 'key' }));
   ed.sel = -1;
   ed.listening = false;
   ed.confirmReset = false;

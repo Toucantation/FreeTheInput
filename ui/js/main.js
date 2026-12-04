@@ -10,7 +10,7 @@ import { keybindsView } from './views/keybinds.js';
 import { macrosView } from './views/macros.js';
 import { lightingView } from './views/lighting.js';
 import { coolingView } from './views/cooling.js';
-import { settingsView } from './views/settings.js';
+import { forgetUpdateStatus, settingsView } from './views/settings.js';
 import { aboutView } from './views/about.js';
 
 /** @typedef {import('./model.js').Store} Store */
@@ -350,6 +350,13 @@ api.onStoreChanged(async () => {
   } catch {
     // Keep showing what we have.
   }
+});
+
+// A check (at start or once a day) found a newer version.
+api.onUpdateAvailable(() => {
+  forgetUpdateStatus();
+  toast('A new version of FreeTheInput is available: see Settings → Updates.', 'info', 8000);
+  if (currentView.nav === 'settings') render();
 });
 
 api.onDevicesChanged(() => {

@@ -35,7 +35,7 @@
  * @property {string} name
  * @property {'recorded'|'fixed'|'none'} delayMode
  * @property {number} fixedDelayMs
- * @property {'once'|'whileHeld'|'toggle'} playMode
+ * @property {'once'|'whileHeld'|'toggle'|'hold'} playMode
  * @property {MacroStep[]} steps
  * @property {string[]} [hiddenIn]  For a shared macro: profiles it was deleted from.
  * @property {string[]} [profiles]  Only for a shared macro: the ids of the profiles it's in. Left out means every profile.
@@ -143,6 +143,8 @@ export function normalizeGpuCurve(c) {
  * @property {boolean} [alwaysDpi]  Always use alwaysDpiValue on mice, in every profile (DPI stages and DPI buttons are left out; sniper still works).
  * @property {number} [alwaysDpiValue]  The DPI used while alwaysDpi is on.
  * @property {boolean} [corsairControl]  FreeTheInput runs Corsair Commanders while open: fan lighting, fan speeds, live readings.
+ * @property {boolean} [checkUpdates]  Look for a newer version at start and once a day (builds that can update).
+ * @property {boolean} [installUpdates]  Install a newer version as soon as it's found (installed copies).
  * @property {{size: string, keys: import('./keyboard-layout.js').LayoutKey[] | null} | null} [keyboardLayout]  The layout earlier versions saved; still used for Logitech keyboards without their own.
  * @property {Record<string, {size: string, keys: import('./keyboard-layout.js').LayoutKey[] | null}>} [keyboardLayouts]  Each keyboard's drawing in Map Keybinds, by device id.
  * @property {number[]} gkeyIds  The number each G-key sends (G1 first), learned with "Set up G-keys". Empty: the usual ones.
@@ -174,6 +176,7 @@ export function normalizeGpuCurve(c) {
  * @property {boolean} supportsButtons
  * @property {boolean} supportsMacros
  * @property {number} [gkeys]  G-keys FreeTheInput can read (keyboards), e.g. 9 on a G915 X.
+ * @property {{code: string, label: string}[]} [extraKeys]  Keys beyond the usual ones that type a key of their own (a Razer BlackWidow's M1–M5 type F13–F17), drawn in Map Keybinds.
  * @property {{percent: number|null, charging: boolean, full: boolean, powered?: boolean} | null} [battery]  Last battery reading (wireless devices).
  * @property {boolean} simulated
  * @property {'logitech'|'openrgb'|'hid'|'demo'} source  Where it was found: "hid" is any other keyboard or mouse.
@@ -338,7 +341,7 @@ export function newMacro(name) {
 
 /** @returns {AppSettings} */
 export function defaultSettings() {
-  return { openrgbEnabled: true, openrgbHost: '127.0.0.1', openrgbPort: 6742, demoDevices: true, logitechEnabled: true, logitechDpiTakeover: true, keepLightsOn: true, autoAddGames: true, closeToTray: true, startWithComputer: false, notifyProfileChange: true, gkeyIds: [], gkeysAsFkeys: false, alwaysDpi: false, alwaysDpiValue: 800, corsairControl: false, keyboardLayout: null, keyboardLayouts: {} };
+  return { openrgbEnabled: true, openrgbHost: '127.0.0.1', openrgbPort: 6742, demoDevices: true, logitechEnabled: true, logitechDpiTakeover: true, keepLightsOn: true, autoAddGames: true, closeToTray: true, startWithComputer: false, notifyProfileChange: true, gkeyIds: [], gkeysAsFkeys: false, alwaysDpi: false, alwaysDpiValue: 800, corsairControl: false, checkUpdates: true, installUpdates: false, keyboardLayout: null, keyboardLayouts: {} };
 }
 
 /** @returns {Store} */
