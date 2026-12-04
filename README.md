@@ -50,6 +50,8 @@ Something not working? Go to **Settings → Devices → Run Logitech diagnostics
 
 ## Changing keyboard keys
 
+**Mouse buttons on any mouse (Windows):** the right button, wheel click and both side buttons (back, forward) reach Windows the same way on every mouse, so a profile's changes to them work on any brand: a low-level mouse hook swallows a changed button and does its new action; every other button and every move goes through untouched. The left button is never taken, so you can always click. A controlled Logitech mouse hands its changed buttons to FreeTheInput directly, so they're not handled twice. Buttons beyond these five need support for the mouse (Logitech today).
+
 **Extra keys on any keyboard:** press a key on the Map Keybinds keyboard screen that isn't on the drawing (F13–F24, media keys, a brand's extra keys such as macro keys) and FreeTheInput offers to add it: **Add it** puts it in a row under the keyboard, selected, ready to change like any other key (move it with **Edit layout**). Keys already on the drawing do nothing there, so Tab, Enter and the arrows still move around the screen.
 
 **Map Keybinds → Keyboard** changes what a key does: another key or combination, a mouse function (including DPI up/down/cycle for a controlled mouse), a media key, a program, a macro, or nothing. Every other key works as normal.

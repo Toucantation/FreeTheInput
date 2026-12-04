@@ -253,7 +253,11 @@ function context(ctx) {
   // "Both" (from Lighting) still covers the mouse, so it's kept.
   if (device === 'keyboard' || lastDevice() !== 'both') rememberDevice(device);
   const mouse = picked(ctx, 'mouse');
-  const buttons = mouse && mouse.buttons.length ? mouse.buttons : DEFAULT_MOUSE_BUTTONS;
+  // A mouse FreeTheInput doesn't control: the buttons every mouse has
+  // (the DPI button only works on a controlled mouse).
+  const buttons = mouse && mouse.buttons.length
+    ? mouse.buttons
+    : mouse && mouse.source === 'hid' ? DEFAULT_MOUSE_BUTTONS.filter((b) => b.id !== 'dpi') : DEFAULT_MOUSE_BUTTONS;
   if (device === 'mouse' && !buttons.some((b) => b.id === state.mouseSel)) state.mouseSel = buttons[0].id;
   const list = device === 'mouse' ? p.mouse.bindings : p.keyboard.remaps;
   const input = device === 'mouse' ? state.mouseSel : state.keySel;
@@ -392,7 +396,7 @@ export const keybindsView = {
       left = `
         <section class="card" aria-labelledby="btns-h">
           <div class="card-head"><h2 id="btns-h">Buttons</h2><span class="row wrap gap-12" style="align-items:center">${devicePicker(ctx, 'mouse')}<span class="muted small">${logitech && takeover ? 'Pick a button, or press it on your mouse' : 'Pick a button to change it'}</span></span></div>
-          ${mouse && mouse.source === 'hid' ? `<div class="notice">FreeTheInput recognizes your ${esc(shortName(mouse.name))}${recognizedSummary(mouse) ? ` (${esc(recognizedSummary(mouse))})` : ''}, but can't change its buttons yet. Changes made here are saved in the profile.</div>` : ''}
+          ${mouse && mouse.source === 'hid' ? `<div class="notice">Your ${esc(shortName(mouse.name))}${recognizedSummary(mouse) ? ` (${esc(recognizedSummary(mouse))})` : ''}: its right button, wheel click and side buttons can be changed, like on any mouse (Windows). The left button always clicks. Extra buttons beyond these need FreeTheInput to support this mouse.</div>` : ''}
           <div class="row wrap gap-24">
             <div class="mouse-map">
               <svg aria-hidden="true" width="200" height="300" viewBox="0 0 200 300" fill="none">
@@ -440,7 +444,7 @@ export const keybindsView = {
 
     // Right side: what the selected input does.
     let right;
-    if (logitech && input === 'left') {
+    if ((logitech || (mouse && mouse.source === 'hid')) && input === 'left') {
       right = `<section class="card"><span class="eyebrow">Assign</span><h2>Left button</h2><p class="muted">The left button always clicks, so you can never lose it. Pick another button to change it.</p></section>`;
     } else if (!input) {
       right = `<section class="card"><h2>Assign</h2><p class="muted">Click a key on the keyboard above, or use “Change a key” and press it.</p></section>`;

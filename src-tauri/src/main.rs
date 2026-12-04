@@ -18,6 +18,7 @@ mod kbhook;
 mod keys;
 mod logitech;
 mod model;
+mod mousehook;
 mod notify;
 mod openrgb;
 mod portable;
