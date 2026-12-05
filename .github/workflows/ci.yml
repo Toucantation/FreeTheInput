@@ -11,6 +11,21 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # TEMPORARY (removed before merging): lists the libraries in the Windows
+  # app with their licenses, when run by hand.
+  licenses:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Libraries in the Windows app, with licenses
+        run: |
+          cd src-tauri
+          echo "=== BEGIN LICENSES ==="
+          cargo tree --locked --target x86_64-pc-windows-msvc -e normal,build --prefix none --format "{p}	{l}" | sort -u
+          echo "=== END LICENSES ==="
+
   ui:
     name: UI type check
     runs-on: ubuntu-latest
