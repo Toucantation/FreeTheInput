@@ -53,11 +53,11 @@ compatible with: liquidctl and OpenLinkHub (Corsair), Solaar and libratbag
 ## Libraries built into FreeTheInput
 
 {{#each overview}}
-- {{name}}: {{count}} {{#if (eq count 1)}}library{{else}}libraries{{/if}}
+- {{{name}}}: {{count}} {{#if (eq count 1)}}library{{else}}libraries{{/if}}
 {{/each}}
 
 {{#each licenses}}
-### {{name}}
+### {{{name}}}
 
 Used by: {{#each used_by}}{{crate.name}} {{crate.version}}{{#unless @last}}, {{/unless}}{{/each}}
 
