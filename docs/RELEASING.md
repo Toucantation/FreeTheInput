@@ -9,6 +9,27 @@ have no updates.
 Updates need **the repo to be public**: installed copies download
 `latest.json` and the installer from the releases without signing in.
 
+## Before sharing downloads with anyone
+
+FreeTheInput is under the GPL, and it's built with others' GPL work (the
+OpenRazer and USB ID lists, and what it learned from liquidctl,
+OpenLinkHub and others). So whoever gets the program must be able to get its
+source code: **make the repo public before sharing downloads** with people
+outside the project (GitHub releases then come with the source code too).
+
+Every download also carries `LICENSE.txt` and `THIRD-PARTY-NOTICES.md`
+(the licenses of the libraries and data built in, which their licenses ask
+to be shipped with the program). The Release workflow regenerates
+`THIRD-PARTY-NOTICES.md` with cargo-about, so it matches the release; it
+stops if a library with a license not accepted in `src-tauri/about.toml`
+has crept in, so it can be checked before it ships. To refresh the copy in
+the repo after changing libraries:
+
+```
+cargo install cargo-about --locked --features cli
+cd src-tauri && cargo about generate --locked about.hbs -o ../THIRD-PARTY-NOTICES.md
+```
+
 ## One-time setup: the signing key
 
 1. On your PC, in the FreeTheInput folder, make a key pair:
