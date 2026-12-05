@@ -84,7 +84,11 @@ pub fn create(app: &AppHandle) {
             "quit" => app.exit(0),
             id => {
                 if let Some(profile) = id.strip_prefix("profile:") {
-                    switcher::set_active(app, profile);
+                    // Not on the window's thread: sending a profile talks to
+                    // the devices, which can take a moment.
+                    let app = app.clone();
+                    let profile = profile.to_string();
+                    std::thread::spawn(move || switcher::set_active(&app, &profile));
                 }
             }
         })
