@@ -18,9 +18,10 @@ accepted = [
     "0BSD",
     "Unlicense",
     "BSL-1.0",
-    "GPL-3.0",
 ]
 targets = ["x86_64-pc-windows-msvc"]
 ignore-build-dependencies = false
 ignore-dev-dependencies = true
 workarounds = ["ring"]
+# FreeTheInput itself (its own license is in LICENSE).
+private = { ignore = true }
