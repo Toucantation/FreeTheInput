@@ -183,7 +183,7 @@ mod win {
         fn GetModuleHandleExW(flags: u32, address: *const u16, module: *mut isize) -> i32;
         fn GetModuleHandleW(name: *const u16) -> isize;
         fn GetModuleFileNameW(module: isize, name: *mut u16, size: u32) -> u32;
-        fn GetProcAddress(module: isize, name: *const u8) -> *mut c_void;
+        fn GetProcAddress(module: *mut c_void, name: *const u8) -> *mut c_void;
         fn LocalFree(mem: *mut c_void) -> *mut c_void;
     }
 
@@ -322,7 +322,10 @@ mod win {
         // freed with LocalFree as documented.
         unsafe {
             let kernel = GetModuleHandleW(wide("kernel32.dll").as_ptr());
-            let f = GetProcAddress(kernel, c"GetThreadDescription".as_ptr().cast());
+            let f = GetProcAddress(
+                kernel as *mut c_void,
+                c"GetThreadDescription".as_ptr().cast(),
+            );
             if f.is_null() {
                 return None;
             }
@@ -413,7 +416,7 @@ mod win {
             return vec![ctx.get(Context::RIP)];
         }
         let high = (info.base + info.region_size) as u64;
-        let inside = |sp: u64| sp >= low && sp + 8 <= high && sp.is_multiple_of(8);
+        let inside = |sp: u64| sp >= low && sp + 8 <= high && sp % 8 == 0;
         for _ in 0..MAX_FRAMES {
             let pc = ctx.get(Context::RIP);
             let sp = ctx.get(Context::RSP);
