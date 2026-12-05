@@ -57,7 +57,7 @@ compatible with: liquidctl and OpenLinkHub (Corsair), Solaar and libratbag
 - Unicode License v3: 19 libraries
 - Apache License 2.0: 5 libraries
 - Mozilla Public License 2.0: 5 libraries
-- BSD 3-Clause &quot;New&quot; or &quot;Revised&quot; License: 4 libraries
+- BSD 3-Clause "New" or "Revised" License: 4 libraries
 - MIT No Attribution: 2 libraries
 - zlib License: 1 library
 
@@ -839,7 +839,7 @@ limitations under the License.
 
 ```
 
-### BSD 3-Clause &quot;New&quot; or &quot;Revised&quot; License
+### BSD 3-Clause "New" or "Revised" License
 
 Used by: alloc-no-stdlib 3.0.0, brotli 9.1.3
 
@@ -859,7 +859,7 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 
 ```
 
-### BSD 3-Clause &quot;New&quot; or &quot;Revised&quot; License
+### BSD 3-Clause "New" or "Revised" License
 
 Used by: subtle 2.6.1
 
@@ -896,7 +896,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ```
 
-### BSD 3-Clause &quot;New&quot; or &quot;Revised&quot; License
+### BSD 3-Clause "New" or "Revised" License
 
 Used by: alloc-stdlib 0.3.0
 
