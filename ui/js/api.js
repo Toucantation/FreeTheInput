@@ -268,6 +268,17 @@ export async function appInfo() {
 }
 
 /**
+ * The licenses of the libraries and data FreeTheInput is built with
+ * (THIRD-PARTY-NOTICES.md), for the About page.
+ * @returns {Promise<string>}
+ */
+export async function thirdPartyNotices() {
+  if (isDesktop) return invoke('third_party_notices');
+  const r = await fetch('../THIRD-PARTY-NOTICES.md').catch(() => null);
+  return r && r.ok ? r.text() : 'The list of third-party licenses comes with the desktop app.';
+}
+
+/**
  * What Settings shows about updates (updater.rs).
  * @typedef {Object} UpdateStatus
  * @property {boolean} supported  This copy can update (release builds made with the signing key).

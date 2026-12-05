@@ -189,6 +189,13 @@ pub struct AppInfo {
     pub carried_from: Option<String>,
 }
 
+/// The licenses of the libraries and data FreeTheInput is built with
+/// (THIRD-PARTY-NOTICES.md, made by cargo-about), for the About page.
+#[tauri::command]
+pub fn third_party_notices() -> &'static str {
+    include_str!("../../THIRD-PARTY-NOTICES.md")
+}
+
 #[tauri::command]
 pub fn app_info(app: tauri::AppHandle, state: State<'_, AppState>) -> AppInfo {
     AppInfo {

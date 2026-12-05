@@ -22,7 +22,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - name: Install cargo-about
-        run: cargo install cargo-about --locked
+        run: cargo install cargo-about --locked --features cli
       - name: Write the notices
         run: |
           cd src-tauri
@@ -138,6 +138,7 @@ jobs:
           Copy-Item src-tauri/target/release/freetheinput.exe "$dir/FreeTheInput.exe"
           Copy-Item packaging/portable.txt "$dir/portable.txt"
           Copy-Item LICENSE "$dir/LICENSE.txt"
+          Copy-Item THIRD-PARTY-NOTICES.md "$dir/THIRD-PARTY-NOTICES.md"
           Compress-Archive -Path $dir -DestinationPath portable/FreeTheInput-portable-windows-x64.zip
 
       - name: Make portable archive (Linux)
@@ -146,7 +147,7 @@ jobs:
           mkdir -p portable/FreeTheInput
           cp src-tauri/target/release/bundle/appimage/*.AppImage portable/FreeTheInput/FreeTheInput.AppImage
           chmod +x portable/FreeTheInput/FreeTheInput.AppImage
-          cp packaging/portable.txt LICENSE packaging/linux/70-freetheinput.rules portable/FreeTheInput/
+          cp packaging/portable.txt LICENSE THIRD-PARTY-NOTICES.md packaging/linux/70-freetheinput.rules portable/FreeTheInput/
           tar -C portable -czf portable/FreeTheInput-portable-linux-x86_64.tar.gz FreeTheInput
 
       # Each download is its own file (not wrapped in a .zip) so it can be
