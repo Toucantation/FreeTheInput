@@ -71,7 +71,8 @@ In a profile, **Link a game** and pick it from your installed **Steam games**, f
 
 - **Picture:** Steam games get the picture Steam keeps on your computer (nothing is downloaded). Other programs get their icon on Windows. **Change picture** uses any image you like. The picture shows on the profile's tile.
 - **Switch automatically** (on when you link a game):
-  - Windows: the game's profile is used while the game is in front. Your previous profile comes back when you switch to something else.
+  - Windows: the game's profile is used while the game is in front. Otherwise your **everyday profile** is used: the last profile you picked that isn't a game's (the first one in the list if you haven't).
+  - Picking a profile yourself never turns automatic switching off: your pick stays while the program you went to stays in front (so you can try a game's profile on the desktop), and switching to another program hands back to automatic switching.
   - Linux: while the game is running (Proton games included). Wayland doesn't let programs see which window is in front.
   - A program counts as the game when it's inside the game's folder, is the linked program, or has the linked program name. FreeTheInput checks every 1.5 seconds, and only while some profile switches automatically.
 

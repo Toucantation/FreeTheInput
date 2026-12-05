@@ -70,6 +70,68 @@ pub fn pick<'a>(profiles: &'a [Profile], now: &[String]) -> Option<&'a Profile> 
     profiles.iter().find(|p| matches(p, now))
 }
 
+/// A profile that's switched to automatically: one linked to a game.
+fn is_game(p: &Profile) -> bool {
+    p.auto_switch && (p.linked_game.is_some() || p.game_path.is_some())
+}
+
+/// What the switcher remembers between checks, and how it decides.
+///
+/// A linked game in front gets its profile; otherwise the everyday profile
+/// (the last non-game profile picked, or the first one). A profile picked
+/// by hand holds while the program that was in front when it was picked
+/// stays in front; switching to another program hands back to automatic
+/// switching. So picking a profile never turns automatic switching off.
+#[derive(Debug, Default)]
+pub struct Switching {
+    /// The profile active at the last check.
+    last_active: Option<String>,
+    /// The profile FreeTheInput switched to itself, last.
+    ours: Option<String>,
+    /// A profile picked by hand, and the programs in front then.
+    held: Option<(String, Vec<String>)>,
+    /// The profile for when no linked game is in front.
+    everyday: Option<String>,
+}
+
+impl Switching {
+    /// The profile to make active now, if it should change.
+    pub fn decide(&mut self, profiles: &[Profile], active: &str, now: &[String]) -> Option<String> {
+        let first_check = self.last_active.is_none();
+        let by_hand = !first_check
+            && self.last_active.as_deref() != Some(active)
+            && self.ours.as_deref() != Some(active);
+        if by_hand {
+            self.held = Some((active.to_string(), now.to_vec()));
+        }
+        if (first_check || by_hand) && profiles.iter().any(|p| p.id == active && !is_game(p)) {
+            self.everyday = Some(active.to_string());
+        }
+        self.last_active = Some(active.to_string());
+        if let Some((_, then)) = &self.held {
+            if then == now {
+                return None;
+            }
+            self.held = None;
+        }
+        let target = match pick(profiles, now) {
+            Some(game) => Some(game.id.clone()),
+            None => self
+                .everyday
+                .as_ref()
+                .filter(|id| profiles.iter().any(|p| &p.id == *id))
+                .cloned()
+                .or_else(|| profiles.iter().find(|p| !is_game(p)).map(|p| p.id.clone())),
+        }?;
+        if target == active {
+            return None;
+        }
+        self.ours = Some(target.clone());
+        self.last_active = Some(target.clone());
+        Some(target)
+    }
+}
+
 pub fn start(app: AppHandle) {
     let _ = thread::Builder::new()
         .name("profile-switcher".into())
@@ -195,9 +257,7 @@ fn add_game_profile(app: &AppHandle, game: &Game) -> bool {
 }
 
 fn run(app: AppHandle) {
-    // The profile to go back to, and the one switched to automatically.
-    let mut back_to: Option<String> = None;
-    let mut switched_to: Option<String> = None;
+    let mut switching = Switching::default();
     // Installed Steam games, re-read every few minutes.
     let mut steam: Vec<Game> = Vec::new();
     let mut steam_read: Option<Instant> = None;
@@ -214,7 +274,7 @@ fn run(app: AppHandle) {
             ),
             Err(_) => return,
         };
-        if !auto_add && !profiles.iter().any(|p| p.auto_switch) && switched_to.is_none() {
+        if !auto_add && !profiles.iter().any(|p| p.auto_switch) {
             continue;
         }
         // None: FreeTheInput itself is in front; change nothing.
@@ -240,25 +300,8 @@ fn run(app: AppHandle) {
         } else if auto_add {
             running_before = running_games(&steam, &now);
         }
-        match pick(&profiles, &now) {
-            Some(target) if target.id != active => {
-                if switched_to.is_none() {
-                    back_to = Some(active.clone());
-                }
-                switched_to = Some(target.id.clone());
-                set_active(&app, &target.id);
-            }
-            Some(target) => switched_to = Some(target.id.clone()),
-            None => {
-                if let Some(auto) = switched_to.take() {
-                    // Only go back if you didn't pick another profile meanwhile.
-                    if let Some(previous) = back_to.take() {
-                        if auto == active && profiles.iter().any(|p| p.id == previous) {
-                            set_active(&app, &previous);
-                        }
-                    }
-                }
-            }
+        if let Some(target) = switching.decide(&profiles, &active, &now) {
+            set_active(&app, &target);
         }
     }
 }
@@ -516,6 +559,73 @@ mod tests {
         p.linked_game = name.map(str::to_string);
         p.game_path = path.map(str::to_string);
         p
+    }
+
+    fn switching_profiles() -> Vec<Profile> {
+        let mut bf = game("bf6", Some("bf6.exe"), None);
+        bf.name = "Battlefield 6".into();
+        vec![
+            Profile::new("default", "Default"),
+            Profile::new("work", "Work"),
+            bf,
+        ]
+    }
+
+    #[test]
+    fn games_switch_in_and_out() {
+        let ps = switching_profiles();
+        let mut s = Switching::default();
+        let desk = vec![normalize(r"C:\Windows\explorer.exe")];
+        let bf = vec![normalize(r"D:\Games\bf6.exe")];
+        assert_eq!(s.decide(&ps, "default", &desk), None);
+        assert_eq!(s.decide(&ps, "default", &bf).as_deref(), Some("bf6"));
+        assert_eq!(s.decide(&ps, "bf6", &bf), None);
+        assert_eq!(s.decide(&ps, "bf6", &desk).as_deref(), Some("default"));
+    }
+
+    #[test]
+    fn a_profile_picked_by_hand_holds_until_another_program() {
+        let ps = switching_profiles();
+        let mut s = Switching::default();
+        let desk = vec![normalize(r"C:\Windows\explorer.exe")];
+        let browser = vec![normalize(r"C:\Browser\browser.exe")];
+        let bf = vec![normalize(r"D:\Games\bf6.exe")];
+        assert_eq!(s.decide(&ps, "default", &desk), None);
+        // The game's profile picked by hand on the desktop: it holds there...
+        assert_eq!(s.decide(&ps, "bf6", &desk), None);
+        assert_eq!(s.decide(&ps, "bf6", &desk), None);
+        // ...and another program hands back to automatic switching.
+        assert_eq!(s.decide(&ps, "bf6", &browser).as_deref(), Some("default"));
+        // Automatic switching still works after that.
+        assert_eq!(s.decide(&ps, "default", &bf).as_deref(), Some("bf6"));
+        assert_eq!(s.decide(&ps, "bf6", &desk).as_deref(), Some("default"));
+    }
+
+    #[test]
+    fn the_everyday_profile_is_the_last_one_picked() {
+        let ps = switching_profiles();
+        let mut s = Switching::default();
+        let desk = vec![normalize(r"C:\Windows\explorer.exe")];
+        let bf = vec![normalize(r"D:\Games\bf6.exe")];
+        assert_eq!(s.decide(&ps, "default", &desk), None);
+        // Work picked by hand: the everyday profile from now on.
+        assert_eq!(s.decide(&ps, "work", &desk), None);
+        assert_eq!(s.decide(&ps, "work", &bf).as_deref(), Some("bf6"));
+        assert_eq!(s.decide(&ps, "bf6", &desk).as_deref(), Some("work"));
+        // In the game, Default picked by hand: held in the game, kept on the
+        // desktop (now the everyday one), the game's again in the game.
+        assert_eq!(s.decide(&ps, "work", &bf).as_deref(), Some("bf6"));
+        assert_eq!(s.decide(&ps, "default", &bf), None);
+        assert_eq!(s.decide(&ps, "default", &desk), None);
+        assert_eq!(s.decide(&ps, "default", &bf).as_deref(), Some("bf6"));
+    }
+
+    #[test]
+    fn starting_on_a_game_profile_goes_to_an_everyday_one() {
+        let ps = switching_profiles();
+        let mut s = Switching::default();
+        let desk = vec![normalize(r"C:\Windows\explorer.exe")];
+        assert_eq!(s.decide(&ps, "bf6", &desk).as_deref(), Some("default"));
     }
 
     #[test]
