@@ -336,7 +336,8 @@ pub fn set_active(app: &AppHandle, id: &str) {
 
 /// The programs that count right now, as normalized paths: the program in
 /// front (Windows), or every running program with its folders (Linux).
-fn programs_now() -> Option<Vec<String>> {
+/// None while FreeTheInput itself is in front.
+pub fn programs_now() -> Option<Vec<String>> {
     #[cfg(windows)]
     {
         let path = win::foreground_program()?;
@@ -356,6 +357,19 @@ fn programs_now() -> Option<Vec<String>> {
         )
     }
     #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        None
+    }
+}
+
+/// The middle of the window in front, in screen pixels (Windows), to know
+/// which screen the game is on.
+pub fn foreground_center() -> Option<(i32, i32)> {
+    #[cfg(windows)]
+    {
+        win::foreground_center()
+    }
+    #[cfg(not(windows))]
     {
         None
     }
@@ -388,6 +402,16 @@ mod win {
         fn EnumWindows(callback: extern "system" fn(isize, isize) -> i32, data: isize) -> i32;
         fn IsWindowVisible(hwnd: isize) -> i32;
         fn GetWindowTextW(hwnd: isize, text: *mut u16, max: i32) -> i32;
+        fn GetWindowRect(hwnd: isize, rect: *mut Rect) -> i32;
+    }
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct Rect {
+        left: i32,
+        top: i32,
+        right: i32,
+        bottom: i32,
     }
 
     #[link(name = "kernel32")]
@@ -435,6 +459,21 @@ mod win {
             return None;
         }
         process_path(window_pid(hwnd))
+    }
+
+    /// The middle of the window in front, in screen pixels.
+    pub fn foreground_center() -> Option<(i32, i32)> {
+        // SAFETY: no arguments.
+        let hwnd = unsafe { GetForegroundWindow() };
+        if hwnd == 0 {
+            return None;
+        }
+        let mut r = Rect::default();
+        // SAFETY: writes one RECT.
+        if unsafe { GetWindowRect(hwnd, &mut r) } == 0 {
+            return None;
+        }
+        Some(((r.left + r.right) / 2, (r.top + r.bottom) / 2))
     }
 
     extern "system" fn collect(hwnd: isize, data: isize) -> i32 {

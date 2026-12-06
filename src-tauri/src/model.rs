@@ -57,6 +57,12 @@ pub struct AppSettings {
     pub start_with_computer: bool,
     /// Show a notification when the active profile changes.
     pub notify_profile_change: bool,
+    /// While a game is played, show its profile's macro buttons and the
+    /// macros' names in a corner of the screen (overlay.rs).
+    pub game_overlay: bool,
+    /// Where the overlay goes on the screen (moved with "Move overlay");
+    /// None: the top-right corner.
+    pub overlay_position: Option<OverlayPosition>,
     /// The number each G-key sends on keyboards that report them by number
     /// (G915 X), G1 first, learned with "Set up G-keys" in Map Keybinds.
     /// Empty: the usual numbers.
@@ -159,6 +165,8 @@ impl Default for AppSettings {
             close_to_tray: cfg!(windows),
             start_with_computer: false,
             notify_profile_change: true,
+            game_overlay: false,
+            overlay_position: None,
             gkey_ids: Vec::new(),
             // Off unless asked for: F13–F21 are left alone.
             gkeys_as_fkeys: false,
@@ -183,11 +191,31 @@ impl AppSettings {
             self.openrgb_port = crate::openrgb::DEFAULT_PORT;
         }
         self.always_dpi_value = clamp_dpi(self.always_dpi_value);
+        self.overlay_position = self.overlay_position.and_then(OverlayPosition::checked);
     }
 
     /// The DPI every profile uses, if "Always use one DPI" is on.
     pub fn fixed_dpi(&self) -> Option<u32> {
         self.always_dpi.then_some(self.always_dpi_value)
+    }
+}
+
+/// Where the overlay sits: how far across the room the screen leaves it,
+/// from 0 (left, top) to 1 (right, bottom). So it keeps its place on any
+/// screen size, and at the bottom it grows upwards.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+pub struct OverlayPosition {
+    pub x: f64,
+    pub y: f64,
+}
+
+impl OverlayPosition {
+    /// Clamped to 0–1; None if it isn't a number.
+    pub fn checked(self) -> Option<Self> {
+        (self.x.is_finite() && self.y.is_finite()).then(|| OverlayPosition {
+            x: self.x.clamp(0.0, 1.0),
+            y: self.y.clamp(0.0, 1.0),
+        })
     }
 }
 

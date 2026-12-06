@@ -22,6 +22,7 @@ mod model;
 mod mousehook;
 mod notify;
 mod openrgb;
+mod overlay;
 mod portable;
 mod ratbag;
 mod razer;
@@ -113,6 +114,12 @@ fn main() {
             tray::create(app.handle());
             let handle = app.handle().clone();
             window.on_window_event(move |event| {
+                // The main window closed for good: quit, even though the
+                // (hidden) overlay window is still there.
+                if let tauri::WindowEvent::Destroyed = event {
+                    handle.exit(0);
+                    return;
+                }
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                     let keep = handle
                         .state::<store::AppState>()
@@ -146,6 +153,8 @@ fn main() {
             watcher::start(app.handle().clone());
             // Switch to a game's profile while it's played (see switcher.rs).
             switcher::start(app.handle().clone());
+            // The in-game macro overlay (see overlay.rs).
+            overlay::start(app.handle().clone());
             // Look for a newer version now and then (see updater.rs).
             updater::start(app.handle().clone());
             Ok(())
@@ -172,6 +181,9 @@ fn main() {
             commands::game_art,
             commands::update_status,
             commands::update_install,
+            overlay::overlay_state,
+            overlay::overlay_edit,
+            overlay::overlay_drag,
         ])
         .build(context)
         .expect("FreeTheInput failed to start")

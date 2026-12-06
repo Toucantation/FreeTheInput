@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>FreeTheInput overlay</title>
+  <!-- The in-game macro overlay (src-tauri/src/overlay.rs). The window is
+       see-through, so only the card shows; clicks go through to the game. -->
+  <style>
+    html, body { margin: 0; background: transparent; overflow: hidden; user-select: none; cursor: default; }
+    body { font-family: "Inter", "Segoe UI", system-ui, sans-serif; font-size: 13px; color: #E7EAF0; }
+    .card {
+      margin: 0; padding: 8px 10px 8px; border-radius: 10px;
+      background: rgba(13, 15, 20, 0.78); border: 1px solid rgba(198, 244, 50, 0.35);
+    }
+    .card[hidden] { display: none; }
+    .head { display: flex; align-items: center; gap: 6px; height: 22px; margin-bottom: 4px; color: #A3ACBD; font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; overflow: hidden; }
+    .head b { color: #C6F432; font-weight: 700; }
+    .head span { overflow: hidden; text-overflow: ellipsis; }
+    ul { list-style: none; margin: 0; padding: 0; }
+    li { display: flex; align-items: center; gap: 8px; height: 28px; }
+    .btn {
+      flex: none; min-width: 34px; max-width: 110px; padding: 2px 7px; border-radius: 6px; text-align: center;
+      background: #1A2030; border: 1px solid #2E3647; color: #FFFFFF; font-weight: 600; font-size: 12px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .more { color: #8A93A6; font-size: 12px; }
+    /* Being moved ("Move overlay" in Settings): drag it anywhere, then Done. */
+    .card.editing { border: 1px dashed #C6F432; cursor: move; }
+    .bar { display: flex; align-items: center; justify-content: space-between; height: 24px; margin-bottom: 4px; color: #C6F432; font-size: 12px; font-weight: 600; }
+    .bar[hidden] { display: none; }
+    .bar button {
+      font: inherit; cursor: pointer; padding: 2px 12px; border-radius: 6px; border: 0;
+      background: #C6F432; color: #0D0F14; font-weight: 700;
+    }
+  </style>
+</head>
+<body>
+  <div class="card" id="card" hidden>
+    <div class="bar" id="bar" hidden><span>Drag to move</span><button type="button" id="done">Done</button></div>
+    <div class="head"><b>FTI</b><span id="profile"></span></div>
+    <ul id="list"></ul>
+  </div>
+  <script type="module" src="js/overlay.js"></script>
+</body>
+</html>
