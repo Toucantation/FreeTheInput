@@ -60,8 +60,9 @@ pub struct AppSettings {
     /// While a game is played, show its profile's macro buttons and the
     /// macros' names in a corner of the screen (overlay.rs).
     pub game_overlay: bool,
-    /// Where the overlay goes on the screen (moved with "Move overlay");
-    /// None: the top-right corner.
+    /// Where the overlay goes on the screen (moved with "Move overlay" in
+    /// Settings), for games without their own spot (Profile::
+    /// overlay_position); None: the top-right corner.
     pub overlay_position: Option<OverlayPosition>,
     /// The number each G-key sends on keyboards that report them by number
     /// (G915 X), G1 first, learned with "Set up G-keys" in Map Keybinds.
@@ -352,6 +353,10 @@ pub struct Profile {
     pub fans_follow_gpu: std::collections::BTreeSet<String>,
     #[serde(default)]
     pub gpu_curve: GpuCurve,
+    /// Where the in-game overlay goes while this game is played (moved on
+    /// the profile's page); None: the spot in Settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overlay_position: Option<OverlayPosition>,
 }
 
 /// Fan speed by graphics card temperature: `quiet_percent` up to
@@ -424,10 +429,12 @@ impl Profile {
             fan_lighting: Lighting::default(),
             fans_follow_gpu: std::collections::BTreeSet::new(),
             gpu_curve: GpuCurve::default(),
+            overlay_position: None,
         }
     }
 
     fn normalize(&mut self) {
+        self.overlay_position = self.overlay_position.and_then(OverlayPosition::checked);
         // Fan speeds: never below the minimum (fans keep turning), at most
         // 100 %, for a sensible number of controllers.
         self.fans

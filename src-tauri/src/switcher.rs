@@ -195,6 +195,8 @@ pub fn profile_for_game(
     p.game_path = Some(game.path.clone());
     p.auto_switch = true;
     p.art = art;
+    // The overlay's spot is the game's own: start from the usual one.
+    p.overlay_position = None;
     // The copy's own macros get new ids, so the two profiles don't share them.
     for (i, m) in p.macros.iter_mut().enumerate() {
         let fresh = format!("m-game-{stamp:x}-{i}");
