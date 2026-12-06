@@ -1,0 +1,68 @@
+# Third-party licenses
+
+FreeTheInput is free software under the GNU General Public License,
+version 3 or later (see LICENSE). It is built with the open-source
+libraries and data below. Their licenses ask that their copyright and
+license notices come with the program: here they are.
+
+FreeTheInput is not affiliated with, endorsed by or sponsored by Logitech,
+Corsair, Razer, SteelSeries, ASUS, NVIDIA, Valve or any other company whose
+products it works with. Their names are used only to say which devices and
+programs FreeTheInput works with, and are their owners' trademarks.
+
+## Data built into FreeTheInput
+
+- **USB ID Repository** (`usb.ids`, via hwdata, https://github.com/vcrhonek/hwdata):
+  names of USB devices. GNU General Public License, version 2 or later, or
+  XFree86 1.0 license; used under GPL-2.0-or-later.
+- **libratbag** (https://github.com/libratbag/libratbag): which gaming mice
+  exist and what they have. MIT license:
+
+  Copyright © 2015-2017 Red Hat, Inc.
+  Copyright © 2015 David Herrmann <dh.herrmann@gmail.com>
+
+  Permission is hereby granted, free of charge, to any person obtaining a
+  copy of this software and associated documentation files (the "Software"),
+  to deal in the Software without restriction, including without limitation
+  the rights to use, copy, modify, merge, publish, distribute, sublicense,
+  and/or sell copies of the Software, and to permit persons to whom the
+  Software is furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice (including the next
+  paragraph) shall be included in all copies or substantial portions of the
+  Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL
+  THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+  FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+  DEALINGS IN THE SOFTWARE.
+- **OpenRazer** (https://github.com/openrazer/openrazer): which Razer
+  keyboards and mice exist. GNU General Public License, version 2 or later.
+- **rivalcfg** (https://github.com/flozz/rivalcfg): how SteelSeries mice
+  take DPI and polling rate settings. WTFPL (Do What The Fuck You Want To
+  Public License), version 2.
+
+How FreeTheInput talks to devices was learned from the documentation and
+code of these GPL-licensed projects, which FreeTheInput's own license is
+compatible with: liquidctl and OpenLinkHub (Corsair), Solaar and libratbag
+(Logitech HID++), OpenRGB, and Linux's hid-razer driver.
+
+## Libraries built into FreeTheInput
+
+{{#each overview}}
+- {{{name}}}: {{count}} {{#if (eq count 1)}}library{{else}}libraries{{/if}}
+{{/each}}
+
+{{#each licenses}}
+### {{{name}}}
+
+Used by: {{#each used_by}}{{crate.name}} {{crate.version}}{{#unless @last}}, {{/unless}}{{/each}}
+
+```
+{{{text}}}
+```
+
+{{/each}}

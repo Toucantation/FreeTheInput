@@ -72,6 +72,14 @@ jobs:
 
       - run: npm install
 
+      # The libraries' license notices, current for this release (cargo-about;
+      # fails if a library has a license not accepted in src-tauri/about.toml).
+      - name: Third-party notices
+        shell: bash
+        run: |
+          cargo install cargo-about --locked --features cli
+          cd src-tauri && cargo about generate --locked about.hbs -o ../THIRD-PARTY-NOTICES.md
+
       - uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -98,6 +106,7 @@ jobs:
           Copy-Item src-tauri/target/release/freetheinput.exe "$dir/FreeTheInput.exe"
           Copy-Item packaging/portable.txt "$dir/portable.txt"
           Copy-Item LICENSE "$dir/LICENSE.txt"
+          Copy-Item THIRD-PARTY-NOTICES.md "$dir/THIRD-PARTY-NOTICES.md"
           Compress-Archive -Path $dir -DestinationPath portable/FreeTheInput-portable-windows-x64.zip
 
       - name: Make portable archive (Linux)
@@ -106,7 +115,7 @@ jobs:
           mkdir -p portable/FreeTheInput
           cp src-tauri/target/release/bundle/appimage/*.AppImage portable/FreeTheInput/FreeTheInput.AppImage
           chmod +x portable/FreeTheInput/FreeTheInput.AppImage
-          cp packaging/portable.txt LICENSE packaging/linux/70-freetheinput.rules portable/FreeTheInput/
+          cp packaging/portable.txt LICENSE THIRD-PARTY-NOTICES.md packaging/linux/70-freetheinput.rules portable/FreeTheInput/
           tar -C portable -czf portable/FreeTheInput-portable-linux-x86_64.tar.gz FreeTheInput
 
       - name: Attach portable version to the release

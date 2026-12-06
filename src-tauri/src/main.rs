@@ -156,6 +156,7 @@ fn main() {
             commands::scan_devices,
             commands::apply_profile,
             commands::app_info,
+            commands::third_party_notices,
             commands::logitech_diagnostics,
             commands::logitech_listen,
             commands::logitech_recipe,
