@@ -11,6 +11,7 @@ mod devices;
 mod fans;
 mod games;
 mod gpu;
+mod hangwatch;
 mod hidpp;
 mod inject;
 mod inputs;
@@ -77,6 +78,8 @@ fn main() {
                 std::thread::spawn(move || notify::register(&handle, &dir));
             }
             crashlog::init(&config_dir);
+            // Notice if the window stops answering (see hangwatch.rs).
+            hangwatch::start(app.handle().clone(), &config_dir);
             // A new portable copy starts with the settings used last.
             let carried_from = portable_dir
                 .as_ref()

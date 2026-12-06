@@ -2238,6 +2238,9 @@ pub fn diagnostics() -> String {
         std::env::consts::ARCH
     );
     let _ = writeln!(out, "{}", crate::notify::status());
+    if let Some(hangs) = crate::hangwatch::recent() {
+        let _ = writeln!(out, "{hangs}");
+    }
     let crashes = crate::crashlog::recent(3);
     if !crashes.is_empty() {
         let _ = writeln!(out, "Recent crashes (crash.log in the settings folder):");

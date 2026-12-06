@@ -101,8 +101,13 @@ jobs:
       - name: Install Tauri CLI
         run: npm install
 
+      # Windows keeps its symbols in a separate .pdb (the app doesn't get
+      # bigger), so a hang.log from a test build can name functions.
       - name: Build installers
         run: npx tauri build
+        env:
+          CARGO_PROFILE_RELEASE_STRIP: ${{ runner.os == 'Windows' && 'none' || 'symbols' }}
+          CARGO_PROFILE_RELEASE_DEBUG: ${{ runner.os == 'Windows' && 'line-tables-only' || 'false' }}
 
       - name: Make portable zip (Windows)
         if: runner.os == 'Windows'
@@ -133,6 +138,7 @@ jobs:
           b=src-tauri/target/release/bundle
           if [ "$RUNNER_OS" = "Windows" ]; then
             cp $b/nsis/*.exe $b/msi/*.msi portable/FreeTheInput-portable-windows-x64.zip dist/
+            cp src-tauri/target/release/freetheinput.pdb dist/FreeTheInput-symbols-windows-x64.pdb
           else
             cp $b/deb/*.deb $b/rpm/*.rpm $b/appimage/*.AppImage portable/FreeTheInput-portable-linux-x86_64.tar.gz dist/
           fi
