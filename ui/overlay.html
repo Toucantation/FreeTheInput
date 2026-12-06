@@ -25,10 +25,19 @@
     }
     .name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .more { color: #8A93A6; font-size: 12px; }
+    /* Being moved ("Move overlay" in Settings): drag it anywhere, then Done. */
+    .card.editing { border: 1px dashed #C6F432; cursor: move; }
+    .bar { display: flex; align-items: center; justify-content: space-between; height: 24px; margin-bottom: 4px; color: #C6F432; font-size: 12px; font-weight: 600; }
+    .bar[hidden] { display: none; }
+    .bar button {
+      font: inherit; cursor: pointer; padding: 2px 12px; border-radius: 6px; border: 0;
+      background: #C6F432; color: #0D0F14; font-weight: 700;
+    }
   </style>
 </head>
 <body>
   <div class="card" id="card" hidden>
+    <div class="bar" id="bar" hidden><span>Drag to move</span><button type="button" id="done">Done</button></div>
     <div class="head"><b>FTI</b><span id="profile"></span></div>
     <ul id="list"></ul>
   </div>

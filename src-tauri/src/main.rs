@@ -182,6 +182,8 @@ fn main() {
             commands::update_status,
             commands::update_install,
             overlay::overlay_state,
+            overlay::overlay_edit,
+            overlay::overlay_drag,
         ])
         .build(context)
         .expect("FreeTheInput failed to start")

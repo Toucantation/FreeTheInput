@@ -376,3 +376,13 @@ const BROWSER_DEVICES = [
     source: 'demo',
   },
 ];
+
+/**
+ * Shows the in-game overlay to be moved (`on`), or saves where it was put
+ * and hides it again (desktop app only).
+ * @param {boolean} on
+ */
+export async function overlayEdit(on) {
+  if (!isDesktop) return;
+  await invoke('overlay_edit', { on });
+}
