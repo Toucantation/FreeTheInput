@@ -327,6 +327,13 @@ export const settingsView = {
             </div>
             ${toggle({ action: 'add-games', checked: s.autoAddGames, labelledBy: 'addgames-l' })}
           </div>
+          <div class="setting-row">
+            <div class="stack gap-4">
+              <span class="label" id="overlay-l">Show macro overlay in games</span>
+              <span class="muted small">While you play a game that has its own profile, a small list in the top-right corner of the screen shows which buttons run a macro and the macros' names. Clicks go through it to the game. It shows over games in borderless or windowed fullscreen, not exclusive fullscreen.</span>
+            </div>
+            ${toggle({ action: 'game-overlay', checked: !!s.gameOverlay, labelledBy: 'overlay-l' })}
+          </div>
           <h2 id="app-h" style="padding-top:14px;border-top:1px solid var(--line)">Running in the background</h2>
           <div class="setting-row">
             <div class="stack gap-4">
@@ -528,6 +535,10 @@ export const settingsView = {
       const n = Number(raw);
       if (raw === '' || !Number.isFinite(n)) return ctx.rerender();
       ctx.store.settings.alwaysDpiValue = Math.min(MAX_DPI, Math.max(MIN_DPI, Math.floor(n / 50) * 50));
+      await ctx.commit();
+    },
+    async 'game-overlay'(_el, ctx) {
+      ctx.store.settings.gameOverlay = !ctx.store.settings.gameOverlay;
       await ctx.commit();
     },
     async notify(_el, ctx) {

@@ -57,6 +57,9 @@ pub struct AppSettings {
     pub start_with_computer: bool,
     /// Show a notification when the active profile changes.
     pub notify_profile_change: bool,
+    /// While a game is played, show its profile's macro buttons and the
+    /// macros' names in a corner of the screen (overlay.rs).
+    pub game_overlay: bool,
     /// The number each G-key sends on keyboards that report them by number
     /// (G915 X), G1 first, learned with "Set up G-keys" in Map Keybinds.
     /// Empty: the usual numbers.
@@ -159,6 +162,7 @@ impl Default for AppSettings {
             close_to_tray: cfg!(windows),
             start_with_computer: false,
             notify_profile_change: true,
+            game_overlay: false,
             gkey_ids: Vec::new(),
             // Off unless asked for: F13–F21 are left alone.
             gkeys_as_fkeys: false,
