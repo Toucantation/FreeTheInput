@@ -330,7 +330,7 @@ export const settingsView = {
           <div class="setting-row">
             <div class="stack gap-4">
               <span class="label" id="overlay-l">Show macro overlay in games</span>
-              <span class="muted small">While you play a game that has its own profile, a small list on the screen shows which buttons run a macro and the macros' names (top-right, or where you move it: drag it, then Done). Clicks go through it to the game. It shows over games in borderless or windowed fullscreen, not exclusive fullscreen.</span>
+              <span class="muted small">While you play a game that has its own profile, a small list on the screen shows which buttons run a macro and the macros' names (top-right, or where you move it: drag it, then Done; a game's own spot is set on its profile page). Clicks go through it to the game. It shows over games in borderless or windowed fullscreen, not exclusive fullscreen.</span>
             </div>
             <span class="row gap-12" style="align-items:center">
               ${api.isDesktop ? `<button type="button" class="btn small" data-action="overlay-move">Move overlay</button>` : ''}

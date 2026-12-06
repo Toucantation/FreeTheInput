@@ -244,6 +244,20 @@ export const profileView = {
               </div>
               ${toggle({ action: 'auto', checked: p.autoSwitch, labelledBy: 'auto-l' })}
             </div>
+            ${p.linkedGame ? `<div class="row gap-16" style="align-items:center">
+              <div class="stack gap-4" style="max-width:320px">
+                <span class="label">Macro overlay spot</span>
+                <span class="muted small">${!ctx.store.settings.gameOverlay
+                  ? 'The macro overlay is off: turn it on in Settings → Games.'
+                  : p.overlayPosition
+                    ? 'This game has its own spot.'
+                    : 'Uses the spot set in Settings until you move it for this game.'}</span>
+              </div>
+              <span class="row wrap gap-8">
+                ${api.isDesktop ? '<button type="button" class="btn small" data-action="overlay-move">Move overlay</button>' : ''}
+                ${p.overlayPosition ? '<button type="button" class="btn small" data-action="overlay-default">Use the default spot</button>' : ''}
+              </span>
+            </div>` : ''}
           </div>
         </div>
         ${wheel.open ? colorWheelHtml(wheel.color, { apply: 'wheel-apply', cancel: 'wheel-cancel', value: 'wheel-value', hex: 'wheel-hex' }) : ''}
@@ -395,6 +409,21 @@ export const profileView = {
       if (!p || !el.dataset.value) return;
       p.color = el.dataset.value;
       wheel.open = false;
+      await ctx.commit();
+    },
+    async 'overlay-move'(_el, ctx) {
+      const p = ctx.profile();
+      if (!p) return;
+      try {
+        await api.overlayEdit(true, p.id);
+      } catch {
+        toast("Couldn't show the overlay to move it.", 'error');
+      }
+    },
+    async 'overlay-default'(_el, ctx) {
+      const p = ctx.profile();
+      if (!p) return;
+      p.overlayPosition = null;
       await ctx.commit();
     },
     async auto(_el, ctx) {

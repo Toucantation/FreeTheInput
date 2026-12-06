@@ -15,10 +15,12 @@
 //! (as Steam's and Discord's overlays do), which anti-cheat can take for
 //! cheating.
 //!
-//! "Move overlay" (Settings) shows it with a bar to drag it by: for that
-//! while, it takes clicks (and can be focused, so it can be dragged), and
-//! Done saves where it is as `overlay_position`, as a share of the screen
-//! (model::OverlayPosition), so it's in the same place on the game's screen.
+//! "Move overlay" shows it with a bar to drag it by: for that while, it
+//! takes clicks (and can be focused, so it can be dragged), and Done saves
+//! where it is, as a share of the screen (model::OverlayPosition), so it's in
+//! the same place on the game's screen. On a game's profile page that's the
+//! game's own spot (Profile::overlay_position); in Settings it's the spot
+//! for games without one (AppSettings::overlay_position).
 //!
 //! A thread checks once a second: the setting on, the active profile linked
 //! to a game, that game in front (Windows; on Linux: running), and at least
@@ -75,6 +77,21 @@ pub struct Shown {
 
 /// True while the overlay is being moved; the checks leave it alone.
 static EDITING: AtomicBool = AtomicBool::new(false);
+
+/// The profile whose spot is being moved; None: the one in Settings.
+fn editing_for() -> &'static Mutex<Option<String>> {
+    static E: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+    E.get_or_init(|| Mutex::new(None))
+}
+
+/// Where the overlay goes for `profile`: its own spot, or the one in
+/// Settings (None: the top-right corner).
+pub fn spot_for(
+    profile: Option<&Profile>,
+    default: Option<OverlayPosition>,
+) -> Option<OverlayPosition> {
+    profile.and_then(|p| p.overlay_position).or(default)
+}
 
 /// What the overlay shows now, for the window to ask for when it loads.
 fn current() -> &'static Mutex<Shown> {
@@ -236,14 +253,15 @@ pub fn overlay_state() -> Shown {
     current().lock().map(|c| c.clone()).unwrap_or_default()
 }
 
-/// "Move overlay" in Settings (`on`), and Done on the overlay (`!on`):
-/// shows it to be dragged, or saves where it was put and puts it back to
-/// normal. Async, so it doesn't run on the main thread (making a window
-/// there from a command can freeze Windows).
+/// "Move overlay" (`on`): on a game's profile page (`profile`), or in
+/// Settings (the spot for games without their own); and Done on the overlay
+/// (`!on`): shows it to be dragged, or saves where it was put and puts it
+/// back to normal. Async, so it doesn't run on the main thread (making a
+/// window there from a command can freeze Windows).
 #[tauri::command]
-pub async fn overlay_edit(app: AppHandle, on: bool) -> Result<(), String> {
+pub async fn overlay_edit(app: AppHandle, on: bool, profile: Option<String>) -> Result<(), String> {
     if on {
-        start_editing(&app)
+        start_editing(&app, profile)
     } else {
         stop_editing(&app)
     }
@@ -260,20 +278,25 @@ pub async fn overlay_drag(app: AppHandle) -> Result<(), String> {
     w.start_dragging().map_err(|e| e.to_string())
 }
 
-fn start_editing(app: &AppHandle) -> Result<(), String> {
+fn start_editing(app: &AppHandle, for_profile: Option<String>) -> Result<(), String> {
     let state = app.state::<AppState>();
     let (profile, shared, pos) = {
         let s = state
             .store
             .lock()
             .map_err(|_| "the profile store is locked")?;
-        (
-            s.profile(&s.active_profile_id).cloned(),
-            s.shared_macros.clone(),
-            s.settings.overlay_position,
-        )
+        // That game's profile, or (Settings) the active one, for its rows.
+        let profile = match &for_profile {
+            Some(id) => Some(s.profile(id).ok_or("that profile is gone")?.clone()),
+            None => s.profile(&s.active_profile_id).cloned(),
+        };
+        let pos = match &for_profile {
+            Some(_) => spot_for(profile.as_ref(), s.settings.overlay_position),
+            None => s.settings.overlay_position,
+        };
+        (profile, s.shared_macros.clone(), pos)
     };
-    // The active profile's macro buttons, or examples, to see its size.
+    // The profile's macro buttons, or examples, to see its size.
     let mut items = profile
         .as_ref()
         .map(|p| items(p, &shared))
@@ -298,6 +321,9 @@ fn start_editing(app: &AppHandle) -> Result<(), String> {
         more,
         editing: true,
     };
+    if let Ok(mut e) = editing_for().lock() {
+        *e = for_profile;
+    }
     EDITING.store(true, Ordering::SeqCst);
     let w = window(app).ok_or("couldn't make the overlay window")?;
     if let Ok(mut c) = current().lock() {
@@ -328,9 +354,17 @@ fn stop_editing(app: &AppHandle) -> Result<(), String> {
         let _ = w.set_focusable(false);
         let _ = w.hide();
         if let Some(pos) = pos {
+            let target = editing_for().lock().ok().and_then(|mut e| e.take());
             let state = app.state::<AppState>();
             if let Ok(mut s) = state.store.lock() {
-                s.settings.overlay_position = Some(pos);
+                match target {
+                    Some(id) => {
+                        if let Some(p) = s.profiles.iter_mut().find(|p| p.id == id) {
+                            p.overlay_position = Some(pos);
+                        }
+                    }
+                    None => s.settings.overlay_position = Some(pos),
+                }
                 let _ = state.persist(&s);
             }
             let _ = app.emit(switcher::STORE_EVENT, ());
@@ -388,6 +422,7 @@ fn run(app: AppHandle) {
             ),
             Err(_) => return,
         };
+        let pos = spot_for(profile.as_ref(), pos);
         let wanted = if on {
             decide(
                 on,
@@ -651,6 +686,18 @@ mod tests {
             position_on((0, 0), (1920, 1080), (300, 300), 1.0, low),
             (1620, 780)
         );
+    }
+
+    #[test]
+    fn each_game_has_its_own_spot() {
+        let corner = Some(OverlayPosition { x: 0.0, y: 1.0 });
+        let mut p = game_profile();
+        assert_eq!(spot_for(Some(&p), corner), corner);
+        assert_eq!(spot_for(Some(&p), None), None);
+        let own = Some(OverlayPosition { x: 0.5, y: 0.0 });
+        p.overlay_position = own;
+        assert_eq!(spot_for(Some(&p), corner), own);
+        assert_eq!(spot_for(None, corner), corner);
     }
 
     #[test]

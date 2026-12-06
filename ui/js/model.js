@@ -85,6 +85,7 @@
  * @property {Record<string, number>} [fans]  Fan speed in percent per Corsair Commander (by its key); one not listed keeps its own settings.
  * @property {string[]} [fansFollowGpu]  Commanders (by key) whose fans follow the graphics card's temperature, along gpuCurve.
  * @property {GpuCurve} [gpuCurve]
+ * @property {{x: number, y: number} | null} [overlayPosition]  Where the in-game overlay goes for this game; none: the spot in Settings.
  */
 
 /**
