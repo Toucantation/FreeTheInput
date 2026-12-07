@@ -3,7 +3,7 @@
 
 import * as api from '../api.js';
 import { TILE_COLORS, clone, forgetProfileInMacros, profileArt, shortName, shrinkPicture, uid, uniqueName } from '../model.js';
-import { esc, icon, keyboardSvg, mouseSvg, toast, toggle } from '../ui.js';
+import { controllerSvg, esc, icon, keyboardSvg, mouseSvg, toast, toggle } from '../ui.js';
 import { colorWheelHtml, hexToHsv, hsvToHex, mountColorWheel, showColor } from '../colorwheel.js';
 
 /** @typedef {import('../api.js').Game} Game */
@@ -166,6 +166,16 @@ export const profileView = {
      * @param {number} n
      */
     const column = (d, n) => {
+      if (d.kind === 'controller') {
+        return `<section class="device-column" aria-labelledby="dev-h-${n}">
+          <div class="stack gap-4" style="align-items:center;text-align:center">
+            <span class="eyebrow">Controller</span>
+            <h2 id="dev-h-${n}" style="font-weight:500" title="${esc(d.name)}">${esc(shortName(d.name))}</h2>
+          </div>
+          <div class="device-art">${controllerSvg({ led: p.mouse.lighting.color, width: 220 })}</div>
+          <div class="card"><p class="muted small" style="margin:4px">Recognized. Nothing on game controllers can be changed yet.</p></div>
+        </section>`;
+      }
       const id = `&id=${encodeURIComponent(d.id)}`;
       const items = d.kind === 'mouse'
         ? [
@@ -193,7 +203,8 @@ export const profileView = {
         </section>`;
     };
     // Mice first, then keyboards, each in the order they were found.
-    const shown = [...ctx.devices.filter((d) => d.kind === 'mouse'), ...ctx.devices.filter((d) => d.kind === 'keyboard')];
+    // Then controllers.
+    const shown = [...ctx.devices.filter((d) => d.kind === 'mouse'), ...ctx.devices.filter((d) => d.kind === 'keyboard'), ...ctx.devices.filter((d) => d.kind === 'controller')];
     const columns = shown.map(column).join('');
 
     return `

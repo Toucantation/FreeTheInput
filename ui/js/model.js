@@ -102,7 +102,7 @@
 /**
  * @typedef {Object} Device
  * @property {string} id
- * @property {'mouse'|'keyboard'} kind
+ * @property {'mouse'|'keyboard'|'controller'} kind  A controller is only shown; nothing on it can be changed yet.
  * @property {string} name
  * @property {string} vendor
  * @property {string} connection

@@ -219,6 +219,35 @@ export function keyboardSvg(o = {}) {
   </svg>`;
 }
 
+/**
+ * Game controller drawing (any make): grips, a D-pad, four face buttons and
+ * two sticks. `led` colors the light in the middle and one face button.
+ * @param {{led?: string, width?: number, stroke?: string}} [o]
+ */
+export function controllerSvg(o = {}) {
+  const led = o.led || 'var(--accent)';
+  const w = o.width || 210;
+  const h = Math.round((w * 140) / 210);
+  const stroke = o.stroke || '#E7EAF0';
+  return `<svg aria-hidden="true" width="${w}" height="${h}" viewBox="0 0 210 140" fill="none">
+    <path d="M64 16H146C176 16 192 32 198 62L204 104C207 126 190 134 176 124L154 104H56L34 124C20 134 3 126 6 104L12 62C18 32 34 16 64 16Z" fill="#10141C" stroke="${stroke}" stroke-width="5" stroke-linejoin="round"/>
+    <g fill="${stroke}">
+      <rect x="51" y="42" width="11" height="33" rx="2.5"/>
+      <rect x="40" y="53" width="33" height="11" rx="2.5"/>
+      <circle cx="154" cy="44" r="6.5"/>
+      <circle cx="140" cy="58" r="6.5"/>
+      <circle cx="154" cy="72" r="6.5"/>
+    </g>
+    <circle cx="168" cy="58" r="6.5" fill="${led}"/>
+    <rect x="95" y="34" width="20" height="6" rx="3" fill="${led}"/>
+    <g stroke="${stroke}" stroke-width="4">
+      <circle cx="84" cy="88" r="13"/>
+      <circle cx="126" cy="88" r="13"/>
+    </g>
+    <g fill="${stroke}"><circle cx="84" cy="88" r="5"/><circle cx="126" cy="88" r="5"/></g>
+  </svg>`;
+}
+
 let toastTimer = 0;
 
 /**

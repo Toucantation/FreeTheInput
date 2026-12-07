@@ -27,6 +27,9 @@ use crate::model::{Action, AppSettings, Macro, Profile};
 pub enum DeviceKind {
     Mouse,
     Keyboard,
+    /// A gamepad or joystick (Xbox, PlayStation, Steam Controller …):
+    /// shown with its picture; nothing on it can be changed yet.
+    Controller,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -199,6 +202,7 @@ pub fn scan(settings: &AppSettings, state: &SourceState, force: bool) -> DeviceS
         logitech::hid_inputs()
     };
     let mut others = 0usize;
+    let mut controllers = 0usize;
     for d in inputs::group(&collections) {
         let logitech_direct = settings.logitech_enabled
             && shown_as_logitech(&d, &direct_ids, &listed_ids, &asleep_ids);
@@ -212,23 +216,33 @@ pub fn scan(settings: &AppSettings, state: &SourceState, force: bool) -> DeviceS
         if logitech_direct || shown_already || inputs::hidden_because(&d).is_some() {
             continue;
         }
+        if d.kind == DeviceKind::Controller {
+            controllers += 1;
+        } else {
+            others += 1;
+        }
         devices.push(input_device(&d));
-        others += 1;
     }
+    let pads = match controllers {
+        0 => String::new(),
+        1 => " 1 game controller.".into(),
+        n => format!(" {n} game controllers."),
+    };
     sources.push(status(
         "inputs",
-        "Other keyboards and mice",
-        others > 0,
+        "Other keyboards, mice and controllers",
+        others + controllers > 0,
         match others {
-            0 => "None besides the ones above.".into(),
-            1 => "1 more keyboard or mouse. Changed keyboard keys work on any keyboard (Windows).".into(),
-            n => format!("{n} more keyboards and mice. Changed keyboard keys work on any keyboard (Windows)."),
+            0 if controllers == 0 => "None besides the ones above.".into(),
+            0 => pads.trim_start().to_string(),
+            1 => format!("1 more keyboard or mouse. Changed keyboard keys work on any keyboard (Windows).{pads}"),
+            n => format!("{n} more keyboards and mice. Changed keyboard keys work on any keyboard (Windows).{pads}"),
         },
     ));
 
     // Demo devices only fill in while no real mouse or keyboard is connected.
     if settings.demo_devices {
-        if devices.is_empty() {
+        if devices.iter().all(|d| d.kind == DeviceKind::Controller) {
             devices.push(demo_mouse());
             devices.push(demo_keyboard());
             sources.push(status(
