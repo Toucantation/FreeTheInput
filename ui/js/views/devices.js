@@ -29,12 +29,12 @@ export const devicesView = {
     const active = store.profiles.find((p) => p.id === store.activeProfileId) || store.profiles[0];
 
     /**
-     * A game controller's card: its name and picture. Nothing on it can be
-     * changed yet, so it doesn't open anything.
+     * A game controller's card: its name and picture; it opens its buttons
+     * in Map Keybinds.
      * @param {import('../model.js').Device} d
      */
     const controllerCard = (d) => `
-        <div class="card device-card" aria-label="${esc(d.name)}">
+        <a class="card device-card" href="#/profile/${encodeURIComponent(active.id)}/keybinds?device=controller&id=${encodeURIComponent(d.id)}" aria-label="${esc(d.name)}: change its buttons">
           <div class="row between gap-12" style="align-items:flex-start">
             <div class="stack gap-4">
               <span class="eyebrow">Controller</span>
@@ -44,7 +44,7 @@ export const devicesView = {
           </div>
           <div class="device-art">${controllerSvg({ led: active.mouse.lighting.color, width: 190 })}</div>
           <span class="status"><span class="dot"></span>${deviceStatus(d)}</span>
-        </div>`;
+        </a>`;
 
     const cards = devices.length
       ? devices

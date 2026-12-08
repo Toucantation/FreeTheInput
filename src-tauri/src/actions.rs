@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::gamepad;
 use crate::inject::Output;
 use crate::kbhook;
 use crate::keys::{self, Key, MouseButton};
@@ -39,6 +40,13 @@ impl Setup {
             .iter()
             .filter(|b| b.action != Action::Default)
             .map(|b| (kbhook::input_id(&b.input), b.action.clone()));
+        // A controller button can't be stopped, so Disabled does nothing.
+        let controller = profile
+            .controller
+            .bindings
+            .iter()
+            .filter(|b| !matches!(b.action, Action::Default | Action::Disabled))
+            .map(|b| (gamepad::input_id(&b.input), b.action.clone()));
         Setup {
             profile_id: profile.id.clone(),
             bindings: m
@@ -47,6 +55,7 @@ impl Setup {
                 .filter(|b| b.action != Action::Default)
                 .map(|b| (b.input.clone(), b.action.clone()))
                 .chain(keyboard)
+                .chain(controller)
                 .collect(),
             macros: shared
                 .iter()
@@ -78,7 +87,7 @@ impl Setup {
         let mut ids: Vec<String> = self
             .bindings
             .keys()
-            .filter(|id| !id.starts_with("kbd:"))
+            .filter(|id| !id.starts_with("kbd:") && !id.starts_with("pad:"))
             .cloned()
             .collect();
         if let Some((button, _)) = &self.sniper {
@@ -1000,5 +1009,31 @@ mod tests {
         assert_eq!(e.stage_dpi(), Some(800));
         let sent: Vec<u32> = dpi.lock().unwrap().iter().map(|(_, d)| *d).collect();
         assert_eq!(sent, vec![1600, 1200]);
+    }
+
+    #[test]
+    fn controller_buttons_join_in() {
+        let mut p = Profile::new("p", "P");
+        p.controller.bindings.push(Binding {
+            input: "a".into(),
+            action: Action::Keystroke {
+                key: "KeyE".into(),
+                ctrl: false,
+                shift: false,
+                alt: false,
+            },
+            label: None,
+        });
+        // Can't stop the button, so "Disabled" is left out.
+        p.controller.bindings.push(Binding {
+            input: "b".into(),
+            action: Action::Disabled,
+            label: None,
+        });
+        let setup = Setup::from_profile(&p, &[]);
+        assert!(setup.bindings.contains_key("pad:a"));
+        assert!(!setup.bindings.contains_key("pad:b"));
+        // Not a mouse button to take over.
+        assert!(setup.captured().is_empty());
     }
 }

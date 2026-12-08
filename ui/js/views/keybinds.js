@@ -1,8 +1,9 @@
 // @ts-check
-// Map Keybinds: choose what each mouse button or keyboard key does.
+// Map Keybinds: choose what each mouse button, keyboard key or game
+// controller button does.
 
 import {
-  DEFAULT_MOUSE_BUTTONS, MEDIA_FUNCTIONS, MOUSE_FUNCTIONS,
+  CONTROLLER_BUTTONS, DEFAULT_MOUSE_BUTTONS, MEDIA_FUNCTIONS, MOUSE_FUNCTIONS, controllerBindings,
   allMacros, codeLabel, describeAction, getBinding, keyName, recognizedSummary, setBinding, shortName,
 } from '../model.js';
 import { gkeyLearnHeard, gkeyLearnStart, gkeyLearnStop, onMouseButton } from '../api.js';
@@ -12,7 +13,7 @@ import {
   addKeyToLayout, editing, editorActions, editorCard, editorChanges, editorGkey, editorKey, leaveEditor, mountEditor, openEditor, savedLayout,
   sizePrompt, useKeyboard,
 } from './layout-editor.js';
-import { esc, icon, pageHeader, profileNav, rememberDevice, takeoverCard, toast } from '../ui.js';
+import { controllerSvg, esc, icon, pageHeader, profileNav, rememberDevice, takeoverCard, toast } from '../ui.js';
 
 /** @typedef {import('../model.js').Profile} Profile */
 /** @typedef {import('../model.js').Action} Action */
@@ -33,6 +34,8 @@ const MARKERS = /** @type {Record<string, [number, number]>} */ ({
 
 const state = {
   mouseSel: 'side_front',
+  /** Controller button being edited. */
+  padSel: 'a',
   /** Keyboard key code being edited, e.g. "CapsLock". */
   keySel: '',
   /** Category picked in the panel before anything is assigned. */
@@ -237,7 +240,8 @@ function gkeyNote(ctx) {
 /** @param {import('../main.js').Ctx} ctx */
 function context(ctx) {
   const p = /** @type {Profile} */ (ctx.profile());
-  const device = ctx.query.get('device') === 'keyboard' ? 'keyboard' : 'mouse';
+  const asked = ctx.query.get('device');
+  const device = asked === 'keyboard' || asked === 'controller' ? asked : 'mouse';
   // A search typed for the other tab doesn't carry over.
   if (state.searchFor !== device) {
     state.searchFor = device;
@@ -258,15 +262,17 @@ function context(ctx) {
     ? mouse.buttons
     : mouse && mouse.source === 'hid' ? DEFAULT_MOUSE_BUTTONS.filter((b) => b.id !== 'dpi') : DEFAULT_MOUSE_BUTTONS;
   if (device === 'mouse' && !buttons.some((b) => b.id === state.mouseSel)) state.mouseSel = buttons[0].id;
-  const list = device === 'mouse' ? p.mouse.bindings : p.keyboard.remaps;
-  const input = device === 'mouse' ? state.mouseSel : state.keySel;
-  const deviceInfo = picked(ctx, device);
+  const list = device === 'mouse' ? p.mouse.bindings : device === 'controller' ? controllerBindings(p) : p.keyboard.remaps;
+  const input = device === 'mouse' ? state.mouseSel : device === 'controller' ? state.padSel : state.keySel;
+  const deviceInfo = device === 'controller'
+    ? ctx.devices.find((d) => d.kind === 'controller' && d.id === fromCard) || ctx.devices.find((d) => d.kind === 'controller')
+    : picked(ctx, device);
   // A real Logitech mouse whose buttons FreeTheInput can take over.
   const logitech = device === 'mouse' && !!mouse && mouse.source === 'logitech' && mouse.supportsButtons;
   return {
     p, device, buttons, list, input, logitech, mouse,
     takeover: ctx.store.settings.logitechDpiTakeover,
-    deviceName: deviceInfo ? deviceInfo.name : device,
+    deviceName: deviceInfo ? deviceInfo.name : device === 'controller' ? 'controllers' : device,
   };
 }
 
@@ -277,6 +283,10 @@ function context(ctx) {
  */
 function inputLabel(device, input, buttons) {
   if (device === 'keyboard') return `Key ${codeLabel(input)}`;
+  if (device === 'controller') {
+    const c = CONTROLLER_BUTTONS.find((x) => x.id === input);
+    return c ? c.label : input;
+  }
   const b = buttons.find((x) => x.id === input);
   return b ? b.label : input;
 }
@@ -375,7 +385,26 @@ export const keybindsView = {
 
     // Left side: what can be remapped.
     let left;
-    if (device === 'mouse') {
+    if (device === 'controller') {
+      const rows = CONTROLLER_BUTTONS
+        .map(
+          (b) => `
+          <button type="button" class="option" role="radio" aria-checked="${b.id === input}" data-action="select" data-input="${esc(b.id)}">
+            <span class="keycap small">${esc(b.label.split(' (')[0])}</span>
+            <span class="grow">${b.label.length > 2 ? `<span class="sub">${esc(b.label)}</span>` : ''}<span class="title">${esc(bindingText(ctx, p, getBinding(list, b.id)))}</span></span>
+          </button>`,
+        )
+        .join('');
+      left = `
+        <section class="card" aria-labelledby="pad-h">
+          <div class="card-head"><h2 id="pad-h">Controller buttons</h2><span class="muted small">Pick a button to change it</span></div>
+          <div class="notice">${ctx.info && ctx.info.os === 'linux'
+            ? 'Controller buttons only work on Windows for now. Changes are saved in the profile.'
+            : 'Works with Xbox controllers and others that work as one (XInput), any of them. What you pick here happens <b>as well as</b> what the button does in the game: the game still sees the button. Best for buttons a game doesn\'t use, or for the desktop.'}</div>
+          <div class="device-art" style="margin:8px 0">${controllerSvg({ width: 200 })}</div>
+          <div class="stack gap-8" role="radiogroup" aria-labelledby="pad-h">${rows}</div>
+        </section>`;
+    } else if (device === 'mouse') {
       const markers = buttons
         .map((b, i) => {
           const pos = MARKERS[b.id];
@@ -448,7 +477,7 @@ export const keybindsView = {
     } else if (!input) {
       right = `<section class="card"><h2>Assign</h2><p class="muted">Click a key on the keyboard above, or use “Change a key” and press it.</p></section>`;
     } else {
-      const cats = CATEGORIES.map(
+      const cats = CATEGORIES.filter((c) => device !== 'controller' || c.id !== 'disabled').map(
         (c) =>
           `<button type="button" class="option" style="min-height:48px;justify-content:center" role="radio" aria-checked="${c.id === cat}" data-action="category" data-value="${c.id}">${c.label}</button>`,
       ).join('');
@@ -527,7 +556,7 @@ export const keybindsView = {
             <input id="bind-label" class="input" placeholder="e.g. Melee" maxlength="30" value="${esc(binding && binding.label ? binding.label : '')}" data-change="label" autocomplete="off">
           </div>
           <div class="row" style="justify-content:flex-end;padding-top:8px;border-top:1px solid var(--line)">
-            <button type="button" class="btn" data-action="reset" ${binding ? '' : 'disabled'}>${device === 'mouse' ? 'Reset to default' : 'Remove this change'}</button>
+            <button type="button" class="btn" data-action="reset" ${binding ? '' : 'disabled'}>${device === 'keyboard' ? 'Remove this change' : 'Reset to default'}</button>
           </div>
         </section>`;
     }
@@ -542,6 +571,7 @@ export const keybindsView = {
         right: `<div class="seg" role="radiogroup" aria-label="Device">
           <a role="radio" aria-checked="${device === 'mouse'}" href="${base}/keybinds?device=mouse" style="display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:9px;text-decoration:none;font-weight:600;font-size:14px;color:${device === 'mouse' ? '#fff' : 'var(--muted-2)'};background:${device === 'mouse' ? '#232B3B' : 'transparent'}">Mouse</a>
           <a role="radio" aria-checked="${device === 'keyboard'}" href="${base}/keybinds?device=keyboard" style="display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:9px;text-decoration:none;font-weight:600;font-size:14px;color:${device === 'keyboard' ? '#fff' : 'var(--muted-2)'};background:${device === 'keyboard' ? '#232B3B' : 'transparent'}">Keyboard</a>
+          ${device === 'controller' || ctx.devices.some((d) => d.kind === 'controller') || controllerBindings(p).length ? `<a role="radio" aria-checked="${device === 'controller'}" href="${base}/keybinds?device=controller" style="display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:9px;text-decoration:none;font-weight:600;font-size:14px;color:${device === 'controller' ? '#fff' : 'var(--muted-2)'};background:${device === 'controller' ? '#232B3B' : 'transparent'}">Controller</a>` : ''}
         </div>`,
       })}
       ${device === 'keyboard' ? keyboardCard(ctx, p, list, input) : ''}
@@ -627,6 +657,7 @@ export const keybindsView = {
       const { device } = context(ctx);
       const input = el.dataset.input || '';
       if (device === 'mouse') state.mouseSel = input;
+      else if (device === 'controller') state.padSel = input;
       else state.keySel = input;
       state.cat = '';
       state.capturing = '';

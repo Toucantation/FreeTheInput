@@ -6,6 +6,7 @@ mod autostart;
 mod commands;
 mod crashlog;
 mod devices;
+mod gamepad;
 mod games;
 mod hangwatch;
 mod hidpp;
@@ -137,6 +138,8 @@ fn main() {
             watcher::start(app.handle().clone());
             // Switch to a game's profile while it's played (see switcher.rs).
             switcher::start(app.handle().clone());
+            // Game controller buttons (Windows; see gamepad.rs).
+            gamepad::start();
             // Look for a newer version now and then (see updater.rs).
             updater::start(app.handle().clone());
             Ok(())

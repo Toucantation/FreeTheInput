@@ -68,6 +68,7 @@
  * @property {string} color
  * @property {MouseSettings} mouse
  * @property {KeyboardSettings} keyboard
+ * @property {{bindings: Binding[]}} [controller]  What game controller buttons do (on top of the game).
  * @property {Macro[]} macros
  */
 
@@ -175,6 +176,35 @@ export const DEFAULT_MOUSE_BUTTONS = [
   { id: 'dpi', label: 'DPI button' },
 ];
 
+/** Game controller buttons (Xbox layout), as gamepad.rs names them. */
+export const CONTROLLER_BUTTONS = [
+  { id: 'a', label: 'A' },
+  { id: 'b', label: 'B' },
+  { id: 'x', label: 'X' },
+  { id: 'y', label: 'Y' },
+  { id: 'lb', label: 'LB (left bumper)' },
+  { id: 'rb', label: 'RB (right bumper)' },
+  { id: 'lt', label: 'LT (left trigger)' },
+  { id: 'rt', label: 'RT (right trigger)' },
+  { id: 'back', label: 'View' },
+  { id: 'start', label: 'Menu' },
+  { id: 'ls', label: 'Left stick click' },
+  { id: 'rs', label: 'Right stick click' },
+  { id: 'up', label: 'D-pad up' },
+  { id: 'down', label: 'D-pad down' },
+  { id: 'left', label: 'D-pad left' },
+  { id: 'right', label: 'D-pad right' },
+];
+
+/**
+ * A profile's controller buttons, made if it has none yet (older stores).
+ * @param {Profile} p
+ */
+export function controllerBindings(p) {
+  if (!p.controller) p.controller = { bindings: [] };
+  return p.controller.bindings;
+}
+
 export const MOUSE_FUNCTIONS = [
   'Left click', 'Right click', 'Middle click', 'Back', 'Forward',
   'Scroll up', 'Scroll down', 'DPI up', 'DPI down', 'DPI cycle',
@@ -224,6 +254,7 @@ export function newProfile(name, color = TILE_COLORS[0]) {
     color,
     mouse: defaultMouse(),
     keyboard: defaultKeyboard(),
+    controller: { bindings: [] },
     macros: [],
   };
 }
@@ -388,7 +419,7 @@ export function setMacroProfiles(store, macroId, ids) {
   let reset = 0;
   for (const p of store.profiles) {
     if (keep.includes(p.id)) continue;
-    for (const list of [p.mouse.bindings, p.keyboard.remaps]) {
+    for (const list of [p.mouse.bindings, p.keyboard.remaps, controllerBindings(p)]) {
       for (const b of [...list]) {
         if (b.action.type === 'macro' && b.action.id === macroId) {
           setBinding(list, b.input, { type: 'default' });
@@ -492,6 +523,12 @@ export function macroUsage(store, macroId, mouseButtons) {
         uses.push(`${p.name} · Key ${codeLabel(b.input)}`);
       }
     }
+    for (const b of controllerBindings(p)) {
+      if (b.action.type === 'macro' && b.action.id === macroId) {
+        const btn = CONTROLLER_BUTTONS.find((c) => c.id === b.input);
+        uses.push(`${p.name} · Controller ${btn ? btn.label : b.input}`);
+      }
+    }
   }
   return uses;
 }
@@ -503,7 +540,7 @@ export function macroUsage(store, macroId, mouseButtons) {
  */
 export function clearMacroUsage(store, macroId) {
   for (const p of store.profiles) {
-    for (const list of [p.mouse.bindings, p.keyboard.remaps]) {
+    for (const list of [p.mouse.bindings, p.keyboard.remaps, controllerBindings(p)]) {
       for (const b of [...list]) {
         if (b.action.type === 'macro' && b.action.id === macroId) setBinding(list, b.input, { type: 'default' });
       }
@@ -517,7 +554,7 @@ export function clearMacroUsage(store, macroId) {
  * @param {string} macroId
  */
 export function clearMacroUsageIn(profile, macroId) {
-  for (const list of [profile.mouse.bindings, profile.keyboard.remaps]) {
+  for (const list of [profile.mouse.bindings, profile.keyboard.remaps, controllerBindings(profile)]) {
     for (const b of [...list]) {
       if (b.action.type === 'macro' && b.action.id === macroId) setBinding(list, b.input, { type: 'default' });
     }

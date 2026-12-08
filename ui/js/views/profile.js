@@ -167,13 +167,20 @@ export const profileView = {
      */
     const column = (d, n) => {
       if (d.kind === 'controller') {
+        const pid = `&id=${encodeURIComponent(d.id)}`;
         return `<section class="device-column" aria-labelledby="dev-h-${n}">
           <div class="stack gap-4" style="align-items:center;text-align:center">
             <span class="eyebrow">Controller</span>
             <h2 id="dev-h-${n}" style="font-weight:500" title="${esc(d.name)}">${esc(shortName(d.name))}</h2>
           </div>
           <div class="device-art">${controllerSvg({ led: p.mouse.lighting.color, width: 220 })}</div>
-          <div class="card"><p class="muted small" style="margin:4px">Recognized. Nothing on game controllers can be changed yet.</p></div>
+          <div class="card">
+            <h3 style="margin:0 0 8px 4px">Actions</h3>
+            ${actionList(base, [
+              { title: 'Map Buttons', desc: 'Give controller buttons a key, click or macro', icon: 'keys', href: `keybinds?device=controller${pid}` },
+              { title: 'Manage Macros', desc: 'Record and assign key sequences', icon: 'macros', href: `macros?device=controller${pid}` },
+            ])}
+          </div>
         </section>`;
       }
       const id = `&id=${encodeURIComponent(d.id)}`;
