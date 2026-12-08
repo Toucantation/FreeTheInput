@@ -109,21 +109,22 @@ export function segmented(o) {
 const DEVICE_KEY = 'freetheinput.lastDevice';
 
 /**
- * The device last picked on Map Keybinds or Manage Macros ('mouse' or
- * 'keyboard'), so the page links open on it. Kept between runs.
- * @returns {'mouse'|'keyboard'}
+ * The device last picked on Map Keybinds or Manage Macros ('mouse',
+ * 'keyboard' or 'controller'), so the page links open on it. Kept between
+ * runs.
+ * @returns {'mouse'|'keyboard'|'controller'}
  */
 export function lastDevice() {
   try {
     const d = localStorage.getItem(DEVICE_KEY);
-    if (d === 'keyboard') return d;
+    if (d === 'keyboard' || d === 'controller') return d;
   } catch {
     // Storage unavailable: fall back to the mouse.
   }
   return 'mouse';
 }
 
-/** @param {'mouse'|'keyboard'} device */
+/** @param {'mouse'|'keyboard'|'controller'} device */
 export function rememberDevice(device) {
   try {
     localStorage.setItem(DEVICE_KEY, device);
@@ -148,10 +149,12 @@ function profilePages() {
  * @param {'dpi'|'keybinds'|'macros'} current  The page shown now (left out).
  */
 export function profileNav(base, current) {
-  // A keyboard has no DPI: no Manage DPI while the keyboard is picked.
-  const keyboard = lastDevice() === 'keyboard';
+  // Keyboards and controllers have no DPI: no Manage DPI while one is
+  // picked.
+  const d = lastDevice();
+  const hidden = d === 'mouse' ? [] : ['dpi'];
   return `${profilePages()
-    .filter((p) => p.id !== current && !(keyboard && p.id === 'dpi'))
+    .filter((p) => p.id !== current && !hidden.includes(p.id))
     .map((p) => `<a class="btn small" href="${base}/${p.href}">${p.label}</a>`)
     .join('')}<a class="btn small primary" href="${base}">Done</a>`;
 }

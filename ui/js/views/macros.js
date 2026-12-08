@@ -348,7 +348,7 @@ export const macrosView = {
   render(ctx) {
     // Opened from a device's Actions: the other pages' links follow that device.
     const from = ctx.query.get('device');
-    if (from === 'mouse' || from === 'keyboard') rememberDevice(from);
+    if (from === 'mouse' || from === 'keyboard' || from === 'controller') rememberDevice(from);
     const { p, all, found } = current(ctx);
     const base = `#/profile/${encodeURIComponent(p.id)}`;
     const buttons = mouseButtons(ctx);
