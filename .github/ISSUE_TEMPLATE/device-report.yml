@@ -1,0 +1,97 @@
+name: Device or bug report
+description: A device that doesn't show up or doesn't work, or anything else that went wrong.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for trying FreeTheInput! Reports from different mice, keyboards and PCs are what moves it forward.
+        One device or problem per report, please.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead. Screenshots help.
+      placeholder: "My Logitech M330 doesn't appear on Connected Devices at all."
+    validations:
+      required: true
+
+  - type: input
+    id: device
+    attributes:
+      label: Device
+      description: Make and model, as on the box or the bottom of the device.
+      placeholder: "Logitech M330 Silent Plus"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: connection
+    attributes:
+      label: How is it connected?
+      options:
+        - USB cable
+        - Wireless receiver (USB dongle)
+        - Bluetooth
+        - Not sure
+    validations:
+      required: true
+
+  - type: dropdown
+    id: how-run
+    attributes:
+      label: How do you run FreeTheInput?
+      options:
+        - Installed (setup .exe or .msi)
+        - Portable (zip)
+        - Latest build or a test build
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: FreeTheInput version
+      description: Shown on the About page.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: Press Win+R, type `winver` and press Enter.
+      placeholder: "Windows 11 24H2"
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: other-software
+    attributes:
+      label: Other device software running at the same time
+      description: These can fight with FreeTheInput over the same device.
+      options:
+        - label: Logitech G HUB
+        - label: Razer Synapse
+        - label: Corsair iCUE
+        - label: SteelSeries GG
+        - label: OpenRGB
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics report
+      description: In FreeTheInput, go to **Settings → Devices → Run Logitech diagnostics**, click **Copy report** and paste it here. It lists every keyboard and mouse FreeTheInput found, not just Logitech ones, and only reads from your devices.
+      render: text
+    validations:
+      required: false
+
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: Steps to make it happen again, when it started, other devices plugged in…
+    validations:
+      required: false
