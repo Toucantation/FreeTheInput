@@ -188,11 +188,19 @@ pub fn scan(settings: &AppSettings, state: &SourceState, force: bool) -> DeviceS
     // Logitech first: a device controlled directly isn't also shown (and
     // controlled) through OpenRGB.
     let mut direct_models = Vec::new();
-    // Logitech products shown (or handled) directly, by product id.
+    // Logitech products found directly, by product id (a receiver's id for
+    // the devices behind it).
     let mut direct_ids: Vec<u16> = Vec::new();
+    // The ones that got a card of their own here.
+    let mut listed_ids: Vec<u16> = Vec::new();
+    // Receivers with a paired device that didn't answer (asleep).
+    let mut asleep_ids: Vec<u16> = Vec::new();
     if settings.logitech_enabled {
         let (found, detail) = logitech::scan(&state.logitech, force);
         direct_ids.extend(found.iter().map(|f| f.product_id));
+        if let Ok(c) = state.logitech.lock() {
+            asleep_ids = c.asleep();
+        }
         // Devices only found for "keep lights on" aren't listed.
         for f in found
             .iter()
@@ -202,6 +210,7 @@ pub fn scan(settings: &AppSettings, state: &SourceState, force: bool) -> DeviceS
             if f.lighting.is_some() {
                 direct_models.extend(logitech::model_token(&f.name));
             }
+            listed_ids.push(f.product_id);
             devices.push(logitech_device(f));
         }
         sources.push(status(
@@ -265,10 +274,7 @@ pub fn scan(settings: &AppSettings, state: &SourceState, force: bool) -> DeviceS
     let mut others = 0usize;
     for d in inputs::group(&collections) {
         let logitech_direct = settings.logitech_enabled
-            && d.vendor_id == logitech::VENDOR_ID
-            && (direct_ids.contains(&d.product_id)
-                || (logitech::is_receiver(d.product_id, &d.name)
-                    || logitech::is_receiver(d.product_id, &d.reported)));
+            && shown_as_logitech(&d, &direct_ids, &listed_ids, &asleep_ids);
         let lower = d.name.to_lowercase();
         let shown_already = devices.iter().any(|x: &Device| {
             let other = x.name.to_lowercase();
@@ -492,6 +498,31 @@ fn status(id: &str, name: &str, connected: bool, detail: String) -> SourceStatus
 
 // ---------------------------------------------------------------------------
 // Logitech (direct)
+
+/// Whether a Logitech keyboard or mouse the system lists is shown through
+/// the Logitech (direct) side instead. A receiver is shown as the device
+/// behind it once that got a card, and waits while a device paired to it is
+/// asleep; otherwise it gets cards of its own, so a mouse or keyboard
+/// FreeTheInput can't control yet (an M330 on its Nano receiver, say) still
+/// shows up. A device plugged in directly is left out when it was found
+/// directly.
+fn shown_as_logitech(
+    d: &inputs::InputDevice,
+    direct_ids: &[u16],
+    listed_ids: &[u16],
+    asleep_ids: &[u16],
+) -> bool {
+    if d.vendor_id != logitech::VENDOR_ID {
+        return false;
+    }
+    if logitech::is_receiver(d.product_id, &d.name)
+        || logitech::is_receiver(d.product_id, &d.reported)
+    {
+        listed_ids.contains(&d.product_id) || asleep_ids.contains(&d.product_id)
+    } else {
+        direct_ids.contains(&d.product_id)
+    }
+}
 
 /// A card for a keyboard or mouse FreeTheInput only knows is there.
 fn input_device(d: &inputs::InputDevice) -> Device {
@@ -868,6 +899,45 @@ mod tests {
             .local_addr()
             .unwrap()
             .port()
+    }
+
+    fn logitech_input(product_id: u16, name: &str, reported: &str) -> inputs::InputDevice {
+        inputs::InputDevice {
+            vendor_id: logitech::VENDOR_ID,
+            product_id,
+            kind: DeviceKind::Mouse,
+            name: name.into(),
+            manufacturer: "Logitech".into(),
+            bus: inputs::Bus::Usb,
+            reported: reported.into(),
+            known: None,
+        }
+    }
+
+    #[test]
+    fn logitech_receivers_keep_a_card_until_their_device_gets_one() {
+        // An M330 on its Nano receiver: nothing FreeTheInput controls, so
+        // the receiver keeps its own card.
+        let nano = logitech_input(0xC534, "Nano Receiver", "USB Receiver");
+        assert!(!shown_as_logitech(&nano, &[], &[], &[]));
+        // Found directly but given no card (no lighting or DPI): still shown.
+        assert!(!shown_as_logitech(&nano, &[0xC534], &[], &[]));
+        // A G305 listed through its Lightspeed receiver: shown once, as the G305.
+        let lightspeed = logitech_input(0xC53F, "Lightspeed Receiver", "USB Receiver");
+        assert!(shown_as_logitech(&lightspeed, &[0xC53F], &[0xC53F], &[]));
+        // Its mouse asleep: the receiver waits for it rather than showing.
+        assert!(shown_as_logitech(&lightspeed, &[], &[], &[0xC53F]));
+    }
+
+    #[test]
+    fn logitech_devices_found_directly_are_shown_once() {
+        let g502 = logitech_input(0xC08B, "G502 HERO", "G502 HERO Gaming Mouse");
+        assert!(shown_as_logitech(&g502, &[0xC08B], &[], &[]));
+        assert!(!shown_as_logitech(&g502, &[], &[], &[]));
+        // Another maker's device with the same product id is never hidden.
+        let mut razer = logitech_input(0xC08B, "DeathAdder", "DeathAdder");
+        razer.vendor_id = 0x1532;
+        assert!(!shown_as_logitech(&razer, &[0xC08B], &[0xC08B], &[0xC08B]));
     }
 
     #[test]

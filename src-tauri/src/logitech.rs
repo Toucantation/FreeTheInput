@@ -570,12 +570,21 @@ pub struct Cache {
     status: String,
     probed_at: Option<Instant>,
     sleeping_slots: bool,
+    /// Receivers (by product id) with a paired device that didn't answer
+    /// the last check.
+    asleep: Vec<u16>,
 }
 
 impl Cache {
     /// Devices found by the last check, without asking them again.
     pub fn found(&self) -> Vec<Found> {
         self.found.clone()
+    }
+
+    /// Receivers (by product id) where a paired device didn't answer the
+    /// last check, most likely because it's asleep.
+    pub fn asleep(&self) -> Vec<u16> {
+        self.asleep.clone()
     }
 }
 
@@ -593,35 +602,42 @@ pub fn scan(cache: &Mutex<Cache>, force: bool) -> (Vec<Found>, String) {
         .map(|t| c.sleeping_slots && t.elapsed() > Duration::from_secs(30))
         .unwrap_or(true);
     if force || stale || paths != c.paths {
-        let (found, status, sleeping) = probe();
+        let (found, status, asleep) = probe();
         c.found = found;
         c.status = status;
-        c.sleeping_slots = sleeping;
+        c.sleeping_slots = !asleep.is_empty();
+        c.asleep = asleep;
         c.paths = paths;
         c.probed_at = Some(Instant::now());
     }
     (c.found.clone(), c.status.clone())
 }
 
-fn probe() -> (Vec<Found>, String, bool) {
+/// Asks every Logitech receiver and device what it is. Also returns the
+/// receivers (by product id) with a paired device that didn't answer.
+fn probe() -> (Vec<Found>, String, Vec<u16>) {
     let mut api = match api() {
         Ok(api) => api,
-        Err(e) => return (Vec::new(), e, false),
+        Err(e) => return (Vec::new(), e, Vec::new()),
     };
     if let Err(e) = api.refresh_devices() {
-        return (Vec::new(), format!("Couldn't list USB devices: {e}"), false);
+        return (
+            Vec::new(),
+            format!("Couldn't list USB devices: {e}"),
+            Vec::new(),
+        );
     }
     let ifaces = interfaces(&api);
     if ifaces.is_empty() {
         return (
             Vec::new(),
             "No Logitech receivers or devices found.".into(),
-            false,
+            Vec::new(),
         );
     }
     let mut found = Vec::new();
     let mut problems = Vec::new();
-    let mut sleeping = false;
+    let mut asleep: Vec<u16> = Vec::new();
     for iface in &ifaces {
         let dev = match api.open_path(&iface.path) {
             Ok(d) => d,
@@ -640,7 +656,11 @@ fn probe() -> (Vec<Found>, String, bool) {
             match probe_slot(&mut t, iface, slot) {
                 Ok(Some(f)) => found.push(f),
                 Ok(None) => {}
-                Err(hidpp::Error::Timeout) if iface.receiver => sleeping = true,
+                Err(hidpp::Error::Timeout) if iface.receiver => {
+                    if !asleep.contains(&iface.product_id) {
+                        asleep.push(iface.product_id);
+                    }
+                }
                 Err(_) => {}
             }
         }
@@ -653,13 +673,13 @@ fn probe() -> (Vec<Found>, String, bool) {
         ),
         n => format!("Connected · {n} Logitech device(s)"),
     };
-    if sleeping && lit == 0 {
+    if !asleep.is_empty() && lit == 0 {
         status.push_str(" A wireless device may be asleep: move it, then click Refresh.");
     }
     if !problems.is_empty() {
         status.push_str(&format!(" Problems: {}.", problems.join("; ")));
     }
-    (found, status, sleeping)
+    (found, status, asleep)
 }
 
 fn probe_slot(
