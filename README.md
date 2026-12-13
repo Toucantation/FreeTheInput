@@ -1,8 +1,10 @@
 # FreeTheInput (FTI)
 
-**Open-source control for your mice and keyboards.** One app for profiles, DPI, button mapping, macros and lighting, as a free alternative to vendor apps like Logitech G Hub, Razer Synapse and Corsair iCUE. Runs on **Windows and Linux**.
+**Open-source control for your mice and keyboards.** One app for profiles, DPI, button mapping, macros and lighting, as a free alternative to vendor apps like Logitech G Hub, Razer Synapse and Corsair iCUE. Runs on **Windows**. Linux support is in the code, but there are no Linux downloads yet (see [Build from source](#build-from-source)).
 
-> **Status: early development.** Every screen works and saves your settings. **Lighting on real devices works [directly for Logitech](#logitech-devices-direct) (including wireless) and [through OpenRGB](#real-devices-openrgb) for other brands. DPI and polling rate work on Logitech mice.** Button mapping and macros are saved and used by the demo devices, and are next on the [roadmap](#roadmap) for real hardware.
+> **Status: beta.** Every screen works and saves your settings, and it's been tried on a handful of mice and keyboards. Now it needs people with other hardware: if something doesn't work, or a device doesn't show up, please [report it](https://github.com/Toucantation/FreeTheInput/issues/new/choose).
+>
+> **On real devices today:** lighting [directly for Logitech](#logitech-devices-direct) (including wireless) and [through OpenRGB](#real-devices-openrgb) for other brands; DPI and polling rate on Logitech and SteelSeries mice; button mapping and macros on any keyboard and the standard mouse buttons of any mouse (Windows), and on every button of Logitech mice with built-in profiles.
 
 ## What works today
 
@@ -109,18 +111,21 @@ Profiles are saved to `profiles.json` in your user config folder, or next to the
 
 ### Download
 
-**[Get the latest build →](https://github.com/jwolf1199/FreeTheInput/releases/tag/latest-build)** It updates automatically every time new code lands on `main`. Each file downloads on its own, with no extra zip and no GitHub account needed:
+**[Download FreeTheInput →](https://github.com/Toucantation/FreeTheInput/releases/latest)** Each file downloads on its own, with no GitHub account needed:
 
 | | Install it | Run without installing |
 |---|---|---|
 | **Windows** | `FreeTheInput_…_x64-setup.exe` (or the `.msi`) | `FreeTheInput-portable-windows-x64.zip` |
-| **Linux** | `.deb` (Debian/Ubuntu), `.rpm` (Fedora/openSUSE) | `.AppImage`, or `FreeTheInput-portable-linux-x86_64.tar.gz` |
 
-Tagged versions (like `v0.1.0`) are published under **Releases**. Installed copies of a published version can update themselves (Settings → **Updates**: check automatically, install automatically, or *Update and restart*); every update is signed and checked against the key built into the app. The portable version and the test builds don't update themselves. How releases are made, and the one-time signing key setup that switches updates on, is in [docs/RELEASING.md](docs/RELEASING.md). Builds of pull requests appear on each run's page under **Actions**, also as single files.
+The installed version keeps itself up to date (Settings → **Updates**: check automatically, install automatically, or *Update and restart*); every update is signed and checked against the key built into the app. The portable version tells you when there's a new one, and you swap it in yourself.
+
+**Windows may warn you.** FreeTheInput isn't code-signed yet, so Windows SmartScreen may say "Windows protected your PC": click **More info**, then **Run anyway**. Some antivirus programs flag it too, because it watches keys and buttons in order to change what they do. It doesn't send anything anywhere (see [Privacy](#privacy)), all of its source code is here, and every download is built from it by GitHub Actions.
+
+**Want the newest changes?** The [latest build](https://github.com/Toucantation/FreeTheInput/releases/tag/latest-build) is made every time new code lands on `main`. It's for testing: it may be less stable, and it doesn't update itself. How releases are made, and the one-time signing key setup that switches updates on, is in [docs/RELEASING.md](docs/RELEASING.md). Builds of pull requests appear on each run's page under **Actions**, also as single files.
 
 ### Portable version
 
-No installer, and nothing written to your user profile. Download `FreeTheInput-portable-windows-x64.zip` or `FreeTheInput-portable-linux-x86_64.tar.gz`, unpack it anywhere, such as a USB stick, and run `FreeTheInput.exe` or `FreeTheInput.AppImage`.
+No installer, and nothing written to your user profile. Download `FreeTheInput-portable-windows-x64.zip`, unpack it anywhere, such as a USB stick, and run `FreeTheInput.exe`.
 
 The app runs in portable mode whenever a `portable.txt` file or a `FreeTheInput-data` folder sits next to it. All profiles, and the window's web cache, are then kept in `FreeTheInput-data/`. Settings shows which mode you're in. A new portable copy with no settings yet (for example a newer version unzipped into another folder) starts with a copy of the settings of the FreeTheInput used last, or of the installed one. To make that possible, every copy leaves a one-line note, `last-data-folder.txt`, in the usual settings folder. On Windows, every copy also registers FreeTheInput's app id (name and icon) under `HKCU\Software\Classes\AppUserModelId`, because Windows only shows notifications from apps it knows, and the portable copy has no Start menu shortcut. On Windows the portable version needs the WebView2 runtime, which Windows 10 and 11 already include.
 
