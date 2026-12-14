@@ -8,7 +8,7 @@ import { esc, icon } from '../ui.js';
 let notices = '';
 let showNotices = false;
 
-const REPO = 'https://github.com/jwolf1199/FreeTheInput';
+const REPO = 'https://github.com/Toucantation/FreeTheInput';
 
 /** @type {import('../main.js').View} */
 export const aboutView = {
