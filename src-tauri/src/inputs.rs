@@ -1,7 +1,12 @@
-//! Every keyboard and mouse plugged in, whatever the make, so each gets a
-//! card on the Connected Devices screen. They're found as HID "keyboard"
-//! (usage page 1, usage 6) and "mouse" (usage page 1, usage 2) collections;
-//! one device usually has several, so they're grouped by device.
+//! Every keyboard, mouse and game controller plugged in, whatever the make,
+//! so each gets a card on the Connected Devices screen. They're found as HID
+//! "keyboard" (usage page 1, usage 6), "mouse" (usage 2) and "joystick",
+//! "gamepad" or "multi-axis controller" (usages 4, 5 and 8) collections; one
+//! device usually has several, so they're grouped by device.
+//!
+//! Wired Xbox controllers count too: Windows gives them a gamepad collection
+//! for older games. A Steam Controller acts as a keyboard and mouse without
+//! Steam, so it's known by its maker (Valve) or its name instead.
 
 use crate::devices::DeviceKind;
 use crate::ratbag;
@@ -29,17 +34,47 @@ pub struct Collection {
     pub interface: i32,
 }
 
-/// HID usage page and usages for keyboards and mice.
+/// HID usage page and usages for keyboards, mice and game controllers.
 pub const GENERIC_DESKTOP: u16 = 0x01;
 pub const USAGE_MOUSE: u16 = 0x02;
+pub const USAGE_JOYSTICK: u16 = 0x04;
+pub const USAGE_GAMEPAD: u16 = 0x05;
 pub const USAGE_KEYBOARD: u16 = 0x06;
+pub const USAGE_MULTI_AXIS: u16 = 0x08;
 
-/// Which kind a collection is, if it's a keyboard or a mouse.
+/// Valve (Steam Controller, Steam Deck).
+pub const VALVE: u16 = 0x28de;
+/// The pretend Xbox controller Steam makes for games ("Steam Input").
+const STEAM_VIRTUAL_GAMEPAD: u16 = 0x11ff;
+
+/// Which kind a collection is, if it's a keyboard, a mouse or a controller.
 pub fn kind_of(usage_page: u16, usage: u16) -> Option<DeviceKind> {
     match (usage_page, usage) {
         (GENERIC_DESKTOP, USAGE_KEYBOARD) => Some(DeviceKind::Keyboard),
         (GENERIC_DESKTOP, USAGE_MOUSE) => Some(DeviceKind::Mouse),
+        (GENERIC_DESKTOP, USAGE_JOYSTICK | USAGE_GAMEPAD | USAGE_MULTI_AXIS) => {
+            Some(DeviceKind::Controller)
+        }
         _ => None,
+    }
+}
+
+/// "Controller (XBOX 360 For Windows)", Windows' name for a wired Xbox
+/// controller, as "Xbox 360 controller".
+fn tidy_controller_name(name: &str) -> String {
+    let inner = name
+        .strip_prefix("Controller (")
+        .and_then(|r| r.strip_suffix(')'))
+        .and_then(|r| {
+            r.strip_suffix(" For Windows")
+                .or_else(|| r.strip_suffix(" for Windows"))
+        });
+    match inner {
+        Some(i) if !i.trim().is_empty() => {
+            let i = i.trim().replace("XBOX", "Xbox");
+            format!("{i} controller")
+        }
+        _ => name.to_string(),
     }
 }
 
@@ -65,6 +100,7 @@ impl InputDevice {
         let kind = match self.kind {
             DeviceKind::Keyboard => "keyboard",
             DeviceKind::Mouse => "mouse",
+            DeviceKind::Controller => "controller",
         };
         format!("hid-{:04x}-{:04x}-{kind}", self.vendor_id, self.product_id)
     }
@@ -91,7 +127,12 @@ fn primary_kind(same: &[&Collection]) -> DeviceKind {
 
 /// Why a device isn't shown as a card, if it isn't.
 pub fn hidden_because(d: &InputDevice) -> Option<&'static str> {
-    if d.bus == Bus::Other {
+    if d.vendor_id == VALVE && d.product_id == STEAM_VIRTUAL_GAMEPAD {
+        return Some("Steam's pretend controller for games (Steam Input)");
+    }
+    // A controller's bus isn't always known (some Xbox drivers): shown
+    // anyway, unless its name says it's pretend.
+    if d.bus == Bus::Other && d.kind != DeviceKind::Controller {
         // Software devices (remote-control apps, virtual drivers) aren't on
         // USB or Bluetooth.
         return Some("not on USB or Bluetooth (a software device)");
@@ -194,7 +235,17 @@ pub fn group(collections: &[Collection]) -> Vec<InputDevice> {
         let named_combo = ["receiver", "dongle", "combo"]
             .iter()
             .any(|w| lower.contains(w));
+        // A controller: only controller parts, or named one, or Valve's. A
+        // keyboard or mouse that can also act as a gamepad (Wooting's
+        // analog keyboards) is still a keyboard or mouse.
+        let named_controller = ["controller", "gamepad", "game pad", "joystick", "joypad"]
+            .iter()
+            .any(|w| lower.contains(w));
+        let kb_or_mouse = has(DeviceKind::Keyboard) || has(DeviceKind::Mouse);
+        let controller = has(DeviceKind::Controller) && !kb_or_mouse
+            || (!named_keyboard && !named_mouse && (named_controller || c.vendor_id == VALVE));
         let kinds: Vec<DeviceKind> = match (has(DeviceKind::Keyboard), has(DeviceKind::Mouse)) {
+            _ if controller => vec![DeviceKind::Controller],
             // libratbag says which it is.
             (true, true) if told.is_some() => told.into_iter().collect(),
             (true, true) if named_keyboard && !named_mouse => vec![DeviceKind::Keyboard],
@@ -213,6 +264,7 @@ pub fn group(collections: &[Collection]) -> Vec<InputDevice> {
             let what = match kind {
                 DeviceKind::Keyboard => "keyboard",
                 DeviceKind::Mouse => "mouse",
+                DeviceKind::Controller => "controller",
             };
             let name = if base.is_empty() {
                 let maker = if manufacturer.is_empty() {
@@ -227,6 +279,8 @@ pub fn group(collections: &[Collection]) -> Vec<InputDevice> {
                 format!("{maker} {what}")
             } else if both {
                 format!("{base} ({what})")
+            } else if kind == DeviceKind::Controller {
+                tidy_controller_name(&base)
             } else {
                 base.clone()
             };
@@ -267,11 +321,93 @@ mod tests {
     }
 
     #[test]
+    fn controllers_are_found() {
+        use DeviceKind::{Controller, Keyboard, Mouse};
+        let found = group(&[
+            // A wired Xbox controller: only a gamepad part, Windows' name.
+            Collection {
+                manufacturer: String::new(),
+                ..c(
+                    0x045e,
+                    0x02ea,
+                    Controller,
+                    "Controller (XBOX One For Windows)",
+                    Bus::Usb,
+                )
+            },
+            // A DualSense over Bluetooth.
+            c(
+                0x054c,
+                0x0ce6,
+                Controller,
+                "DualSense Wireless Controller",
+                Bus::Bluetooth,
+            ),
+            // A Steam Controller without Steam: a keyboard and a mouse.
+            c(VALVE, 0x1102, Keyboard, "Steam Controller", Bus::Usb),
+            c(VALVE, 0x1102, Mouse, "Steam Controller", Bus::Usb),
+            // Valve's wireless dongle, with no name of its own.
+            Collection {
+                manufacturer: String::new(),
+                ..c(VALVE, 0x1142, Mouse, "", Bus::Usb)
+            },
+            // The new Steam Controller's receiver, a "mouse".
+            c(VALVE, 0x1304, Mouse, "Steam Controller Puck", Bus::Usb),
+            // A keyboard that can also be a gamepad stays a keyboard.
+            c(0x31e3, 0x1312, Keyboard, "Wooting 60HE", Bus::Usb),
+            c(0x31e3, 0x1312, Controller, "Wooting 60HE", Bus::Usb),
+        ]);
+        let got: Vec<(&str, DeviceKind)> =
+            found.iter().map(|d| (d.name.as_str(), d.kind)).collect();
+        assert_eq!(got[0], ("Xbox One controller", Controller));
+        assert_eq!(got[1], ("DualSense Wireless Controller", Controller));
+        assert_eq!(got[2], ("Steam Controller", Controller));
+        assert_eq!(got[3].1, Controller);
+        assert_eq!(got[4], ("Steam Controller Puck", Controller));
+        assert_eq!(got[5], ("Wooting 60HE", Keyboard));
+        assert_eq!(got.len(), 6);
+        assert_eq!(found[0].id(), "hid-045e-02ea-controller");
+    }
+
+    #[test]
+    fn pretend_controllers_are_hidden() {
+        use DeviceKind::Controller;
+        let shown = |vid, pid, name: &str, bus| {
+            let d = &group(&[c(vid, pid, Controller, name, bus)])[0];
+            hidden_because(d).is_none()
+        };
+        // Steam Input's pretend Xbox controller.
+        assert!(!shown(
+            VALVE,
+            0x11ff,
+            "Controller (XBOX 360 For Windows)",
+            Bus::Usb
+        ));
+        assert!(!shown(0x045e, 0x028e, "Virtual Gamepad", Bus::Other));
+        // A real one whose bus Windows didn't say.
+        assert!(shown(
+            0x045e,
+            0x028e,
+            "Controller (XBOX 360 For Windows)",
+            Bus::Other
+        ));
+        assert!(shown(
+            0x045e,
+            0x028e,
+            "Controller (XBOX 360 For Windows)",
+            Bus::Usb
+        ));
+    }
+
+    #[test]
     fn kinds_come_from_usages() {
         assert_eq!(kind_of(1, 6), Some(DeviceKind::Keyboard));
         assert_eq!(kind_of(1, 2), Some(DeviceKind::Mouse));
         assert_eq!(kind_of(0x0C, 1), None);
         assert_eq!(kind_of(0xFF00, 6), None);
+        assert_eq!(kind_of(1, 4), Some(DeviceKind::Controller));
+        assert_eq!(kind_of(1, 5), Some(DeviceKind::Controller));
+        assert_eq!(kind_of(1, 8), Some(DeviceKind::Controller));
     }
 
     #[test]

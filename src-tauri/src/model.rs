@@ -284,6 +284,9 @@ pub struct Profile {
     pub mouse: MouseSettings,
     #[serde(default)]
     pub keyboard: KeyboardSettings,
+    /// What game controller buttons do (gamepad.rs).
+    #[serde(default)]
+    pub controller: ControllerSettings,
     /// Macros that only exist in this profile.
     #[serde(default)]
     pub macros: Vec<Macro>,
@@ -308,6 +311,7 @@ impl Profile {
             color: default_tile_color(),
             mouse: MouseSettings::default(),
             keyboard: KeyboardSettings::default(),
+            controller: ControllerSettings::default(),
             macros: Vec::new(),
         }
     }
@@ -426,6 +430,14 @@ pub enum LiftOff {
     #[default]
     Low,
     High,
+}
+
+/// Game controller buttons that do something (gamepad.rs), on top of what
+/// they do in the game. `input` is a button id from gamepad::BUTTONS.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ControllerSettings {
+    pub bindings: Vec<Binding>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]

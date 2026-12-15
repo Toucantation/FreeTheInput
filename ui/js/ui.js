@@ -109,21 +109,22 @@ export function segmented(o) {
 const DEVICE_KEY = 'freetheinput.lastDevice';
 
 /**
- * The device last picked on Map Keybinds or Manage Macros ('mouse' or
- * 'keyboard'), so the page links open on it. Kept between runs.
- * @returns {'mouse'|'keyboard'}
+ * The device last picked on Map Keybinds or Manage Macros ('mouse',
+ * 'keyboard' or 'controller'), so the page links open on it. Kept between
+ * runs.
+ * @returns {'mouse'|'keyboard'|'controller'}
  */
 export function lastDevice() {
   try {
     const d = localStorage.getItem(DEVICE_KEY);
-    if (d === 'keyboard') return d;
+    if (d === 'keyboard' || d === 'controller') return d;
   } catch {
     // Storage unavailable: fall back to the mouse.
   }
   return 'mouse';
 }
 
-/** @param {'mouse'|'keyboard'} device */
+/** @param {'mouse'|'keyboard'|'controller'} device */
 export function rememberDevice(device) {
   try {
     localStorage.setItem(DEVICE_KEY, device);
@@ -148,10 +149,12 @@ function profilePages() {
  * @param {'dpi'|'keybinds'|'macros'} current  The page shown now (left out).
  */
 export function profileNav(base, current) {
-  // A keyboard has no DPI: no Manage DPI while the keyboard is picked.
-  const keyboard = lastDevice() === 'keyboard';
+  // Keyboards and controllers have no DPI: no Manage DPI while one is
+  // picked.
+  const d = lastDevice();
+  const hidden = d === 'mouse' ? [] : ['dpi'];
   return `${profilePages()
-    .filter((p) => p.id !== current && !(keyboard && p.id === 'dpi'))
+    .filter((p) => p.id !== current && !hidden.includes(p.id))
     .map((p) => `<a class="btn small" href="${base}/${p.href}">${p.label}</a>`)
     .join('')}<a class="btn small primary" href="${base}">Done</a>`;
 }
@@ -216,6 +219,35 @@ export function keyboardSvg(o = {}) {
     <rect x="4" y="4" width="292" height="112" rx="14" fill="#10141C" stroke="${o.frame || '#E7EAF0'}" stroke-width="5"/>
     <g fill="${fill}" opacity="${o.keyOpacity ?? 1}">${keys}<rect x="272" y="44" width="12" height="36" rx="3"/></g>
     ${o.led ? `<rect x="52" y="44" width="18" height="14" rx="3" fill="${o.led}"/>` : ''}
+  </svg>`;
+}
+
+/**
+ * Game controller drawing (any make): grips, a D-pad, four face buttons and
+ * two sticks. `led` colors the light in the middle and one face button.
+ * @param {{led?: string, width?: number, stroke?: string}} [o]
+ */
+export function controllerSvg(o = {}) {
+  const led = o.led || 'var(--accent)';
+  const w = o.width || 210;
+  const h = Math.round((w * 140) / 210);
+  const stroke = o.stroke || '#E7EAF0';
+  return `<svg aria-hidden="true" width="${w}" height="${h}" viewBox="0 0 210 140" fill="none">
+    <path d="M64 16H146C176 16 192 32 198 62L204 104C207 126 190 134 176 124L154 104H56L34 124C20 134 3 126 6 104L12 62C18 32 34 16 64 16Z" fill="#10141C" stroke="${stroke}" stroke-width="5" stroke-linejoin="round"/>
+    <g fill="${stroke}">
+      <rect x="51" y="42" width="11" height="33" rx="2.5"/>
+      <rect x="40" y="53" width="33" height="11" rx="2.5"/>
+      <circle cx="154" cy="44" r="6.5"/>
+      <circle cx="140" cy="58" r="6.5"/>
+      <circle cx="154" cy="72" r="6.5"/>
+    </g>
+    <circle cx="168" cy="58" r="6.5" fill="${led}"/>
+    <rect x="95" y="34" width="20" height="6" rx="3" fill="${led}"/>
+    <g stroke="${stroke}" stroke-width="4">
+      <circle cx="84" cy="88" r="13"/>
+      <circle cx="126" cy="88" r="13"/>
+    </g>
+    <g fill="${stroke}"><circle cx="84" cy="88" r="5"/><circle cx="126" cy="88" r="5"/></g>
   </svg>`;
 }
 

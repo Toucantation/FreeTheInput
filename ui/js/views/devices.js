@@ -2,7 +2,7 @@
 // Home screen: connected devices and the profile grid.
 
 import { TILE_COLORS, newProfile, profileArt, recognizedSummary, shortName, uniqueName } from '../model.js';
-import { batteryBadge, esc, icon, keyboardSvg, mouseSvg } from '../ui.js';
+import { batteryBadge, controllerSvg, esc, icon, keyboardSvg, mouseSvg } from '../ui.js';
 
 /**
  * The line at the bottom of a device card: how it's connected and what
@@ -28,10 +28,28 @@ export const devicesView = {
     const { store, devices } = ctx;
     const active = store.profiles.find((p) => p.id === store.activeProfileId) || store.profiles[0];
 
+    /**
+     * A game controller's card: its name and picture; it opens its buttons
+     * in Map Keybinds.
+     * @param {import('../model.js').Device} d
+     */
+    const controllerCard = (d) => `
+        <a class="card device-card" href="#/profile/${encodeURIComponent(active.id)}/keybinds?device=controller&id=${encodeURIComponent(d.id)}" aria-label="${esc(d.name)}: change its buttons">
+          <div class="row between gap-12" style="align-items:flex-start">
+            <div class="stack gap-4">
+              <span class="eyebrow">Controller</span>
+              <h3 title="${esc(d.name)}">${esc(shortName(d.name))}</h3>
+            </div>
+            ${batteryBadge(d.battery)}
+          </div>
+          <div class="device-art">${controllerSvg({ width: 190 })}</div>
+          <span class="status"><span class="dot"></span>${deviceStatus(d)}</span>
+        </a>`;
+
     const cards = devices.length
       ? devices
           .map(
-            (d) => `
+            (d) => d.kind === 'controller' ? controllerCard(d) : `
         <a class="card device-card ${d.kind === 'keyboard' ? 'wide' : ''}" href="#/profile/${encodeURIComponent(active.id)}/keybinds?device=${d.kind}&id=${encodeURIComponent(d.id)}" aria-label="${esc(d.name)}: change its ${d.kind === 'keyboard' ? 'keys' : 'buttons'}">
           <div class="row between gap-12" style="align-items:flex-start">
             <div class="stack gap-4">

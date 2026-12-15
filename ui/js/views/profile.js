@@ -3,7 +3,7 @@
 
 import * as api from '../api.js';
 import { TILE_COLORS, clone, forgetProfileInMacros, profileArt, shortName, shrinkPicture, uid, uniqueName } from '../model.js';
-import { esc, icon, keyboardSvg, mouseSvg, toast, toggle } from '../ui.js';
+import { controllerSvg, esc, icon, keyboardSvg, mouseSvg, toast, toggle } from '../ui.js';
 import { colorWheelHtml, hexToHsv, hsvToHex, mountColorWheel, showColor } from '../colorwheel.js';
 
 /** @typedef {import('../api.js').Game} Game */
@@ -166,6 +166,23 @@ export const profileView = {
      * @param {number} n
      */
     const column = (d, n) => {
+      if (d.kind === 'controller') {
+        const pid = `&id=${encodeURIComponent(d.id)}`;
+        return `<section class="device-column" aria-labelledby="dev-h-${n}">
+          <div class="stack gap-4" style="align-items:center;text-align:center">
+            <span class="eyebrow">Controller</span>
+            <h2 id="dev-h-${n}" style="font-weight:500" title="${esc(d.name)}">${esc(shortName(d.name))}</h2>
+          </div>
+          <div class="device-art">${controllerSvg({ width: 220 })}</div>
+          <div class="card">
+            <h3 style="margin:0 0 8px 4px">Actions</h3>
+            ${actionList(base, [
+              { title: 'Map Buttons', desc: 'Give controller buttons a key, click or macro', icon: 'keys', href: `keybinds?device=controller${pid}` },
+              { title: 'Manage Macros', desc: 'Record and assign key sequences', icon: 'macros', href: `macros?device=controller${pid}` },
+            ])}
+          </div>
+        </section>`;
+      }
       const id = `&id=${encodeURIComponent(d.id)}`;
       const items = d.kind === 'mouse'
         ? [
@@ -193,7 +210,8 @@ export const profileView = {
         </section>`;
     };
     // Mice first, then keyboards, each in the order they were found.
-    const shown = [...ctx.devices.filter((d) => d.kind === 'mouse'), ...ctx.devices.filter((d) => d.kind === 'keyboard')];
+    // Then controllers.
+    const shown = [...ctx.devices.filter((d) => d.kind === 'mouse'), ...ctx.devices.filter((d) => d.kind === 'keyboard'), ...ctx.devices.filter((d) => d.kind === 'controller')];
     const columns = shown.map(column).join('');
 
     return `
