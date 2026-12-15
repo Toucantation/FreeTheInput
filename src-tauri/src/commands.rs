@@ -219,4 +219,3 @@ pub async fn update_status(app: tauri::AppHandle, check: bool) -> crate::updater
 pub async fn update_install(app: tauri::AppHandle) -> Result<(), String> {
     crate::updater::install(&app).await
 }
-
