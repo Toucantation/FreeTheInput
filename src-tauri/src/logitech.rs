@@ -33,7 +33,15 @@ const APPLY_TIMEOUT: Duration = Duration::from_millis(600);
 /// hidapi wants a single instance for the whole program.
 pub(crate) fn api() -> Result<std::sync::MutexGuard<'static, HidApi>, String> {
     static API: OnceLock<Result<Mutex<HidApi>, String>> = OnceLock::new();
-    match API.get_or_init(|| HidApi::new().map(Mutex::new).map_err(|e| e.to_string())) {
+    let start = || {
+        // hidapi's own first listing would ask every device (hidlist.rs).
+        HidApi::disable_device_discovery();
+        let mut api = HidApi::new()?;
+        // An empty list isn't a reason not to start.
+        let _ = crate::hidlist::refresh(&mut api);
+        Ok(Mutex::new(api))
+    };
+    match API.get_or_init(|| start().map_err(|e: hidapi::HidError| e.to_string())) {
         Ok(m) => m
             .lock()
             .map_err(|_| "Internal error: USB access is locked.".to_string()),
@@ -99,13 +107,13 @@ pub fn is_receiver(product_id: u16, name: &str) -> bool {
     RECEIVER_IDS.contains(&product_id) || name.to_ascii_lowercase().contains("receiver")
 }
 
-/// Paths of all Logitech HID++ interfaces: cheap to read, so it's used to
-/// notice plugging and unplugging.
+/// Paths of all Logitech HID++ interfaces, used to notice plugging and
+/// unplugging.
 pub fn interface_paths() -> BTreeSet<String> {
     let Ok(mut api) = api() else {
         return BTreeSet::new();
     };
-    if api.refresh_devices().is_err() {
+    if crate::hidlist::refresh(&mut api).is_err() {
         return BTreeSet::new();
     }
     interfaces(&api)
@@ -115,12 +123,12 @@ pub fn interface_paths() -> BTreeSet<String> {
 }
 
 /// Every keyboard and mouse collection the system lists, any make (see
-/// inputs.rs). Only lists them; nothing is opened.
+/// inputs.rs). On Windows that asks each of them its name (hidlist.rs).
 pub fn hid_inputs() -> Vec<crate::inputs::Collection> {
     let Ok(mut api) = api() else {
         return Vec::new();
     };
-    if api.refresh_devices().is_err() {
+    if crate::hidlist::refresh(&mut api).is_err() {
         return Vec::new();
     }
     // Razer BlackWidow M1–M5 send nothing until switched on (razer.rs).
@@ -308,7 +316,7 @@ fn probe() -> (Vec<Found>, String, Vec<u16>) {
         Ok(api) => api,
         Err(e) => return (Vec::new(), e, Vec::new()),
     };
-    if let Err(e) = api.refresh_devices() {
+    if let Err(e) = crate::hidlist::refresh(&mut api) {
         return (
             Vec::new(),
             format!("Couldn't list USB devices: {e}"),
@@ -1507,7 +1515,7 @@ fn open_notification_interfaces() -> Vec<HidDevice> {
     let Ok(mut api) = api() else {
         return Vec::new();
     };
-    if api.refresh_devices().is_err() {
+    if crate::hidlist::refresh_if_changed(&mut api).is_err() {
         return Vec::new();
     }
     let mut seen = BTreeSet::new();
@@ -1541,7 +1549,7 @@ pub fn diagnostics() -> String {
         Ok(api) => api,
         Err(e) => return e,
     };
-    if let Err(e) = api.refresh_devices() {
+    if let Err(e) = crate::hidlist::refresh(&mut api) {
         return format!("Couldn't list USB devices: {e}");
     }
     let _ = writeln!(
@@ -1870,7 +1878,7 @@ fn reopen(source: &Source) -> Result<HidDevice, String> {
     if let Ok(d) = api.open_path(&source.path) {
         return Ok(d);
     }
-    api.refresh_devices().map_err(|e| e.to_string())?;
+    crate::hidlist::refresh(&mut api).map_err(|e| e.to_string())?;
     let found = api
         .device_list()
         .find(|i| {
@@ -1907,7 +1915,7 @@ pub fn listen(seconds: u64) -> String {
             Ok(a) => a,
             Err(e) => return e,
         };
-        if let Err(e) = api.refresh_devices() {
+        if let Err(e) = crate::hidlist::refresh(&mut api) {
             return format!("Couldn't list USB devices: {e}");
         }
         let mut seen = BTreeSet::new();
@@ -2221,8 +2229,7 @@ fn parse_recipe(text: &str) -> Result<Vec<Step>, String> {
 /// keyboard. Returns its interface path, device index and name.
 fn find_device(wanted: Option<&str>) -> Result<(CString, u8, String), String> {
     let mut api = api()?;
-    api.refresh_devices()
-        .map_err(|e| format!("Couldn't list USB devices: {e}"))?;
+    crate::hidlist::refresh(&mut api).map_err(|e| format!("Couldn't list USB devices: {e}"))?;
     let wanted = wanted.map(|w| w.to_lowercase());
     for iface in interfaces(&api) {
         let Ok(d) = api.open_path(&iface.path) else {

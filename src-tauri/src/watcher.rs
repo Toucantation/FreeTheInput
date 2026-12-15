@@ -1,8 +1,9 @@
 //! Notices when devices come and go, without constant polling.
 //!
-//! One background thread every few seconds compares the list of Logitech
-//! USB interfaces and of keyboards and mice (a quick look at what's
-//! plugged in, no talking to the devices).
+//! One background thread looks every few seconds at what's plugged in. On
+//! Windows that's a list of device paths, read without asking the devices
+//! anything (hidlist.rs); only when it changes are the Logitech USB
+//! interfaces and the keyboards and mice listed again and compared.
 //!
 //! When something changes it tells the window with a "devices-changed"
 //! event, and the window looks for devices again.
@@ -35,6 +36,31 @@ struct ButtonEvent {
     down: bool,
 }
 const TICK: Duration = Duration::from_secs(3);
+/// How many more times to look closely after something was plugged in: a
+/// device can be listed a few seconds before it answers.
+const SETTLE_TICKS: u32 = 4;
+
+/// Decides when a closer look at the devices is worth it.
+#[derive(Default)]
+struct Glance {
+    before: Option<BTreeSet<String>>,
+    settle: u32,
+}
+
+impl Glance {
+    /// `now`: the device paths, or `None` where the system can't say (then
+    /// every time is worth it).
+    fn look_closer(&mut self, now: Option<BTreeSet<String>>) -> bool {
+        if now.is_none() || now != self.before {
+            self.before = now;
+            self.settle = SETTLE_TICKS;
+            return true;
+        }
+        let more = self.settle > 0;
+        self.settle = self.settle.saturating_sub(1);
+        more
+    }
+}
 
 pub fn start(app: AppHandle) {
     actions::init(
@@ -188,6 +214,8 @@ fn notify(app: &AppHandle) {
 fn run(app: AppHandle) {
     let mut usb: Option<BTreeSet<String>> = None;
     let mut inputs: Option<BTreeSet<String>> = None;
+    let mut glance = Glance::default();
+    let mut logitech_was_on = None;
 
     loop {
         let settings = {
@@ -198,6 +226,13 @@ fn run(app: AppHandle) {
             store.settings.clone()
         };
         thread::sleep(TICK);
+
+        // Nothing plugged in or unplugged: leave the devices in peace.
+        let switched =
+            logitech_was_on.replace(settings.logitech_enabled) != Some(settings.logitech_enabled);
+        if !glance.look_closer(crate::hidlist::present()) && !switched {
+            continue;
+        }
 
         // Logitech: has anything been plugged in or unplugged?
         if settings.logitech_enabled {
@@ -224,5 +259,41 @@ fn run(app: AppHandle) {
             notify(&app);
         }
         inputs = Some(now);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn paths(p: &[&str]) -> Option<BTreeSet<String>> {
+        Some(p.iter().map(|s| s.to_string()).collect())
+    }
+
+    #[test]
+    fn devices_are_left_in_peace_until_something_changes() {
+        let mut g = Glance::default();
+        // The start, and a few more looks while devices get going.
+        for _ in 0..=SETTLE_TICKS {
+            assert!(g.look_closer(paths(&["mouse"])));
+        }
+        for _ in 0..100 {
+            assert!(!g.look_closer(paths(&["mouse"])));
+        }
+        // Plugged in, then unplugged.
+        assert!(g.look_closer(paths(&["keyboard", "mouse"])));
+        assert!(g.look_closer(paths(&["mouse"])));
+        for _ in 0..SETTLE_TICKS {
+            assert!(g.look_closer(paths(&["mouse"])));
+        }
+        assert!(!g.look_closer(paths(&["mouse"])));
+    }
+
+    #[test]
+    fn without_a_path_list_every_look_is_a_close_one() {
+        let mut g = Glance::default();
+        for _ in 0..50 {
+            assert!(g.look_closer(None));
+        }
     }
 }

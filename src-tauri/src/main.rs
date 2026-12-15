@@ -9,6 +9,7 @@ mod devices;
 mod gamepad;
 mod games;
 mod hangwatch;
+mod hidlist;
 mod hidpp;
 mod inject;
 mod inputs;
