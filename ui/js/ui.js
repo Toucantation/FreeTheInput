@@ -109,21 +109,21 @@ export function segmented(o) {
 const DEVICE_KEY = 'freetheinput.lastDevice';
 
 /**
- * The device last picked on Map Keybinds or Manage Lighting ('mouse',
- * 'keyboard' or 'both'), so the page links open on it. Kept between runs.
- * @returns {'mouse'|'keyboard'|'both'}
+ * The device last picked on Map Keybinds or Manage Macros ('mouse' or
+ * 'keyboard'), so the page links open on it. Kept between runs.
+ * @returns {'mouse'|'keyboard'}
  */
 export function lastDevice() {
   try {
     const d = localStorage.getItem(DEVICE_KEY);
-    if (d === 'keyboard' || d === 'both') return d;
+    if (d === 'keyboard') return d;
   } catch {
     // Storage unavailable: fall back to the mouse.
   }
   return 'mouse';
 }
 
-/** @param {'mouse'|'keyboard'|'both'} device */
+/** @param {'mouse'|'keyboard'} device */
 export function rememberDevice(device) {
   try {
     localStorage.setItem(DEVICE_KEY, device);
@@ -137,17 +137,15 @@ function profilePages() {
   const d = lastDevice();
   return [
     { id: 'dpi', label: 'Manage DPI', href: 'dpi' },
-    // Map Keybinds has no "both": the keyboard if that was last, else the mouse.
-    { id: 'keybinds', label: 'Map Keybinds', href: `keybinds?device=${d === 'keyboard' ? 'keyboard' : 'mouse'}` },
-    { id: 'macros', label: 'Manage Macros', href: `macros?device=${d === 'keyboard' ? 'keyboard' : 'mouse'}` },
-    { id: 'lighting', label: 'Manage Lighting', href: `lighting?device=${d}` },
+    { id: 'keybinds', label: 'Map Keybinds', href: `keybinds?device=${d}` },
+    { id: 'macros', label: 'Manage Macros', href: `macros?device=${d}` },
   ];
 }
 
 /**
  * Links to a profile's other pages and Done, for pageHeader's `nav`.
  * @param {string} base  The profile's address, e.g. "#/profile/default".
- * @param {'dpi'|'keybinds'|'macros'|'lighting'} current  The page shown now (left out).
+ * @param {'dpi'|'keybinds'|'macros'} current  The page shown now (left out).
  */
 export function profileNav(base, current) {
   // A keyboard has no DPI: no Manage DPI while the keyboard is picked.
@@ -178,7 +176,8 @@ export function pageHeader(o) {
 }
 
 /**
- * Mouse drawing. `led` colors the scroll wheel and logo strip.
+ * Mouse drawing. `led` colors the scroll wheel and logo strip (the app's
+ * accent unless given).
  * @param {{led?: string, width?: number, body?: string, stroke?: string}} [o]
  */
 export function mouseSvg(o = {}) {

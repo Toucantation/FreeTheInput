@@ -1,5 +1,5 @@
 // @ts-check
-// Settings: device sources (OpenRGB, demo devices), where data lives, backup/restore.
+// Settings: device sources (Logitech, demo devices), where data lives, backup/restore.
 
 import * as api from '../api.js';
 import { MAX_DPI, MIN_DPI, defaultStore } from '../model.js';
@@ -175,7 +175,6 @@ export const settingsView = {
   render(ctx) {
     const { info } = ctx;
     const s = ctx.store.settings;
-    const openrgb = ctx.sources.find((x) => x.id === 'openrgb');
     const logi = ctx.sources.find((x) => x.id === 'logitech');
     return `
       <header class="page-header"><h1>Settings</h1></header>
@@ -187,7 +186,7 @@ export const settingsView = {
           <div class="setting-row">
             <div class="stack gap-4">
               <span class="label" id="logi-l">Logitech devices (direct)</span>
-              <span class="muted small">Lighting, DPI, polling rate and buttons for Logitech mice and keyboards over USB or their wireless receiver, no OpenRGB needed. Close Logitech G Hub while using this. Turning it off gives your mouse its own settings back.</span>
+              <span class="muted small">DPI, polling rate, buttons and G-keys for Logitech mice and keyboards over USB or their wireless receiver. Close Logitech G Hub while using this. Turning it off gives your mouse its own settings back.</span>
             </div>
             ${toggle({ action: 'logitech', checked: s.logitechEnabled, labelledBy: 'logi-l' })}
           </div>
@@ -195,13 +194,6 @@ export const settingsView = {
           <div class="notice row gap-12" style="align-items:flex-start">
             <span class="dot" style="margin-top:6px;background:${logi && logi.connected ? 'var(--accent)' : 'var(--muted)'}"></span>
             <span>${logi ? esc(logi.detail) : 'Checking…'}</span>
-          </div>
-          <div class="setting-row">
-            <div class="stack gap-4">
-              <span class="label" id="lights-l">Keep lights on</span>
-              <span class="muted small">Stops Logitech mice and keyboards from dimming and turning their lights off when you're idle. Wireless devices use more battery.</span>
-            </div>
-            ${toggle({ action: 'lights', checked: s.keepLightsOn, labelledBy: 'lights-l' })}
           </div>
           <div class="setting-row">
             <div class="stack gap-4">
@@ -248,40 +240,6 @@ export const settingsView = {
             </div>
           </details>
           ${diagnostics ? `<textarea id="diag" class="input" readonly spellcheck="false" style="min-height:220px;padding:12px;font-family:ui-monospace,Consolas,monospace;font-size:12px;line-height:1.5;white-space:pre">${esc(diagnostics)}</textarea>` : ''}` : ''}
-
-          <div class="setting-row" style="padding-top:14px;border-top:1px solid var(--line)">
-            <div class="stack gap-4">
-              <span class="label" id="orgb-l">OpenRGB lighting</span>
-              <span class="muted small">Controls the lighting of real mice and keyboards through OpenRGB.</span>
-            </div>
-            ${toggle({ action: 'openrgb', checked: s.openrgbEnabled, labelledBy: 'orgb-l' })}
-          </div>
-          ${s.openrgbEnabled ? `
-          <div class="notice row gap-12" style="align-items:flex-start">
-            <span class="dot" style="margin-top:6px;background:${openrgb && openrgb.connected ? 'var(--accent)' : 'var(--danger)'}"></span>
-            <span>${openrgb ? esc(openrgb.detail) : 'Checking…'}</span>
-          </div>
-          <div class="row wrap gap-12" style="align-items:flex-end">
-            <div class="field" style="flex:1 1 180px">
-              <label for="orgb-host">Address</label>
-              <input id="orgb-host" class="input" value="${esc(s.openrgbHost)}" data-change="host" spellcheck="false" autocomplete="off">
-            </div>
-            <div class="field" style="width:120px">
-              <label for="orgb-port">Port</label>
-              <input id="orgb-port" class="input" type="number" min="1" max="65535" value="${s.openrgbPort}" data-change="port">
-            </div>
-            <button type="button" class="btn" data-action="reconnect">Reconnect</button>
-          </div>
-          ${openrgb && openrgb.connected ? '' : `
-          <details class="notice">
-            <summary style="cursor:pointer;font-weight:600;color:#fff">How to connect OpenRGB</summary>
-            <ol class="muted" style="margin:10px 0 0;padding-left:20px;line-height:1.7">
-              <li>Install OpenRGB from <a href="https://openrgb.org" data-external>openrgb.org</a> and open it. Check that your devices show up there.</li>
-              <li>Open the <b>SDK Server</b> tab (inside <b>Settings</b> in newer versions) and click <b>Start Server</b> on port 6742.<br>Or start OpenRGB with <code>openrgb --server</code>.</li>
-              <li>Come back here and click <b>Reconnect</b>.</li>
-            </ol>
-            <p class="muted small" style="margin-top:8px">Tip: in OpenRGB's settings you can make it start minimized with the server on, so this works every time.</p>
-          </details>`}` : ''}
 
           <div class="setting-row" style="padding-top:14px;border-top:1px solid var(--line)">
             <div class="stack gap-4">
@@ -344,7 +302,7 @@ export const settingsView = {
               <span class="label" id="tray-l">Keep running in the tray when the window is closed</span>
               <span class="muted small">${info.tray === false
                 ? "Your desktop has no tray, so closing the window quits FreeTheInput."
-                : 'Buttons, keys, lighting and game switching keep working. Quit from the tray icon.'}</span>
+                : 'Buttons, keys and game switching keep working. Quit from the tray icon.'}</span>
             </div>
             ${toggle({ action: 'tray', checked: s.closeToTray, labelledBy: 'tray-l' })}
           </div>
@@ -500,17 +458,8 @@ export const settingsView = {
         toast('Select the report and copy it with Ctrl+C.');
       }
     },
-    async openrgb(_el, ctx) {
-      ctx.store.settings.openrgbEnabled = !ctx.store.settings.openrgbEnabled;
-      await ctx.commit();
-      await ctx.rescan();
-    },
     async 'add-games'(_el, ctx) {
       ctx.store.settings.autoAddGames = !ctx.store.settings.autoAddGames;
-      await ctx.commit();
-    },
-    async lights(_el, ctx) {
-      ctx.store.settings.keepLightsOn = !ctx.store.settings.keepLightsOn;
       await ctx.commit();
     },
     async tray(_el, ctx) {
@@ -572,24 +521,6 @@ export const settingsView = {
       ctx.store.settings.demoDevices = !ctx.store.settings.demoDevices;
       await ctx.commit();
       await ctx.rescan();
-    },
-    async host(el, ctx) {
-      ctx.store.settings.openrgbHost = /** @type {HTMLInputElement} */ (el).value.trim() || '127.0.0.1';
-      await ctx.commit();
-      await ctx.rescan();
-    },
-    async port(el, ctx) {
-      const port = Math.round(Number(/** @type {HTMLInputElement} */ (el).value));
-      ctx.store.settings.openrgbPort = port >= 1 && port <= 65535 ? port : 6742;
-      await ctx.commit();
-      await ctx.rescan();
-    },
-    async reconnect(el, ctx) {
-      el.setAttribute('disabled', '');
-      el.textContent = 'Connecting…';
-      await ctx.rescan(true);
-      const openrgb = ctx.sources.find((x) => x.id === 'openrgb');
-      toast(openrgb && openrgb.connected ? 'Connected to OpenRGB.' : "Couldn't reach OpenRGB.", openrgb && openrgb.connected ? 'info' : 'error');
     },
     export(_el, ctx) {
       const blob = new Blob([JSON.stringify(ctx.store, null, 2)], { type: 'application/json' });

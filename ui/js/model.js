@@ -42,16 +42,6 @@
  */
 
 /**
- * @typedef {Object} Lighting
- * @property {'static'|'breathing'|'spectrum'|'reactive'|'cycle'|'swirl'|'alternate'|'off'} effect
- * @property {string} color
- * @property {number} brightness
- * @property {number} speed
- * @property {boolean} offWhenSleeping
- * @property {string[]} [colors]  More colors after `color`, for effects that combine them (Swirl, Alternate). At most 3.
- */
-
-/**
  * @typedef {Object} MouseSettings
  * @property {number[]} dpiStages
  * @property {number} activeDpiStage
@@ -60,13 +50,11 @@
  * @property {'low'|'high'} liftOff
  * @property {boolean} angleSnapping
  * @property {Binding[]} bindings
- * @property {Lighting} lighting
  */
 
 /**
  * @typedef {Object} KeyboardSettings
  * @property {Binding[]} remaps
- * @property {Lighting} lighting
  */
 
 /**
@@ -81,61 +69,14 @@
  * @property {MouseSettings} mouse
  * @property {KeyboardSettings} keyboard
  * @property {Macro[]} macros
- * @property {Lighting} [fanLighting]  The lighting of the fans on Corsair Commanders (when FreeTheInput runs them).
- * @property {Record<string, number>} [fans]  Fan speed in percent per Corsair Commander (by its key); one not listed keeps its own settings.
- * @property {string[]} [fansFollowGpu]  Commanders (by key) whose fans follow the graphics card's temperature, along gpuCurve.
- * @property {GpuCurve} [gpuCurve]
  * @property {{x: number, y: number} | null} [overlayPosition]  Where the in-game overlay goes for this game; none: the spot in Settings.
  */
 
 /**
- * Fan speed by graphics card temperature: quietPercent up to quietTemp,
- * rising in a straight line to fullPercent at fullTemp and above.
- * @typedef {Object} GpuCurve
- * @property {number} quietTemp     °C
- * @property {number} quietPercent
- * @property {number} fullTemp      °C
- * @property {number} fullPercent
- */
-
-/** @returns {GpuCurve} */
-export function defaultGpuCurve() {
-  return { quietTemp: 50, quietPercent: 30, fullTemp: 80, fullPercent: 100 };
-}
-
-/**
- * The fan speed for a temperature (as FreeTheInput sets it: never below 25 %).
- * @param {GpuCurve} c
- * @param {number} celsius
- */
-export function gpuCurvePercent(c, celsius) {
-  const f = Math.min(1, Math.max(0, (celsius - c.quietTemp) / Math.max(1, c.fullTemp - c.quietTemp)));
-  return Math.min(100, Math.max(25, Math.round(c.quietPercent + (c.fullPercent - c.quietPercent) * f)));
-}
-
-/**
- * Keeps a curve sensible, as the app does: 30–95 °C with the full point at
- * least 5 °C above the quiet one, 25–100 %, full speed at least the quiet one.
- * @param {GpuCurve} c
- */
-export function normalizeGpuCurve(c) {
-  const clamp = (/** @type {number} */ v, /** @type {number} */ lo, /** @type {number} */ hi) => Math.min(hi, Math.max(lo, Math.round(v)));
-  c.quietTemp = clamp(c.quietTemp, 30, 90);
-  c.fullTemp = clamp(c.fullTemp, c.quietTemp + 5, 95);
-  c.quietPercent = clamp(c.quietPercent, 25, 100);
-  c.fullPercent = clamp(c.fullPercent, c.quietPercent, 100);
-  return c;
-}
-
-/**
  * @typedef {Object} AppSettings
- * @property {boolean} openrgbEnabled
- * @property {string} openrgbHost
- * @property {number} openrgbPort
  * @property {boolean} demoDevices
  * @property {boolean} logitechEnabled
  * @property {boolean} logitechDpiTakeover  Let FreeTheInput set DPI and polling rate on Logitech mice.
- * @property {boolean} keepLightsOn  Stop Logitech devices dimming and turning their lights off when idle.
  * @property {boolean} autoAddGames  Add a profile when a Steam game starts that has none.
  * @property {boolean} closeToTray  Closing the window keeps FreeTheInput running in the tray.
  * @property {boolean} startWithComputer  Start in the tray when you log in.
@@ -145,7 +86,6 @@ export function normalizeGpuCurve(c) {
  * @property {boolean} gkeysAsFkeys  Read F13–F21 as G1–G9 while a G915 X is connected.
  * @property {boolean} [alwaysDpi]  Always use alwaysDpiValue on mice, in every profile (DPI stages and DPI buttons are left out; sniper still works).
  * @property {number} [alwaysDpiValue]  The DPI used while alwaysDpi is on.
- * @property {boolean} [corsairControl]  FreeTheInput runs Corsair Commanders while open: fan lighting, fan speeds, live readings.
  * @property {boolean} [checkUpdates]  Look for a newer version at start and once a day (builds that can update).
  * @property {boolean} [installUpdates]  Install a newer version as soon as it's found (installed copies).
  * @property {{size: string, keys: import('./keyboard-layout.js').LayoutKey[] | null} | null} [keyboardLayout]  The layout earlier versions saved; still used for Logitech keyboards without their own.
@@ -174,7 +114,6 @@ export function normalizeGpuCurve(c) {
  * @property {number|null} dpiStep         DPI steps the sensor works in (e.g. 50).
  * @property {number[]} pollingRates       Supported polling rates in Hz; empty if not known.
  * @property {{id: string, label: string}[]} buttons
- * @property {boolean} supportsLighting
  * @property {boolean} supportsDpi
  * @property {boolean} supportsButtons
  * @property {boolean} supportsMacros
@@ -182,7 +121,7 @@ export function normalizeGpuCurve(c) {
  * @property {{code: string, label: string}[]} [extraKeys]  Keys beyond the usual ones that type a key of their own (a Razer BlackWidow's M1–M5 type F13–F17), drawn in Map Keybinds.
  * @property {{percent: number|null, charging: boolean, full: boolean, powered?: boolean} | null} [battery]  Last battery reading (wireless devices).
  * @property {boolean} simulated
- * @property {'logitech'|'openrgb'|'hid'|'demo'} source  Where it was found: "hid" is any other keyboard or mouse.
+ * @property {'logitech'|'hid'|'demo'} source  Where it was found: "hid" is any other keyboard or mouse.
  * @property {Recognized|null} [recognized]  What libratbag's list says about a "hid" device.
  */
 
@@ -191,13 +130,12 @@ export function normalizeGpuCurve(c) {
  * @typedef {Object} Recognized
  * @property {string} protocol      Whose protocol it speaks: "ASUS", "SteelSeries", …
  * @property {number|null} buttons
- * @property {number|null} leds     Lighting zones.
  * @property {boolean} wireless
  */
 
 /**
  * What a recognized device has, for people: "ASUS protocol · 5 buttons ·
- * 3 lighting zones · 100–16,000 DPI". Empty when it isn't recognized.
+ * 100–16,000 DPI". Empty when it isn't recognized.
  * @param {Device} d
  */
 export function recognizedSummary(d) {
@@ -208,7 +146,6 @@ export function recognizedSummary(d) {
   return [
     `${r.protocol} protocol`,
     r.buttons ? `${r.buttons} buttons` : '',
-    r.leds ? `${r.leds} lighting ${r.leds === 1 ? 'zone' : 'zones'}` : '',
     dpi,
     r.wireless ? 'wireless' : '',
   ]
@@ -218,7 +155,7 @@ export function recognizedSummary(d) {
 
 /**
  * @typedef {Object} SourceStatus
- * @property {string} id   'logitech', 'openrgb' or 'demo'
+ * @property {string} id   'logitech', 'inputs' or 'demo'
  * @property {string} name
  * @property {boolean} connected
  * @property {string} detail
@@ -250,45 +187,10 @@ export const MEDIA_FUNCTIONS = [
   'Play / Pause', 'Next track', 'Previous track', 'Volume up', 'Volume down', 'Mute',
 ];
 
-/**
- * Lighting effects. `fans`: only for fans (they combine several colors);
- * `keys`: only for keyboards and mice.
- * @type {{id: Lighting['effect'], label: string, fans?: boolean, keys?: boolean}[]}
- */
-export const EFFECTS = [
-  { id: 'static', label: 'Static' },
-  { id: 'breathing', label: 'Breathing' },
-  { id: 'spectrum', label: 'Spectrum wave' },
-  { id: 'reactive', label: 'Reactive', keys: true },
-  { id: 'cycle', label: 'Color cycle' },
-  { id: 'swirl', label: 'Swirl', fans: true },
-  { id: 'alternate', label: 'Alternate', fans: true },
-  { id: 'off', label: 'Off' },
-];
-
-/** Most colors an effect combines (model.rs MAX_COLORS). */
-export const MAX_COLORS = 4;
-
-export const SWATCHES = [
-  { name: 'Lime', hex: '#C6F432' },
-  { name: 'Cyan', hex: '#2EE6D6' },
-  { name: 'Blue', hex: '#3B82F6' },
-  { name: 'Violet', hex: '#A78BFA' },
-  { name: 'Pink', hex: '#EC4899' },
-  { name: 'Red', hex: '#FF3B5C' },
-  { name: 'Amber', hex: '#FFB020' },
-  { name: 'White', hex: '#FFFFFF' },
-];
-
 /** @param {string} prefix */
 export function uid(prefix) {
   const rand = Math.random().toString(36).slice(2, 8);
   return `${prefix}-${Date.now().toString(36)}${rand}`;
-}
-
-/** @returns {Lighting} */
-export function defaultLighting() {
-  return { effect: 'static', color: '#C6F432', brightness: 80, speed: 50, offWhenSleeping: true };
 }
 
 /** @returns {MouseSettings} */
@@ -301,13 +203,12 @@ export function defaultMouse() {
     liftOff: 'low',
     angleSnapping: false,
     bindings: [],
-    lighting: defaultLighting(),
   };
 }
 
 /** @returns {KeyboardSettings} */
 export function defaultKeyboard() {
-  return { remaps: [], lighting: defaultLighting() };
+  return { remaps: [] };
 }
 
 /**
@@ -327,10 +228,6 @@ export function newProfile(name, color = TILE_COLORS[0]) {
     mouse: defaultMouse(),
     keyboard: defaultKeyboard(),
     macros: [],
-    fans: {},
-    fanLighting: defaultLighting(),
-    fansFollowGpu: [],
-    gpuCurve: defaultGpuCurve(),
   };
 }
 
@@ -344,7 +241,7 @@ export function newMacro(name) {
 
 /** @returns {AppSettings} */
 export function defaultSettings() {
-  return { openrgbEnabled: true, openrgbHost: '127.0.0.1', openrgbPort: 6742, demoDevices: true, logitechEnabled: true, logitechDpiTakeover: true, keepLightsOn: true, autoAddGames: true, closeToTray: true, startWithComputer: false, notifyProfileChange: true, gameOverlay: false, overlayPosition: null, gkeyIds: [], gkeysAsFkeys: false, alwaysDpi: false, alwaysDpiValue: 800, corsairControl: false, checkUpdates: true, installUpdates: false, keyboardLayout: null, keyboardLayouts: {} };
+  return { demoDevices: true, logitechEnabled: true, logitechDpiTakeover: true, autoAddGames: true, closeToTray: true, startWithComputer: false, notifyProfileChange: true, gameOverlay: false, overlayPosition: null, gkeyIds: [], gkeysAsFkeys: false, alwaysDpi: false, alwaysDpiValue: 800, checkUpdates: true, installUpdates: false, keyboardLayout: null, keyboardLayouts: {} };
 }
 
 /** @returns {Store} */

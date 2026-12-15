@@ -4,9 +4,9 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "PASTE-THE-PUBLIC-KEY-HERE",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEYyOUMxRDM4NjA1NEI1NkQKUldSdHRWUmdPQjJjOGxoYldncmljbkRVb2F6T3JhK3B1ZTJJRU9BTjY5Tm5sakE5S0w0Rkd6ZjkK",
       "endpoints": [
-        "https://github.com/jwolf1199/FreeTheInput/releases/latest/download/latest.json"
+        "https://github.com/Toucantation/FreeTheInput/releases/latest/download/latest.json"
       ],
       "windows": {
         "installMode": "passive"
