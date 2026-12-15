@@ -61,13 +61,10 @@ pub fn save_store(
 
 /// Looks for devices. Talking to devices can take a moment, so this runs on
 /// a background thread to keep the window responsive. `force` is the
-/// Refresh button: ask every device again and resend everything.
+/// Refresh button: ask every device again.
 #[tauri::command]
 pub async fn scan_devices(state: State<'_, AppState>, force: bool) -> Result<DeviceScan, String> {
     let settings = state.store.lock().map_err(lock_error)?.settings.clone();
-    if force {
-        devices::clear_sent(&state.sources.sent);
-    }
     let sources = state.sources.clone();
     tauri::async_runtime::spawn_blocking(move || devices::scan(&settings, &sources, force))
         .await
@@ -208,8 +205,8 @@ pub fn app_info(app: tauri::AppHandle, state: State<'_, AppState>) -> AppInfo {
     }
 }
 
-/// Whether a Corsair Commander is plugged in (the Fans & Lighting page is
-/// only listed then).
+/// Whether a Corsair Commander is plugged in (the Fans page is only listed
+/// then).
 #[tauri::command]
 pub async fn cooling_present() -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(logitech::corsair_present)

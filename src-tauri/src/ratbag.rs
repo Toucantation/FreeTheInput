@@ -1,6 +1,5 @@
 //! Mice and keyboards known to open-source projects: libratbag (the project
-//! behind Linux's mouse tool, Piper: names, protocol, buttons, lighting
-//! zones, DPI range; `data/ratbag.txt`, MIT) and, for Razer, OpenRazer
+//! behind Linux's mouse tool, Piper: names, protocol, buttons, DPI range; `data/ratbag.txt`, MIT) and, for Razer, OpenRazer
 //! (names and max DPI of about 250 keyboards and mice;
 //! `data/openrazer.txt`, GPL-2.0-or-later). Each list has the script that
 //! makes it next to it. FreeTheInput uses them to recognize devices; it

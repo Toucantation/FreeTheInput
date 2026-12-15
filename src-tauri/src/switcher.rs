@@ -171,7 +171,7 @@ pub fn new_game<'a>(
 }
 
 /// A new profile for `game`: a copy of `base` (so your usual buttons and
-/// lighting come along), named after the game, switching automatically.
+/// fans come along), named after the game, switching automatically.
 pub fn profile_for_game(
     store: &Store,
     base: &Profile,

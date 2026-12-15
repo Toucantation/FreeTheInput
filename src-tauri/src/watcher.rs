@@ -1,11 +1,8 @@
 //! Notices when devices come and go, without constant polling.
 //!
-//! One background thread:
-//! - keeps a connection open to OpenRGB and simply waits for its "device
-//!   list changed" message (waiting costs nothing), reconnecting every few
-//!   seconds if OpenRGB isn't running;
-//! - every few seconds compares the list of Logitech USB interfaces (a quick
-//!   look at what's plugged in, no talking to the devices).
+//! One background thread every few seconds compares the list of Logitech
+//! USB interfaces and of keyboards and mice (a quick look at what's
+//! plugged in, no talking to the devices).
 //!
 //! When something changes it tells the window with a "devices-changed"
 //! event, and the window looks for devices again.
@@ -18,7 +15,7 @@
 
 use std::collections::BTreeSet;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
@@ -27,7 +24,6 @@ use crate::actions;
 use crate::devices;
 use crate::inject;
 use crate::logitech;
-use crate::openrgb::{self, packet};
 use crate::store::AppState;
 
 pub const EVENT: &str = "devices-changed";
@@ -39,7 +35,6 @@ struct ButtonEvent {
     down: bool,
 }
 const TICK: Duration = Duration::from_secs(3);
-const RECONNECT_EVERY: Duration = Duration::from_secs(5);
 
 pub fn start(app: AppHandle) {
     actions::init(
@@ -77,8 +72,6 @@ pub fn start(app: AppHandle) {
         .name("battery-watcher".into())
         .spawn(move || watch_batteries(&for_battery));
     logitech::spawn_wake_listener(move || resend_after_wake(&app));
-    logitech::spawn_keep_lights_on();
-    logitech::spawn_lighting_refresh();
 }
 
 /// Wireless keyboards and mice turn their lights off when they sleep, and
@@ -193,8 +186,6 @@ fn notify(app: &AppHandle) {
 }
 
 fn run(app: AppHandle) {
-    let mut openrgb: Option<(openrgb::Client, String, u16)> = None;
-    let mut next_connect = Instant::now();
     let mut usb: Option<BTreeSet<String>> = None;
     let mut inputs: Option<BTreeSet<String>> = None;
 
@@ -206,44 +197,7 @@ fn run(app: AppHandle) {
             };
             store.settings.clone()
         };
-
-        // OpenRGB: stay connected and listen.
-        if !settings.openrgb_enabled {
-            if openrgb.take().is_some() {
-                notify(&app);
-            }
-        } else {
-            let wanted = (settings.openrgb_host.clone(), settings.openrgb_port);
-            if let Some((_, host, port)) = &openrgb {
-                if (host.clone(), *port) != wanted {
-                    openrgb = None;
-                }
-            }
-            if openrgb.is_none() && Instant::now() >= next_connect {
-                match openrgb::Client::connect_as(&wanted.0, wanted.1, "FreeTheInput (watcher)") {
-                    Ok(client) => {
-                        openrgb = Some((client, wanted.0, wanted.1));
-                        notify(&app);
-                    }
-                    Err(_) => next_connect = Instant::now() + RECONNECT_EVERY,
-                }
-            }
-        }
-
-        // Wait for the next tick: on the OpenRGB connection if there is one.
-        match openrgb.as_mut() {
-            Some((client, _, _)) => match client.wait_for_notice(TICK) {
-                Ok(Some(packet::DEVICE_LIST_UPDATED)) => notify(&app),
-                Ok(_) => {}
-                Err(_) => {
-                    // OpenRGB closed: its devices are gone.
-                    openrgb = None;
-                    next_connect = Instant::now() + RECONNECT_EVERY;
-                    notify(&app);
-                }
-            },
-            None => thread::sleep(TICK),
-        }
+        thread::sleep(TICK);
 
         // Logitech: has anything been plugged in or unplugged?
         if settings.logitech_enabled {

@@ -1,5 +1,5 @@
-//! The graphics card's temperature, for fans that follow it (Fans &
-//! Lighting). NVIDIA cards are read through NVML (nvml.dll, which comes
+//! The graphics card's temperature, for fans that follow it (Fans).
+//! NVIDIA cards are read through NVML (nvml.dll, which comes
 //! with NVIDIA's driver), so nothing extra is installed.
 
 use serde::Serialize;

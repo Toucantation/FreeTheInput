@@ -21,11 +21,9 @@ mod logitech;
 mod model;
 mod mousehook;
 mod notify;
-mod openrgb;
 mod portable;
 mod ratbag;
 mod razer;
-mod reactive;
 mod single;
 mod steelseries;
 mod store;
@@ -38,13 +36,11 @@ mod watcher;
 use tauri::{Manager, WebviewWindowBuilder};
 
 /// Gives the devices back their own settings, as when quitting: Logitech
-/// mice their buttons and settings, Corsair Commanders their lighting and
-/// fans. Also run before an update's installer closes FreeTheInput.
+/// mice their buttons and settings, Corsair Commanders their fans. Also run before an update's installer closes FreeTheInput.
 pub fn hand_back() {
     actions::release_all();
     logitech::hand_back_all();
     logitech::release_gkeys();
-    reactive::stop_all();
     corsair_live::shutdown();
 }
 

@@ -1,14 +1,13 @@
 // @ts-check
-// Fans & Lighting (route #/cooling): Corsair Commanders (fan and RGB controllers), their fans,
-// temperature sensors and lighting ports.
+// Fans (route #/cooling): Corsair Commanders (fan controllers), their fans and
+// temperature sensors. FreeTheInput doesn't run their lighting.
 //
 // Read the first time the page opens, then only with Refresh: reading a
-// Commander that's running its own lighting makes the lights blink for a
-// moment, so it isn't read on a timer (until FreeTheInput runs the fan
-// lighting itself).
+// Commander that's running on its own makes its lights blink for a moment,
+// so it isn't read on a timer (until FreeTheInput runs the fans itself).
 
 import * as api from '../api.js';
-import { EFFECTS, MAX_COLORS, SWATCHES, defaultGpuCurve, defaultLighting, gpuCurvePercent, normalizeGpuCurve } from '../model.js';
+import { defaultGpuCurve, gpuCurvePercent, normalizeGpuCurve } from '../model.js';
 import { esc, toggle } from '../ui.js';
 
 /** The lowest fan speed that can be set (corsair::MIN_PERCENT). */
@@ -20,40 +19,8 @@ const PRESETS = [
   { label: 'Full', value: 100 },
 ];
 
-/** Effects for fans (no Reactive: fans have no keys). */
-const FAN_EFFECTS = EFFECTS.filter((e) => !e.keys);
-
-/** Effects that combine several colors. */
-const MULTI = ['swirl', 'alternate'];
-
-/** Ready-made color combinations. */
-const COMBOS = [
-  { name: 'Police', effect: 'swirl', colors: ['#FF0000', '#0000FF'] },
-  { name: 'Fire', effect: 'swirl', colors: ['#FF2000', '#FF8C00', '#FFD000'] },
-  { name: 'Ocean', effect: 'swirl', colors: ['#0040FF', '#00C8FF', '#00FFA0'] },
-  { name: 'Candy', effect: 'swirl', colors: ['#FF3BC8', '#A78BFA', '#2EE6D6'] },
-];
-
 /**
- * Every color of a lighting, the main one first.
- * @param {import('../model.js').Lighting} l
- */
-function allColors(l) {
-  return [l.color, ...(l.colors || [])];
-}
-
-/**
- * The active profile's fan lighting (added if missing).
- * @param {import('../main.js').Ctx} ctx
- */
-function fanLighting(ctx) {
-  const p = ctx.store.profiles.find((x) => x.id === ctx.store.activeProfileId) || ctx.store.profiles[0];
-  if (!p.fanLighting) p.fanLighting = defaultLighting();
-  return { profile: p, l: p.fanLighting };
-}
-
-/**
- * Whether FreeTheInput runs the Commanders (live readings, its lighting).
+ * Whether FreeTheInput runs the Commanders (fan speeds, live readings).
  * @param {import('../main.js').Ctx} ctx
  */
 function running(ctx) {
@@ -61,72 +28,19 @@ function running(ctx) {
 }
 
 /**
- * The "run the fans from FreeTheInput" card, and the fan lighting while on.
+ * The "run the fans from FreeTheInput" card.
  * @param {import('../main.js').Ctx} ctx
  */
 function controlCards(ctx) {
   const on = running(ctx);
-  const head = `
+  return `
       <section class="card stack gap-12" aria-labelledby="run-h">
         <div class="row between gap-16">
           <div class="stack gap-4">
             <h2 id="run-h" style="font-size:20px">Run the fans from FreeTheInput</h2>
-            <span class="muted small" style="max-width:720px">While FreeTheInput is open it runs your Commander Core XTs: their fan lighting (below, per profile), their fan speeds (a profile's fixed speed, following the graphics card's temperature, or the controller's own settings) and live readings, with no blinking. When FreeTheInput closes, they go back to their own lighting and fan settings. Switching this on or off makes the lights blink once.</span>
+            <span class="muted small" style="max-width:720px">While FreeTheInput is open it runs your Commander Core XTs: their fan speeds (a profile's fixed speed, following the graphics card's temperature, or the controller's own settings) and live readings. When FreeTheInput closes, they go back to their own settings. FreeTheInput sends no lighting, so while it runs them the fans' lights may stay dark or still; leave this off to keep the Commander's own lighting (a profile's fixed fan speed is still written into the Commander).</span>
           </div>
           ${toggle({ action: 'run-fans', checked: on, labelledBy: 'run-h' })}
-        </div>
-      </section>`;
-  if (!on) return head;
-  const { profile, l } = fanLighting(ctx);
-  const moving = l.effect !== 'static' && l.effect !== 'off';
-  const custom = !SWATCHES.some((sw) => sw.hex.toLowerCase() === l.color.toLowerCase());
-  const multi = MULTI.includes(l.effect);
-  const colors = allColors(l);
-  const colorsRow = multi ? `
-        <div class="stack gap-8">
-          <span class="label" id="fan-colors-l">Colors</span>
-          <div class="row wrap gap-8" aria-labelledby="fan-colors-l">
-            ${colors.map((c, i) => `
-            <span class="color-chip">
-              <input type="color" value="${esc(c)}" aria-label="Color ${i + 1}" data-change="fan-multi-color" data-index="${i}">
-              ${colors.length > 1 ? `<button type="button" class="btn small" aria-label="Remove color ${i + 1}" data-action="fan-remove-color" data-index="${i}">×</button>` : ''}
-            </span>`).join('')}
-            ${colors.length < MAX_COLORS ? '<button type="button" class="btn small" data-action="fan-add-color">+ Add color</button>' : ''}
-          </div>
-          <div class="row wrap gap-8">
-            <span class="muted small" style="align-self:center">Ready-made:</span>
-            ${COMBOS.map((c, i) => `<button type="button" class="btn small" data-action="fan-combo" data-index="${i}"><span class="combo-dots">${c.colors.map((x) => `<i style="background:${x}"></i>`).join('')}</span>${esc(c.name)}</button>`).join('')}
-          </div>
-          <span class="muted small">${l.effect === 'swirl' ? 'Swirl: the colors go round each fan, blending into each other.' : 'Alternate: each fan switches between the colors, its neighbours out of step.'}</span>
-        </div>` : '';
-  const effects = FAN_EFFECTS.map((e) => `
-          <button type="button" class="btn small ${e.id === l.effect ? 'primary' : ''}" role="radio" aria-checked="${e.id === l.effect}" data-action="fan-effect" data-value="${e.id}">${esc(e.label)}</button>`).join('');
-  const swatches = SWATCHES.map((sw) => `
-          <button type="button" class="swatch" role="radio" aria-checked="${sw.hex.toLowerCase() === l.color.toLowerCase()}" aria-label="${sw.name}" data-action="fan-color" data-value="${sw.hex}"><span style="background:${sw.hex}"></span></button>`).join('');
-  return `${head}
-      <section class="card stack gap-16" aria-labelledby="fanlight-h">
-        <div class="stack gap-4">
-          <h2 id="fanlight-h" style="font-size:20px">Fan lighting in the ${esc(profile.name)} profile</h2>
-          <span class="muted small">Every fan on your Commanders. Each profile has its own.</span>
-        </div>
-        <div class="row wrap gap-8" role="radiogroup" aria-labelledby="fanlight-h">${effects}</div>
-        ${colorsRow}
-        <div class="swatches" role="radiogroup" aria-label="Fan color" style="${multi ? 'display:none;' : ''}opacity:${l.effect === 'spectrum' || l.effect === 'cycle' || l.effect === 'off' ? 0.45 : 1}">
-          ${swatches}
-          <label class="swatch" title="Pick any color" style="position:relative;${custom ? 'border-color:#fff' : ''}">
-            <span class="sr-only">Custom color</span>
-            <input type="color" value="${esc(l.color)}" data-change="fan-custom-color" style="width:34px;height:34px;border-style:${custom ? 'solid' : 'dashed'}">
-          </label>
-        </div>
-        <div class="slider-row" style="max-width:520px">
-          <label class="label" for="fan-bright">Brightness</label>
-          <input id="fan-bright" type="range" min="0" max="100" value="${l.brightness}" data-input="fan-live" data-change="fan-brightness" data-out="fan-bright-out" data-unit="%">
-          <output id="fan-bright-out">${l.brightness}%</output>
-        </div>
-        <div class="slider-row" style="max-width:520px;opacity:${moving ? 1 : 0.45}">
-          <label class="label" for="fan-speed-fx">Speed</label>
-          <input id="fan-speed-fx" type="range" min="0" max="100" value="${l.speed}" data-input="fan-live" data-change="fan-fx-speed" data-out="fan-fx-out" data-unit="%" ${moving ? '' : 'disabled'}>
-          <output id="fan-fx-out">${l.speed}%</output>
         </div>
       </section>`;
 }
@@ -180,18 +94,6 @@ async function read(ctx, force, quiet = false) {
 function busy() {
   const a = document.activeElement;
   return a instanceof HTMLInputElement && ['color', 'range', 'number'].includes(a.type);
-}
-
-/**
- * What an RGB port is for: on a Commander with a pump, port 0 is the
- * pump's; without one (Core XT), port 0 is the separate LED port. The
- * others are the fans' lighting, fan n on port n.
- * @param {import('../api.js').Commander} c
- * @param {number} port
- */
-function rgbPortName(c, port) {
-  if (port === 0) return c.pumpRpm !== null ? 'Pump lighting' : 'LED port';
-  return `Fan ${port} lighting`;
 }
 
 /**
@@ -348,31 +250,21 @@ function curveCard(ctx) {
  * @param {boolean} live  FreeTheInput runs the fans
  */
 function card(c, title, profile, n, live) {
-  const fans = c.fans.map((f) => {
-    const leds = c.rgbPorts[f.fan];
-    return `
+  const fans = c.fans.map((f) => `
           <div class="fan-tile ${f.connected ? '' : 'empty'}">
             <span class="eyebrow">Fan ${f.fan}</span>
             <b>${f.connected ? `${f.rpm.toLocaleString()} <small>RPM</small>` : 'Empty'}</b>
-            ${leds ? `<span class="muted small">${leds} LEDs</span>` : ''}
-          </div>`;
-  }).join('');
+          </div>`).join('');
   const temps = c.temps.map((t, i) => `
           <div class="fan-tile ${t === null ? 'empty' : ''}">
             <span class="eyebrow">Sensor ${i + 1}</span>
             <b>${t === null ? 'Not plugged in' : `${t.toFixed(1)} <small>°C</small>`}</b>
           </div>`).join('');
-  // Lighting on ports that aren't a fan's (the LED port, or the pump).
-  const fanPorts = new Set(c.fans.map((f) => f.fan));
-  const other = c.rgbPorts
-    .map((n, i) => (n === null || fanPorts.has(i) ? '' : `${rgbPortName(c, i)}: ${n} LEDs`))
-    .filter(Boolean)
-    .join(' · ');
   return `
       <article class="card cooling-card" aria-label="${esc(title)}">
         <div class="row between gap-12" style="align-items:flex-start">
           <div class="stack gap-4">
-            <span class="eyebrow">Fan & RGB controller</span>
+            <span class="eyebrow">Fan controller</span>
             <h3>${esc(title)}</h3>
           </div>
           ${c.firmware ? `<span class="muted small">Firmware ${esc(c.firmware)}</span>` : ''}
@@ -381,7 +273,6 @@ function card(c, title, profile, n, live) {
         ${c.pumpRpm !== null ? `<div class="fan-tiles"><div class="fan-tile"><span class="eyebrow">Pump</span><b>${c.pumpRpm.toLocaleString()} <small>RPM</small></b></div></div>` : ''}
         <div class="fan-tiles">${fans}</div>
         <div class="fan-tiles">${temps}</div>
-        ${other ? `<span class="muted small">${esc(other)}</span>` : ''}
         ${speedControl(c, profile, n, live)}`}
       </article>`;
 }
@@ -423,7 +314,7 @@ export const coolingView = {
     return `
       <section class="stack gap-24" aria-labelledby="cooling-h">
         <div class="row wrap gap-16">
-          <h1 id="cooling-h">Fans &amp; Lighting</h1>
+          <h1 id="cooling-h">Fans</h1>
           <button type="button" class="btn small" data-action="cooling-refresh" ${cooling.reading ? 'disabled' : ''}>${cooling.reading ? 'Reading…' : 'Refresh'}</button>
           ${when ? `<span class="muted">Read at ${esc(when)}</span>` : ''}
         </div>
@@ -497,72 +388,6 @@ export const coolingView = {
       await ctx.commit();
       // The readings change source (live, or read on request).
       setTimeout(() => read(ctx, true), 1500);
-    },
-    async 'fan-effect'(el, ctx) {
-      const v = /** @type {import('../model.js').Lighting['effect']} */ (el.dataset.value);
-      if (!FAN_EFFECTS.some((e) => e.id === v)) return;
-      const { l } = fanLighting(ctx);
-      l.effect = v;
-      // Combining effects start with two colors (red and blue the first time).
-      if (MULTI.includes(v) && !(l.colors && l.colors.length)) {
-        l.color = '#FF0000';
-        l.colors = ['#0000FF'];
-      }
-      await ctx.commit();
-    },
-    async 'fan-color'(el, ctx) {
-      fanLighting(ctx).l.color = el.dataset.value || '#C6F432';
-      await ctx.commit();
-    },
-    async 'fan-custom-color'(el, ctx) {
-      fanLighting(ctx).l.color = /** @type {HTMLInputElement} */ (el).value.toUpperCase();
-      await ctx.commit();
-    },
-    async 'fan-multi-color'(el, ctx) {
-      const { l } = fanLighting(ctx);
-      const i = Number(el.dataset.index);
-      const v = /** @type {HTMLInputElement} */ (el).value.toUpperCase();
-      if (i === 0) l.color = v;
-      else {
-        l.colors = l.colors || [];
-        l.colors[i - 1] = v;
-      }
-      await ctx.commit();
-    },
-    async 'fan-add-color'(_el, ctx) {
-      const { l } = fanLighting(ctx);
-      l.colors = l.colors || [];
-      if (l.colors.length + 1 >= MAX_COLORS) return;
-      const next = SWATCHES.find((sw) => !allColors(l).some((c) => c.toLowerCase() === sw.hex.toLowerCase()));
-      l.colors.push(next ? next.hex : '#FFFFFF');
-      await ctx.commit();
-    },
-    async 'fan-remove-color'(el, ctx) {
-      const { l } = fanLighting(ctx);
-      const all = allColors(l);
-      const i = Number(el.dataset.index);
-      if (all.length < 2 || !(i >= 0 && i < all.length)) return;
-      all.splice(i, 1);
-      l.color = all[0];
-      l.colors = all.slice(1);
-      await ctx.commit();
-    },
-    async 'fan-combo'(el, ctx) {
-      const combo = COMBOS[Number(el.dataset.index)];
-      if (!combo) return;
-      const { l } = fanLighting(ctx);
-      l.effect = /** @type {import('../model.js').Lighting['effect']} */ (combo.effect);
-      l.color = combo.colors[0];
-      l.colors = combo.colors.slice(1);
-      await ctx.commit();
-    },
-    async 'fan-brightness'(el, ctx) {
-      fanLighting(ctx).l.brightness = Number(/** @type {HTMLInputElement} */ (el).value);
-      await ctx.commit();
-    },
-    async 'fan-fx-speed'(el, ctx) {
-      fanLighting(ctx).l.speed = Number(/** @type {HTMLInputElement} */ (el).value);
-      await ctx.commit();
     },
     async 'fan-percent'(el, ctx) {
       await setPercent(ctx, el.dataset.key, Number(/** @type {HTMLInputElement} */ (el).value));

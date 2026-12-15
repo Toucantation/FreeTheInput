@@ -1,6 +1,6 @@
 //! The tray icon: switch profiles, open the window, or quit. Closing the
-//! window can leave FreeTheInput running here, so buttons, keys, lighting
-//! and automatic switching keep working.
+//! window can leave FreeTheInput running here, so buttons, keys, fans and
+//! automatic switching keep working.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 

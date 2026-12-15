@@ -56,11 +56,11 @@ export async function saveStore(store) {
 }
 
 /**
- * Looks for devices in every enabled source (Logitech, OpenRGB, demo devices).
+ * Looks for devices in every enabled source (Logitech, any keyboard or
+ * mouse, demo devices).
  * @param {AppSettings} settings  Only used by the browser preview; the desktop
  *   app reads the saved settings itself.
- * @param {boolean} [force]  The Refresh button: ask every device again, and
- *   ask OpenRGB to look for hardware again.
+ * @param {boolean} [force]  The Refresh button: ask every device again.
  * @returns {Promise<DeviceScan>}
  */
 export async function scanDevices(settings, force = false) {
@@ -74,12 +74,6 @@ export async function scanDevices(settings, force = false) {
         name: 'Logitech (direct)',
         connected: false,
         detail: s.logitechEnabled ? 'Only available in the desktop app.' : 'Turned off in Settings.',
-      },
-      {
-        id: 'openrgb',
-        name: 'OpenRGB',
-        connected: false,
-        detail: s.openrgbEnabled ? 'Only available in the desktop app.' : 'Turned off in Settings.',
       },
       ...(s.demoDevices
         ? [{ id: 'demo', name: 'Demo devices', connected: true, detail: 'A pretend mouse and keyboard for trying the app.' }]
@@ -110,8 +104,8 @@ export async function notifyTest() {
  */
 
 /**
- * Whether a Corsair Commander is plugged in (the Fans & Lighting page is
- * only listed then). The browser preview has its pretend one.
+ * Whether a Corsair Commander is plugged in (the Fans page is only listed
+ * then). The browser preview has its pretend one.
  * @returns {Promise<boolean>}
  */
 export async function coolingPresent() {
@@ -198,7 +192,7 @@ export async function gkeyLearnStop() {
 
 /**
  * Calls `callback` whenever the app notices devices being plugged in,
- * unplugged, or OpenRGB's device list changing.
+ * or unplugged.
  * @param {() => void} callback
  */
 export function onDevicesChanged(callback) {
@@ -350,7 +344,6 @@ const BROWSER_DEVICES = [
       { id: 'side_back', label: 'Side button – back' },
       { id: 'dpi', label: 'DPI button' },
     ],
-    supportsLighting: true,
     supportsDpi: true,
     supportsButtons: true,
     supportsMacros: true,
@@ -368,7 +361,6 @@ const BROWSER_DEVICES = [
     dpiStep: null,
     pollingRates: [],
     buttons: [],
-    supportsLighting: true,
     supportsDpi: false,
     supportsButtons: true,
     supportsMacros: true,
