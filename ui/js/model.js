@@ -69,49 +69,7 @@
  * @property {MouseSettings} mouse
  * @property {KeyboardSettings} keyboard
  * @property {Macro[]} macros
- * @property {Record<string, number>} [fans]  Fan speed in percent per Corsair Commander (by its key); one not listed keeps its own settings.
- * @property {string[]} [fansFollowGpu]  Commanders (by key) whose fans follow the graphics card's temperature, along gpuCurve.
- * @property {GpuCurve} [gpuCurve]
  */
-
-/**
- * Fan speed by graphics card temperature: quietPercent up to quietTemp,
- * rising in a straight line to fullPercent at fullTemp and above.
- * @typedef {Object} GpuCurve
- * @property {number} quietTemp     °C
- * @property {number} quietPercent
- * @property {number} fullTemp      °C
- * @property {number} fullPercent
- */
-
-/** @returns {GpuCurve} */
-export function defaultGpuCurve() {
-  return { quietTemp: 50, quietPercent: 30, fullTemp: 80, fullPercent: 100 };
-}
-
-/**
- * The fan speed for a temperature (as FreeTheInput sets it: never below 25 %).
- * @param {GpuCurve} c
- * @param {number} celsius
- */
-export function gpuCurvePercent(c, celsius) {
-  const f = Math.min(1, Math.max(0, (celsius - c.quietTemp) / Math.max(1, c.fullTemp - c.quietTemp)));
-  return Math.min(100, Math.max(25, Math.round(c.quietPercent + (c.fullPercent - c.quietPercent) * f)));
-}
-
-/**
- * Keeps a curve sensible, as the app does: 30–95 °C with the full point at
- * least 5 °C above the quiet one, 25–100 %, full speed at least the quiet one.
- * @param {GpuCurve} c
- */
-export function normalizeGpuCurve(c) {
-  const clamp = (/** @type {number} */ v, /** @type {number} */ lo, /** @type {number} */ hi) => Math.min(hi, Math.max(lo, Math.round(v)));
-  c.quietTemp = clamp(c.quietTemp, 30, 90);
-  c.fullTemp = clamp(c.fullTemp, c.quietTemp + 5, 95);
-  c.quietPercent = clamp(c.quietPercent, 25, 100);
-  c.fullPercent = clamp(c.fullPercent, c.quietPercent, 100);
-  return c;
-}
 
 /**
  * @typedef {Object} AppSettings
@@ -125,7 +83,6 @@ export function normalizeGpuCurve(c) {
  * @property {boolean} gkeysAsFkeys  Read F13–F21 as G1–G9 while a G915 X is connected.
  * @property {boolean} [alwaysDpi]  Always use alwaysDpiValue on mice, in every profile (DPI stages and DPI buttons are left out; sniper still works).
  * @property {number} [alwaysDpiValue]  The DPI used while alwaysDpi is on.
- * @property {boolean} [corsairControl]  FreeTheInput runs Corsair Commanders while open: fan speeds, live readings.
  * @property {boolean} [checkUpdates]  Look for a newer version at start and once a day (builds that can update).
  * @property {boolean} [installUpdates]  Install a newer version as soon as it's found (installed copies).
  * @property {{size: string, keys: import('./keyboard-layout.js').LayoutKey[] | null} | null} [keyboardLayout]  The layout earlier versions saved; still used for Logitech keyboards without their own.
@@ -268,9 +225,6 @@ export function newProfile(name, color = TILE_COLORS[0]) {
     mouse: defaultMouse(),
     keyboard: defaultKeyboard(),
     macros: [],
-    fans: {},
-    fansFollowGpu: [],
-    gpuCurve: defaultGpuCurve(),
   };
 }
 
@@ -284,7 +238,7 @@ export function newMacro(name) {
 
 /** @returns {AppSettings} */
 export function defaultSettings() {
-  return { demoDevices: true, logitechEnabled: true, logitechDpiTakeover: true, autoAddGames: true, closeToTray: true, startWithComputer: false, notifyProfileChange: true, gkeyIds: [], gkeysAsFkeys: false, alwaysDpi: false, alwaysDpiValue: 800, corsairControl: false, checkUpdates: true, installUpdates: false, keyboardLayout: null, keyboardLayouts: {} };
+  return { demoDevices: true, logitechEnabled: true, logitechDpiTakeover: true, autoAddGames: true, closeToTray: true, startWithComputer: false, notifyProfileChange: true, gkeyIds: [], gkeysAsFkeys: false, alwaysDpi: false, alwaysDpiValue: 800, checkUpdates: true, installUpdates: false, keyboardLayout: null, keyboardLayouts: {} };
 }
 
 /** @returns {Store} */

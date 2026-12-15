@@ -1,6 +1,6 @@
 # FreeTheInput (FTI)
 
-**Open-source control for your mice and keyboards.** One app for profiles, DPI, button mapping, macros and fan control, as a free alternative to vendor apps like Logitech G Hub, Razer Synapse and Corsair iCUE. Runs on **Windows**. Linux support is in the code, but there are no Linux downloads yet (see [Build from source](#build-from-source)). FreeTheInput doesn't do lighting: leave that to your devices or your RGB app (HYTE Nexus, OpenRGB, the maker's app).
+**Open-source control for your mice and keyboards.** One app for profiles, DPI, button mapping and macros, as a free alternative to vendor apps like Logitech G Hub, Razer Synapse and Corsair iCUE. Runs on **Windows**. Linux support is in the code, but there are no Linux downloads yet (see [Build from source](#build-from-source)). FreeTheInput doesn't do lighting or fans: leave those to your devices or their own app (HYTE Nexus, OpenRGB, the maker's app).
 
 > **Status: beta.** Every screen works and saves your settings, and it's been tried on a handful of mice and keyboards. Now it needs people with other hardware: if something doesn't work, or a device doesn't show up, please [report it](https://github.com/Toucantation/FreeTheInput/issues/new/choose).
 >
@@ -13,14 +13,6 @@
 - **Map Keybinds**: remap any mouse button or keyboard key to a keystroke (with Ctrl/Shift/Alt), mouse function, macro, media control or program launch, or disable it
 - **Manage Macros**: record keys and clicks live, edit steps, set delay and what a press does (**Play once**, **Repeat while held**, **Repeat on/off**, or **Hold on/off**: the first press holds the macro's keys and mouse buttons down without repeating, the next press lets them go, e.g. to keep walking), and **Share to profile** to pick which profiles a macro is in
 - **Settings**: export and import all profiles as one JSON file, reset everything
-
-## Corsair Commander (fans)
-
-A Corsair **Commander Core XT** (also Commander Core and Commander ST) gets a card on the **Fans** page (in the sidebar). It shows each fan port's speed, the temperature sensors and the firmware; several of the same model are numbered. It's read once when the page opens and again with **Refresh**, because reading a Commander that's running its own lighting means waking it, which makes the lights blink for a moment (one that can be read without waking isn't woken). **Fan speed per profile:** on each Commander's card, switch on *Fan speed in the … profile* and pick Quiet (35 %), Balanced (50 %), Performance (75 %), Full (100 %) or any speed from 25 % up (never lower, so fans keep turning). It's written into the Commander's own settings (all its fan ports at that fixed speed; a pump port is never changed), so the Commander keeps running it without FreeTheInput, and it's only written when it changes, e.g. when a game's profile switches on. Before FreeTheInput first changes a Commander, its own speed settings (modes, fixed speeds, curves) are saved to `corsair-fan-settings.txt` in the settings folder; a profile with the switch off puts them back, also after a restart. The protocol is the one [liquidctl](https://github.com/liquidctl/liquidctl) documents; the report size (96, 384 on the Core XT, 64 or 1024) is found by trying, so firmware 1.x and 2.x both work. Commands go to the controller's ff42:0001 part; if Windows has that part disabled in Device Manager, the card says so. Nothing is read while iCUE is running, so close iCUE from its tray icon. 
-
-**Run the fans from FreeTheInput** (Fans page): while FreeTheInput is open it runs each Commander Core XT in software mode, as [OpenLinkHub](https://github.com/jurkovic-nikola/OpenLinkHub) does: the fan speeds are set in software (the profile's speed, following the graphics card, or the controller's own settings worked out from its fixed speeds and curves) and sent again every second, and speeds and temperatures are read every 2 seconds, so nothing blinks and the Fans page shows them live. FreeTheInput sends no lighting, so while it runs a Commander its fans' lights may stay dark or still; leave this off to keep the Commander's own lighting (a profile's fixed speed is then written into the Commander). When FreeTheInput closes (or this is switched off) the Commanders go back to their own settings, and they do so on their own if FreeTheInput stops sending. Commanders with a pump (Commander Core, ST) aren't run this way yet. The diagnostics report lists every Commander and what it reports.
-
-**Fans that follow the graphics card:** while FreeTheInput runs the fans, each Commander's fan speed in a profile can be the controller's own settings, a fixed speed, or *Follow the GPU*. Following the GPU, the fans run at a quiet speed up to a temperature (30 % up to 50 °C at first), then rise in a straight line to a full speed at a higher one (100 % from 80 °C), so they stay quiet in menus and on the desktop and speed up as the card heats up in a game. Each profile has its own curve, set with four sliders on the Fans page, which also draws it and shows where the card is now. The temperature is that of the hottest NVIDIA card, read every 2 seconds through NVML (`nvml.dll`, installed with NVIDIA's driver; nothing extra is needed), and the fans only change when it has moved 3 °C (or reached either end of the curve), so they don't rise and fall with every degree. If the card can't be read (no NVIDIA card or driver), those fans keep the controller's own settings. The pump is never changed. AMD and Intel graphics cards aren't read yet.
 
 ## Any keyboard or mouse
 
@@ -75,11 +67,11 @@ In a profile, **Link a game** and pick it from your installed **Steam games**, f
 
 ### New games get a profile by themselves
 
-When a **Steam game** starts and no profile is linked to it, FreeTheInput adds one. The new profile is a copy of the profile you're using, so your buttons, DPI and fan speeds come along. It's named after the game, gets its picture, and is used while you play. Only Steam games are added this way, because FreeTheInput can tell they're games. Link anything else yourself. If you delete a game's profile, it comes back the next time you play that game. To stop adding profiles, use **Settings → Games**.
+When a **Steam game** starts and no profile is linked to it, FreeTheInput adds one. The new profile is a copy of the profile you're using, so your buttons and DPI come along. It's named after the game, gets its picture, and is used while you play. Only Steam games are added this way, because FreeTheInput can tell they're games. Link anything else yourself. If you delete a game's profile, it comes back the next time you play that game. To stop adding profiles, use **Settings → Games**.
 
 ## Running in the background
 
-- **Tray:** closing the window keeps FreeTheInput running in the tray, so buttons, keys, fans and game switching keep working. The tray menu switches profiles, opens the window, or quits. Quitting gives Logitech mice their own settings back. This is on by default on Windows and off on Linux, where many desktops have no tray. Change it in **Settings → Running in the background**.
+- **Tray:** closing the window keeps FreeTheInput running in the tray, so buttons, keys and game switching keep working. The tray menu switches profiles, opens the window, or quits. Quitting gives Logitech mice their own settings back. This is on by default on Windows and off on Linux, where many desktops have no tray. Change it in **Settings → Running in the background**.
 - **Start with my computer:** starts FreeTheInput in the tray when you log in. On Windows this uses the Run key; on Linux, `~/.config/autostart`.
 - **Profile notifications:** a notification like "Profile 2 profile now active" whenever the active profile changes (from the tray, a game starting, or the window). On by default; turn it off in **Settings → Running in the background**.
 - **One copy at a time:** starting FreeTheInput again just shows the window of the copy already running. Two copies would fight over the devices.
@@ -154,7 +146,7 @@ ui/                    The interface (no framework, no bundler)
   js/model.js          The saved data's shape and helpers
   js/views/*.js        One file per screen
 src-tauri/             The desktop app (Rust + Tauri 2)
-  src/model.rs         Profiles, bindings, macros, fans (serde, camelCase JSON)
+  src/model.rs         Profiles, bindings, macros (serde, camelCase JSON)
   src/store.rs         Loading/saving profiles.json safely
   src/devices.rs       Device sources (Logitech, any keyboard or mouse, demo devices): scan and apply
   src/hidpp.rs         Logitech HID++ protocol (std only, tested with a pretend device)
@@ -197,7 +189,7 @@ FreeTheInput is free and stays free. Donations are welcome as a thank-you: they'
 
 ## No warranty
 
-FreeTheInput is provided as is, without warranty of any kind (see sections 15 and 16 of the [license](LICENSE)). It changes settings on your devices (DPI, polling rate, fan speeds, macro keys); it keeps them in the device's working memory rather than its saved memory where it can, keeps fans at 25 % or more and never changes a pump, but you use it at your own risk.
+FreeTheInput is provided as is, without warranty of any kind (see sections 15 and 16 of the [license](LICENSE)). It changes settings on your devices (DPI, polling rate, buttons, macro keys); it keeps them in the device's working memory rather than its saved memory where it can, but you use it at your own risk.
 
 ## Privacy
 

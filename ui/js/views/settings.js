@@ -291,7 +291,7 @@ export const settingsView = {
               <span class="label" id="tray-l">Keep running in the tray when the window is closed</span>
               <span class="muted small">${info.tray === false
                 ? "Your desktop has no tray, so closing the window quits FreeTheInput."
-                : 'Buttons, keys, fans and game switching keep working. Quit from the tray icon.'}</span>
+                : 'Buttons, keys and game switching keep working. Quit from the tray icon.'}</span>
             </div>
             ${toggle({ action: 'tray', checked: s.closeToTray, labelledBy: 'tray-l' })}
           </div>

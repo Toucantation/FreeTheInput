@@ -24,7 +24,7 @@ export const aboutView = {
             <span class="muted">Version ${esc(ctx.info.version)} · Open-source peripheral control</span>
           </div>
         </div>
-        <p style="max-width:680px;color:var(--text-soft)">FreeTheInput is a free, open-source alternative to vendor apps like G Hub, Razer Synapse and iCUE: one app for profiles, DPI, button mapping, macros and fans across brands, without accounts or background bloat.</p>
+        <p style="max-width:680px;color:var(--text-soft)">FreeTheInput is a free, open-source alternative to vendor apps like G Hub, Razer Synapse and iCUE: one app for profiles, DPI, button mapping and macros across brands, without accounts or background bloat.</p>
         <div class="row wrap gap-12">
           <a class="btn primary" href="${REPO}" data-external>${icon('branch', 18)} Source code on GitHub</a>
           <a class="btn" href="${REPO}/issues" data-external>Report a problem</a>

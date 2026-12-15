@@ -99,48 +99,6 @@ export async function notifyTest() {
 }
 
 /**
- * A Corsair Commander and what it reports (corsair.rs).
- * @typedef {{name: string, key?: string, productId: number, firmware: string, fans: {fan: number, connected: boolean, rpm: number}[], pumpRpm: number|null, temps: (number|null)[], rgbPorts: (number|null)[], error: string|null, woke?: boolean}} Commander
- */
-
-/**
- * Whether a Corsair Commander is plugged in (the Fans page is only listed
- * then). The browser preview has its pretend one.
- * @returns {Promise<boolean>}
- */
-export async function coolingPresent() {
-  if (isDesktop) return invoke('cooling_present');
-  return true;
-}
-
-/**
- * The hottest graphics card's temperature (NVIDIA), for fans that follow it.
- * Throws why it can't be read. The browser preview shows a pretend card.
- * @returns {Promise<{name: string, celsius: number}>}
- */
-export async function gpuStatus() {
-  if (isDesktop) return invoke('gpu_status');
-  return { name: 'NVIDIA GeForce RTX 4080', celsius: Math.round(62 + Math.sin(Date.now() / 20000) * 12) };
-}
-
-/**
- * Every Corsair Commander plugged in and its fan speeds and temperatures.
- * The browser preview shows a pretend Commander Core XT.
- * @param {boolean} [force] read again even if read a moment ago
- * @returns {Promise<Commander[]>}
- */
-export async function coolingStatus(force = false) {
-  if (isDesktop) return invoke('cooling_status', { force });
-  const t = Date.now() / 1000;
-  const wobble = (/** @type {number} */ base, /** @type {number} */ n) => Math.round(base + Math.sin(t / 3 + n) * 40);
-  return [{
-    name: 'Commander Core XT', key: '0c2a:PREVIEW', productId: 0x0c2a, firmware: '2.10.219',
-    fans: [1, 2, 3, 4, 5, 6].map((fan) => ({ fan, connected: fan <= 3, rpm: fan <= 3 ? wobble(1150, fan) : 0 })),
-    pumpRpm: null, temps: [31.5 + Math.sin(t / 10), null], rgbPorts: [24, null], error: null,
-  }];
-}
-
-/**
  * A read-only report of every Logitech receiver and device, for support.
  * @returns {Promise<string>}
  */

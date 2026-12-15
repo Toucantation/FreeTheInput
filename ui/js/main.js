@@ -8,7 +8,6 @@ import { profileView } from './views/profile.js';
 import { dpiView } from './views/dpi.js';
 import { keybindsView } from './views/keybinds.js';
 import { macrosView } from './views/macros.js';
-import { coolingView } from './views/cooling.js';
 import { forgetUpdateStatus, settingsView } from './views/settings.js';
 import { aboutView } from './views/about.js';
 
@@ -49,7 +48,6 @@ const ROUTES = [
   { pattern: /^\/profile\/([^/]+)\/dpi$/, keys: ['id'], view: dpiView },
   { pattern: /^\/profile\/([^/]+)\/keybinds$/, keys: ['id'], view: keybindsView },
   { pattern: /^\/profile\/([^/]+)\/macros$/, keys: ['id'], view: macrosView },
-  { pattern: /^\/cooling$/, keys: [], view: coolingView },
   { pattern: /^\/settings$/, keys: [], view: settingsView },
   { pattern: /^\/about$/, keys: [], view: aboutView },
 ];
@@ -122,26 +120,8 @@ async function rescan(force = false) {
   } catch (err) {
     toast(`Couldn't look for devices: ${err}`, 'error');
   }
-  await showFansNav();
   render();
   scheduleApply();
-}
-
-/**
- * Lists Fans in the sidebar only when a Corsair Commander is
- * plugged in (or FreeTheInput runs one); the page itself still opens from
- * its address.
- */
-async function showFansNav() {
-  const link = document.querySelector('.nav a[data-nav="cooling"]');
-  if (!(link instanceof HTMLElement)) return;
-  let present = true;
-  try {
-    present = (await api.coolingPresent()) || ctx.store.settings.corsairControl === true;
-  } catch {
-    // Unknown: keep it listed.
-  }
-  link.hidden = !present;
 }
 
 /** Sends the active profile to the devices, at most a few times a second. */

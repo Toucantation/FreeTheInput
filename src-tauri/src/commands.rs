@@ -205,17 +205,6 @@ pub fn app_info(app: tauri::AppHandle, state: State<'_, AppState>) -> AppInfo {
     }
 }
 
-/// Whether a Corsair Commander is plugged in (the Fans page is only listed
-/// then).
-#[tauri::command]
-pub async fn cooling_present() -> Result<bool, String> {
-    tauri::async_runtime::spawn_blocking(logitech::corsair_present)
-        .await
-        .map_err(|e| e.to_string())
-}
-
-/// What Settings shows about updates; `check` asks GitHub for a newer version
-/// first.
 #[tauri::command]
 pub async fn update_status(app: tauri::AppHandle, check: bool) -> crate::updater::UpdateStatus {
     if check {
@@ -231,19 +220,3 @@ pub async fn update_install(app: tauri::AppHandle) -> Result<(), String> {
     crate::updater::install(&app).await
 }
 
-/// The hottest graphics card's temperature (NVIDIA), for fans that follow it.
-#[tauri::command]
-pub async fn gpu_status() -> Result<crate::gpu::GpuTemp, String> {
-    tauri::async_runtime::spawn_blocking(crate::gpu::read)
-        .await
-        .map_err(|e| e.to_string())?
-}
-
-/// Every Corsair Commander and what it reports: fans, temperatures, LEDs.
-#[tauri::command]
-pub async fn cooling_status(force: Option<bool>) -> Result<Vec<crate::corsair::Commander>, String> {
-    let force = force.unwrap_or(false);
-    tauri::async_runtime::spawn_blocking(move || logitech::corsair_commanders(force))
-        .await
-        .map_err(|e| e.to_string())
-}
