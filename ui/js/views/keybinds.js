@@ -12,7 +12,7 @@ import {
   addKeyToLayout, editing, editorActions, editorCard, editorChanges, editorGkey, editorKey, leaveEditor, mountEditor, openEditor, savedLayout,
   sizePrompt, useKeyboard,
 } from './layout-editor.js';
-import { esc, icon, lastDevice, pageHeader, profileNav, rememberDevice, takeoverCard, toast } from '../ui.js';
+import { esc, icon, pageHeader, profileNav, rememberDevice, takeoverCard, toast } from '../ui.js';
 
 /** @typedef {import('../model.js').Profile} Profile */
 /** @typedef {import('../model.js').Action} Action */
@@ -250,8 +250,7 @@ function context(ctx) {
     if (device === 'keyboard') state.kbId = fromCard;
     else state.mouseId = fromCard;
   }
-  // "Both" (from Lighting) still covers the mouse, so it's kept.
-  if (device === 'keyboard' || lastDevice() !== 'both') rememberDevice(device);
+  rememberDevice(device);
   const mouse = picked(ctx, 'mouse');
   // A mouse FreeTheInput doesn't control: the buttons every mouse has
   // (the DPI button only works on a controlled mouse).

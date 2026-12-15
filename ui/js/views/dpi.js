@@ -257,7 +257,7 @@ export const dpiView = {
     async reset(_el, ctx) {
       const p = ctx.profile();
       if (!p) return;
-      const keep = { bindings: p.mouse.bindings, lighting: p.mouse.lighting };
+      const keep = { bindings: p.mouse.bindings };
       const fresh = defaultMouse();
       p.mouse = { ...fresh, ...keep };
       await ctx.commit();

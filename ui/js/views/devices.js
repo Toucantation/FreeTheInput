@@ -12,15 +12,12 @@ import { batteryBadge, esc, icon, keyboardSvg, mouseSvg } from '../ui.js';
 function deviceStatus(d) {
   if (d.simulated) return 'Simulated device';
   if (d.source === 'logitech') {
-    const can = [d.supportsLighting && 'lighting', d.supportsDpi && 'DPI', d.supportsButtons && 'buttons'].filter(Boolean).join(', ') || 'found';
+    const can = [d.supportsDpi && 'DPI', d.supportsButtons && 'buttons', d.gkeys && 'G-keys'].filter(Boolean).join(', ') || 'found';
     return `Connected directly${d.connection === 'wireless receiver' ? ' (wireless)' : ''} · ${can}`;
   }
-  if (d.source === 'hid') {
-    const how = d.connection === 'bluetooth' ? 'Bluetooth' : d.connection === 'usb' ? 'USB' : '';
-    const can = d.kind === 'keyboard' && d.supportsButtons ? 'key changes' : 'recognized';
-    return `Connected${how ? ` (${how})` : ''} · ${can}`;
-  }
-  return 'Connected via OpenRGB · lighting';
+  const how = d.connection === 'bluetooth' ? 'Bluetooth' : d.connection === 'usb' ? 'USB' : '';
+  const can = d.kind === 'keyboard' && d.supportsButtons ? 'key changes' : 'recognized';
+  return `Connected${how ? ` (${how})` : ''} · ${can}`;
 }
 
 /** @type {import('../main.js').View} */
@@ -44,23 +41,12 @@ export const devicesView = {
             </div>
             ${batteryBadge(d.battery)}
           </div>
-          <div class="device-art">${d.kind === 'mouse' ? mouseSvg({ led: active.mouse.lighting.color }) : keyboardSvg({ led: active.keyboard.lighting.color })}</div>
+          <div class="device-art">${d.kind === 'mouse' ? mouseSvg() : keyboardSvg({ led: 'var(--accent)' })}</div>
           <span class="status"><span class="dot"></span>${deviceStatus(d)}</span>
         </a>`,
           )
           .join('')
       : `<div class="empty grow">${ctx.sources.length ? 'No supported devices found. Plug one in, or check Settings.' : 'Looking for devices…'}</div>`;
-
-    // Tell people why real devices are missing.
-    const openrgb = ctx.sources.find((s) => s.id === 'openrgb');
-    const anyReal = devices.some((d) => !d.simulated);
-    const banner =
-      openrgb && store.settings.openrgbEnabled && !openrgb.connected && !anyReal && ctx.sources.length
-        ? `<div class="notice row wrap gap-12 between">
-            <span><b style="color:#fff">Real devices:</b> ${esc(openrgb.detail)}</span>
-            <a class="btn small" href="#/settings">How to connect</a>
-          </div>`
-        : '';
 
     const tiles = store.profiles
       .map((p) => {
@@ -83,7 +69,6 @@ export const devicesView = {
           <button type="button" class="btn small" data-action="rescan">Refresh</button>
           <span class="muted">${devices.length} ${devices.length === 1 ? 'device' : 'devices'} detected</span>
         </div>
-        ${banner}
         <div class="device-grid">${cards}</div>
       </section>
 

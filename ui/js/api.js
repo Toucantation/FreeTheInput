@@ -56,11 +56,11 @@ export async function saveStore(store) {
 }
 
 /**
- * Looks for devices in every enabled source (Logitech, OpenRGB, demo devices).
+ * Looks for devices in every enabled source (Logitech, any keyboard or
+ * mouse, demo devices).
  * @param {AppSettings} settings  Only used by the browser preview; the desktop
  *   app reads the saved settings itself.
- * @param {boolean} [force]  The Refresh button: ask every device again, and
- *   ask OpenRGB to look for hardware again.
+ * @param {boolean} [force]  The Refresh button: ask every device again.
  * @returns {Promise<DeviceScan>}
  */
 export async function scanDevices(settings, force = false) {
@@ -74,12 +74,6 @@ export async function scanDevices(settings, force = false) {
         name: 'Logitech (direct)',
         connected: false,
         detail: s.logitechEnabled ? 'Only available in the desktop app.' : 'Turned off in Settings.',
-      },
-      {
-        id: 'openrgb',
-        name: 'OpenRGB',
-        connected: false,
-        detail: s.openrgbEnabled ? 'Only available in the desktop app.' : 'Turned off in Settings.',
       },
       ...(s.demoDevices
         ? [{ id: 'demo', name: 'Demo devices', connected: true, detail: 'A pretend mouse and keyboard for trying the app.' }]
@@ -102,48 +96,6 @@ export async function applyProfile(profileId) {
 export async function notifyTest() {
   if (isDesktop) await invoke('notify_test');
   else throw new Error('Notifications are only available in the desktop app.');
-}
-
-/**
- * A Corsair Commander and what it reports (corsair.rs).
- * @typedef {{name: string, key?: string, productId: number, firmware: string, fans: {fan: number, connected: boolean, rpm: number}[], pumpRpm: number|null, temps: (number|null)[], rgbPorts: (number|null)[], error: string|null, woke?: boolean}} Commander
- */
-
-/**
- * Whether a Corsair Commander is plugged in (the Fans & Lighting page is
- * only listed then). The browser preview has its pretend one.
- * @returns {Promise<boolean>}
- */
-export async function coolingPresent() {
-  if (isDesktop) return invoke('cooling_present');
-  return true;
-}
-
-/**
- * The hottest graphics card's temperature (NVIDIA), for fans that follow it.
- * Throws why it can't be read. The browser preview shows a pretend card.
- * @returns {Promise<{name: string, celsius: number}>}
- */
-export async function gpuStatus() {
-  if (isDesktop) return invoke('gpu_status');
-  return { name: 'NVIDIA GeForce RTX 4080', celsius: Math.round(62 + Math.sin(Date.now() / 20000) * 12) };
-}
-
-/**
- * Every Corsair Commander plugged in and its fan speeds and temperatures.
- * The browser preview shows a pretend Commander Core XT.
- * @param {boolean} [force] read again even if read a moment ago
- * @returns {Promise<Commander[]>}
- */
-export async function coolingStatus(force = false) {
-  if (isDesktop) return invoke('cooling_status', { force });
-  const t = Date.now() / 1000;
-  const wobble = (/** @type {number} */ base, /** @type {number} */ n) => Math.round(base + Math.sin(t / 3 + n) * 40);
-  return [{
-    name: 'Commander Core XT', key: '0c2a:PREVIEW', productId: 0x0c2a, firmware: '2.10.219',
-    fans: [1, 2, 3, 4, 5, 6].map((fan) => ({ fan, connected: fan <= 3, rpm: fan <= 3 ? wobble(1150, fan) : 0 })),
-    pumpRpm: null, temps: [31.5 + Math.sin(t / 10), null], rgbPorts: [24, null], error: null,
-  }];
 }
 
 /**
@@ -198,7 +150,7 @@ export async function gkeyLearnStop() {
 
 /**
  * Calls `callback` whenever the app notices devices being plugged in,
- * unplugged, or OpenRGB's device list changing.
+ * or unplugged.
  * @param {() => void} callback
  */
 export function onDevicesChanged(callback) {
@@ -298,7 +250,7 @@ export async function thirdPartyNotices() {
  */
 export async function updateStatus(check) {
   if (isDesktop) return invoke('update_status', { check });
-  return { supported: false, portable: false, current: '0.1.0', checked: false, latest: null, notes: null, error: null, page: 'https://github.com/jwolf1199/FreeTheInput/releases/latest' };
+  return { supported: false, portable: false, current: '0.1.0', checked: false, latest: null, notes: null, error: null, page: 'https://github.com/Toucantation/FreeTheInput/releases/latest' };
 }
 
 /** Installs the newer version and restarts FreeTheInput (throws on failure). */
@@ -350,7 +302,6 @@ const BROWSER_DEVICES = [
       { id: 'side_back', label: 'Side button – back' },
       { id: 'dpi', label: 'DPI button' },
     ],
-    supportsLighting: true,
     supportsDpi: true,
     supportsButtons: true,
     supportsMacros: true,
@@ -368,7 +319,6 @@ const BROWSER_DEVICES = [
     dpiStep: null,
     pollingRates: [],
     buttons: [],
-    supportsLighting: true,
     supportsDpi: false,
     supportsButtons: true,
     supportsMacros: true,
