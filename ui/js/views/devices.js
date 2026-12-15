@@ -42,7 +42,7 @@ export const devicesView = {
             </div>
             ${batteryBadge(d.battery)}
           </div>
-          <div class="device-art">${controllerSvg({ led: active.mouse.lighting.color, width: 190 })}</div>
+          <div class="device-art">${controllerSvg({ width: 190 })}</div>
           <span class="status"><span class="dot"></span>${deviceStatus(d)}</span>
         </a>`;
 

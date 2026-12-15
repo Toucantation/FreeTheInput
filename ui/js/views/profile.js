@@ -173,7 +173,7 @@ export const profileView = {
             <span class="eyebrow">Controller</span>
             <h2 id="dev-h-${n}" style="font-weight:500" title="${esc(d.name)}">${esc(shortName(d.name))}</h2>
           </div>
-          <div class="device-art">${controllerSvg({ led: p.mouse.lighting.color, width: 220 })}</div>
+          <div class="device-art">${controllerSvg({ width: 220 })}</div>
           <div class="card">
             <h3 style="margin:0 0 8px 4px">Actions</h3>
             ${actionList(base, [
