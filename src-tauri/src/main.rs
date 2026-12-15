@@ -4,13 +4,9 @@
 mod actions;
 mod autostart;
 mod commands;
-mod corsair;
-mod corsair_live;
 mod crashlog;
 mod devices;
-mod fans;
 mod games;
-mod gpu;
 mod hangwatch;
 mod hidpp;
 mod inject;
@@ -21,11 +17,9 @@ mod logitech;
 mod model;
 mod mousehook;
 mod notify;
-mod openrgb;
 mod portable;
 mod ratbag;
 mod razer;
-mod reactive;
 mod single;
 mod steelseries;
 mod store;
@@ -38,14 +32,12 @@ mod watcher;
 use tauri::{Manager, WebviewWindowBuilder};
 
 /// Gives the devices back their own settings, as when quitting: Logitech
-/// mice their buttons and settings, Corsair Commanders their lighting and
-/// fans. Also run before an update's installer closes FreeTheInput.
+/// mice their buttons and settings. Also run before an update's installer
+/// closes FreeTheInput.
 pub fn hand_back() {
     actions::release_all();
     logitech::hand_back_all();
     logitech::release_gkeys();
-    reactive::stop_all();
-    corsair_live::shutdown();
 }
 
 fn main() {
@@ -85,7 +77,6 @@ fn main() {
                 .as_ref()
                 .and_then(|dir| store::carry_over(dir, &home_dir));
             store::note_data_folder(&config_dir, &home_dir);
-            fans::set_data_dir(config_dir.clone());
             let mut state = store::AppState::load(config_dir, portable_dir.is_some());
             state.carried_from = carried_from;
             app.manage(state);
@@ -160,9 +151,6 @@ fn main() {
             commands::logitech_diagnostics,
             commands::logitech_listen,
             commands::logitech_recipe,
-            commands::cooling_status,
-            commands::cooling_present,
-            commands::gpu_status,
             commands::gkey_learn_start,
             commands::gkey_learn_heard,
             commands::gkey_learn_stop,

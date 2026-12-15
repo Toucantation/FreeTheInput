@@ -172,16 +172,14 @@ export const profileView = {
             { title: 'Manage DPI', desc: 'Sensitivity stages and sniper mode', icon: 'dpi', href: `dpi?device=mouse${id}`, works: d.supportsDpi },
             { title: 'Map Keybinds', desc: 'Change what each mouse button does', icon: 'keys', href: `keybinds?device=mouse${id}`, works: d.supportsButtons },
             { title: 'Manage Macros', desc: 'Record and assign key sequences', icon: 'macros', href: `macros?device=mouse${id}`, works: d.supportsMacros },
-            { title: 'Manage Lighting', desc: 'Colors, effects and brightness', icon: 'light', href: `lighting?device=mouse${id}`, works: d.supportsLighting },
           ]
         : [
             { title: 'Map Keybinds', desc: 'Remap or disable any key', icon: 'keys', href: `keybinds?device=keyboard${id}`, works: d.supportsButtons },
             { title: 'Manage Macros', desc: 'Record and assign key sequences', icon: 'macros', href: `macros?device=keyboard${id}`, works: d.supportsMacros },
-            { title: 'Manage Lighting', desc: 'Colors, effects and brightness', icon: 'light', href: `lighting?device=keyboard${id}`, works: d.supportsLighting },
           ];
       const art = d.kind === 'mouse'
-        ? mouseSvg({ led: p.mouse.lighting.color, width: 110 })
-        : keyboardSvg({ led: p.keyboard.lighting.color });
+        ? mouseSvg({ width: 110 })
+        : keyboardSvg({ led: 'var(--accent)' });
       return `<section class="device-column" aria-labelledby="dev-h-${n}">
           <div class="stack gap-4" style="align-items:center;text-align:center">
             <span class="eyebrow">${d.kind === 'mouse' ? 'Mouse' : 'Keyboard'}</span>

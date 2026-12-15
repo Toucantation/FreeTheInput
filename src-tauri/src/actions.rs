@@ -752,7 +752,7 @@ mod tests {
         assert_eq!(got, vec![1600, 400, 400, 200, 400]);
 
         // Re-applying the same stages keeps the stage the buttons picked.
-        p.mouse.lighting.color = "#000000".into();
+        p.name = "Renamed".into();
         e.configure(Setup::from_profile(&p, &[]));
         assert_eq!(e.stage, 0);
     }

@@ -350,99 +350,6 @@ pub fn all_evdev_keys() -> Vec<u16> {
     codes
 }
 
-/// The USB HID usage (keyboard page) of a physical key (KeyboardEvent.code),
-/// for per-key lighting. Media keys and F13–F24 aren't included.
-pub fn hid_usage(code: &str) -> Option<u8> {
-    let b = code.as_bytes();
-    // KeyA–KeyZ, Digit1–Digit9 / Digit0, F1–F12, Numpad1–9 / Numpad0.
-    if let Some(l) = code.strip_prefix("Key") {
-        if let [c @ b'A'..=b'Z'] = l.as_bytes() {
-            return Some(0x04 + (c - b'A'));
-        }
-    }
-    if let Some(d) = code.strip_prefix("Digit") {
-        return match d.as_bytes() {
-            [b'0'] => Some(0x27),
-            [c @ b'1'..=b'9'] => Some(0x1E + (c - b'1')),
-            _ => None,
-        };
-    }
-    if let Some(d) = code.strip_prefix("Numpad") {
-        match d.as_bytes() {
-            [b'0'] => return Some(0x62),
-            [c @ b'1'..=b'9'] => return Some(0x59 + (c - b'1')),
-            _ => {}
-        }
-    }
-    if b.first() == Some(&b'F') {
-        if let Ok(n @ 1..=12) = code[1..].parse::<u8>() {
-            return Some(0x3A + n - 1);
-        }
-    }
-    Some(match code {
-        "Enter" => 0x28,
-        "Escape" => 0x29,
-        "Backspace" => 0x2A,
-        "Tab" => 0x2B,
-        "Space" => 0x2C,
-        "Minus" => 0x2D,
-        "Equal" => 0x2E,
-        "BracketLeft" => 0x2F,
-        "BracketRight" => 0x30,
-        "Backslash" => 0x31,
-        "Semicolon" => 0x33,
-        "Quote" => 0x34,
-        "Backquote" => 0x35,
-        "Comma" => 0x36,
-        "Period" => 0x37,
-        "Slash" => 0x38,
-        "CapsLock" => 0x39,
-        "PrintScreen" => 0x46,
-        "ScrollLock" => 0x47,
-        "Pause" => 0x48,
-        "Insert" => 0x49,
-        "Home" => 0x4A,
-        "PageUp" => 0x4B,
-        "Delete" => 0x4C,
-        "End" => 0x4D,
-        "PageDown" => 0x4E,
-        "ArrowRight" => 0x4F,
-        "ArrowLeft" => 0x50,
-        "ArrowDown" => 0x51,
-        "ArrowUp" => 0x52,
-        "NumLock" => 0x53,
-        "NumpadDivide" => 0x54,
-        "NumpadMultiply" => 0x55,
-        "NumpadSubtract" => 0x56,
-        "NumpadAdd" => 0x57,
-        "NumpadEnter" => 0x58,
-        "NumpadDecimal" => 0x63,
-        "IntlBackslash" => 0x64,
-        "ContextMenu" => 0x65,
-        "ControlLeft" => 0xE0,
-        "ShiftLeft" => 0xE1,
-        "AltLeft" => 0xE2,
-        "MetaLeft" => 0xE3,
-        "ControlRight" => 0xE4,
-        "ShiftRight" => 0xE5,
-        "AltRight" => 0xE6,
-        "MetaRight" => 0xE7,
-        _ => return None,
-    })
-}
-
-/// The per-key lighting zone (feature 0x8081) of a physical key on Logitech
-/// keyboards: HID usage − 3, and modifiers (usage 0xE0–0xE7) at 0x68–0x6F.
-/// Checked on a G915 X.
-pub fn lighting_zone(code: &str) -> Option<u8> {
-    let usage = hid_usage(code)?;
-    Some(if usage >= 0xE0 {
-        usage - 0x78
-    } else {
-        usage - 3
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -470,27 +377,6 @@ mod tests {
                 lookup(name).is_some(),
                 "{name:?} is in the pick list but can't be sent"
             );
-        }
-    }
-
-    #[test]
-    fn lighting_zones_follow_hid_usages() {
-        assert_eq!(lighting_zone("KeyA"), Some(0x01));
-        assert_eq!(lighting_zone("KeyQ"), Some(0x11));
-        assert_eq!(lighting_zone("KeyW"), Some(0x17));
-        assert_eq!(lighting_zone("KeyZ"), Some(0x1A));
-        assert_eq!(lighting_zone("Digit1"), Some(0x1B));
-        assert_eq!(lighting_zone("Digit0"), Some(0x24));
-        assert_eq!(lighting_zone("F1"), Some(0x37));
-        assert_eq!(lighting_zone("F12"), Some(0x42));
-        assert_eq!(lighting_zone("Numpad0"), Some(0x5F));
-        assert_eq!(lighting_zone("ControlLeft"), Some(0x68));
-        assert_eq!(lighting_zone("MetaRight"), Some(0x6F));
-        assert_eq!(lighting_zone("F13"), None);
-        assert_eq!(lighting_zone("MediaPlayPause"), None);
-        // Every key FreeTheInput knows maps to a zone or to nothing, never panics.
-        for (code, _, _) in CODES {
-            let _ = lighting_zone(code);
         }
     }
 

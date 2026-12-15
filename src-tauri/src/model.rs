@@ -34,10 +34,6 @@ pub struct Store {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct AppSettings {
-    /// Use OpenRGB's SDK server to control lighting on real devices.
-    pub openrgb_enabled: bool,
-    pub openrgb_host: String,
-    pub openrgb_port: u16,
     /// Show the pretend demo mouse and keyboard.
     pub demo_devices: bool,
     /// Talk to Logitech mice and keyboards directly (USB or receiver).
@@ -46,9 +42,6 @@ pub struct AppSettings {
     /// them from their built-in profile to computer control. Turned back on
     /// every time the app starts (store.rs).
     pub logitech_dpi_takeover: bool,
-    /// Stop Logitech mice and keyboards from dimming and turning their
-    /// lights off when idle.
-    pub keep_lights_on: bool,
     /// Add a profile when a Steam game starts that has none.
     pub auto_add_games: bool,
     /// Closing the window keeps FreeTheInput running in the tray.
@@ -69,9 +62,6 @@ pub struct AppSettings {
     /// mode still works while its button is held).
     pub always_dpi: bool,
     pub always_dpi_value: u32,
-    /// FreeTheInput runs Corsair Commanders itself while it's open: the fan
-    /// lighting, the fan speeds and live readings (no blinking).
-    pub corsair_control: bool,
     /// Look for a newer version when FreeTheInput starts and once a day
     /// (builds that can update; see updater.rs).
     pub check_updates: bool,
@@ -147,13 +137,9 @@ impl KeyboardLayout {
 impl Default for AppSettings {
     fn default() -> Self {
         AppSettings {
-            openrgb_enabled: true,
-            openrgb_host: crate::openrgb::DEFAULT_HOST.to_string(),
-            openrgb_port: crate::openrgb::DEFAULT_PORT,
             demo_devices: true,
             logitech_enabled: true,
             logitech_dpi_takeover: true,
-            keep_lights_on: true,
             auto_add_games: true,
             // Many Linux desktops have no tray, so there it's opt-in.
             close_to_tray: cfg!(windows),
@@ -164,7 +150,6 @@ impl Default for AppSettings {
             gkeys_as_fkeys: false,
             always_dpi: false,
             always_dpi_value: 800,
-            corsair_control: false,
             check_updates: true,
             install_updates: false,
             keyboard_layout: None,
@@ -175,13 +160,6 @@ impl Default for AppSettings {
 
 impl AppSettings {
     fn normalize(&mut self) {
-        self.openrgb_host = self.openrgb_host.trim().to_string();
-        if self.openrgb_host.is_empty() {
-            self.openrgb_host = crate::openrgb::DEFAULT_HOST.to_string();
-        }
-        if self.openrgb_port == 0 {
-            self.openrgb_port = crate::openrgb::DEFAULT_PORT;
-        }
         self.always_dpi_value = clamp_dpi(self.always_dpi_value);
     }
 
@@ -309,68 +287,7 @@ pub struct Profile {
     /// Macros that only exist in this profile.
     #[serde(default)]
     pub macros: Vec<Macro>,
-    /// Fan speed in percent for each Corsair Commander (by its key, see
-    /// corsair::Commander). A Commander not listed keeps its own settings.
-    #[serde(default)]
-    pub fans: std::collections::BTreeMap<String, u8>,
-    /// The lighting of the fans on Corsair Commanders (when FreeTheInput
-    /// runs them, Settings: corsair_control).
-    #[serde(default)]
-    pub fan_lighting: Lighting,
-    /// Commanders (by key) whose fans follow the graphics card's
-    /// temperature (while FreeTheInput runs them), along `gpu_curve`. Their
-    /// entry in `fans` is kept for when they're set back to a fixed speed.
-    #[serde(default)]
-    pub fans_follow_gpu: std::collections::BTreeSet<String>,
-    #[serde(default)]
-    pub gpu_curve: GpuCurve,
 }
-
-/// Fan speed by graphics card temperature: `quiet_percent` up to
-/// `quiet_temp`, rising in a straight line to `full_percent` at `full_temp`
-/// and above.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase", default)]
-pub struct GpuCurve {
-    pub quiet_temp: u8,
-    pub quiet_percent: u8,
-    pub full_temp: u8,
-    pub full_percent: u8,
-}
-
-impl Default for GpuCurve {
-    fn default() -> Self {
-        GpuCurve {
-            quiet_temp: 50,
-            quiet_percent: 30,
-            full_temp: 80,
-            full_percent: 100,
-        }
-    }
-}
-
-impl GpuCurve {
-    /// The fan speed for a temperature.
-    pub fn percent(&self, celsius: f32) -> u8 {
-        let (t0, t1) = (f32::from(self.quiet_temp), f32::from(self.full_temp));
-        let (p0, p1) = (f32::from(self.quiet_percent), f32::from(self.full_percent));
-        let f = ((celsius - t0) / (t1 - t0).max(1.0)).clamp(0.0, 1.0);
-        let pct = (p0 + (p1 - p0) * f).round() as u8;
-        pct.clamp(crate::corsair::MIN_PERCENT, 100)
-    }
-
-    /// Sensible values: 30–95 °C with the full point at least 5 °C above
-    /// the quiet one, speeds from the minimum to 100 %, full ≥ quiet.
-    pub fn normalize(&mut self) {
-        self.quiet_temp = self.quiet_temp.clamp(30, 90);
-        self.full_temp = self.full_temp.clamp(self.quiet_temp + 5, 95);
-        self.quiet_percent = self.quiet_percent.clamp(crate::corsair::MIN_PERCENT, 100);
-        self.full_percent = self.full_percent.clamp(self.quiet_percent, 100);
-    }
-}
-
-/// Most Commanders a profile keeps a fan speed for.
-pub const MAX_FAN_CONTROLLERS: usize = 16;
 
 /// Largest profile picture kept, in characters of its data: URL.
 pub const MAX_ART_LEN: usize = 1_500_000;
@@ -392,32 +309,10 @@ impl Profile {
             mouse: MouseSettings::default(),
             keyboard: KeyboardSettings::default(),
             macros: Vec::new(),
-            fans: std::collections::BTreeMap::new(),
-            fan_lighting: Lighting::default(),
-            fans_follow_gpu: std::collections::BTreeSet::new(),
-            gpu_curve: GpuCurve::default(),
         }
     }
 
     fn normalize(&mut self) {
-        // Fan speeds: never below the minimum (fans keep turning), at most
-        // 100 %, for a sensible number of controllers.
-        self.fans
-            .retain(|k, _| !k.trim().is_empty() && k.len() <= 200);
-        while self.fans.len() > MAX_FAN_CONTROLLERS {
-            let last = self.fans.keys().next_back().cloned().unwrap_or_default();
-            self.fans.remove(&last);
-        }
-        for p in self.fans.values_mut() {
-            *p = (*p).clamp(crate::corsair::MIN_PERCENT, 100);
-        }
-        self.fan_lighting.normalize();
-        self.fans_follow_gpu
-            .retain(|k| !k.trim().is_empty() && k.len() <= 200);
-        while self.fans_follow_gpu.len() > MAX_FAN_CONTROLLERS {
-            self.fans_follow_gpu.pop_last();
-        }
-        self.gpu_curve.normalize();
         self.name = self.name.trim().to_string();
         if self.name.is_empty() {
             self.name = "Untitled profile".to_string();
@@ -449,7 +344,6 @@ impl Profile {
             self.color = default_tile_color();
         }
         self.mouse.normalize();
-        self.keyboard.lighting.normalize();
         for m in &mut self.macros {
             m.normalize();
         }
@@ -466,7 +360,6 @@ pub struct MouseSettings {
     pub lift_off: LiftOff,
     pub angle_snapping: bool,
     pub bindings: Vec<Binding>,
-    pub lighting: Lighting,
 }
 
 impl Default for MouseSettings {
@@ -479,7 +372,6 @@ impl Default for MouseSettings {
             lift_off: LiftOff::Low,
             angle_snapping: false,
             bindings: Vec::new(),
-            lighting: Lighting::default(),
         }
     }
 }
@@ -500,7 +392,6 @@ impl MouseSettings {
         if !POLLING_RATES.contains(&self.polling_rate_hz) {
             self.polling_rate_hz = 1000;
         }
-        self.lighting.normalize();
     }
 }
 
@@ -542,7 +433,6 @@ pub enum LiftOff {
 pub struct KeyboardSettings {
     /// Keys that do something other than normal. Keys not listed act as usual.
     pub remaps: Vec<Binding>,
-    pub lighting: Lighting,
 }
 
 /// What one physical input (a mouse button id, or a key name) does.
@@ -694,73 +584,6 @@ pub enum MacroStep {
     },
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(default, rename_all = "camelCase")]
-pub struct Lighting {
-    pub effect: Effect,
-    pub color: String,
-    /// 0–100
-    pub brightness: u8,
-    /// 0–100, ignored by effects that don't move.
-    pub speed: u8,
-    pub off_when_sleeping: bool,
-    /// More colors after `color`, for the effects that combine colors
-    /// (Swirl, Alternate; fans only for now). At most 3.
-    #[serde(default)]
-    pub colors: Vec<String>,
-}
-
-/// Most colors an effect combines (`color` and up to 3 more).
-pub const MAX_COLORS: usize = 4;
-
-impl Default for Lighting {
-    fn default() -> Self {
-        Lighting {
-            effect: Effect::Static,
-            color: "#C6F432".to_string(),
-            brightness: 80,
-            speed: 50,
-            off_when_sleeping: true,
-            colors: Vec::new(),
-        }
-    }
-}
-
-impl Lighting {
-    fn normalize(&mut self) {
-        self.brightness = self.brightness.min(100);
-        self.speed = self.speed.min(100);
-        if !is_hex_color(&self.color) {
-            self.color = Lighting::default().color;
-        }
-        self.colors.retain(|c| is_hex_color(c));
-        self.colors.truncate(MAX_COLORS - 1);
-    }
-
-    /// Every color, `color` first.
-    pub fn palette(&self) -> Vec<&str> {
-        std::iter::once(self.color.as_str())
-            .chain(self.colors.iter().map(String::as_str))
-            .collect()
-    }
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
-#[serde(rename_all = "camelCase")]
-pub enum Effect {
-    #[default]
-    Static,
-    Breathing,
-    Spectrum,
-    Reactive,
-    Cycle,
-    /// The colors turning around each fan, blended (e.g. red and blue).
-    Swirl,
-    /// The colors taking turns, fan by fan.
-    Alternate,
-    Off,
-}
-
 fn is_hex_color(value: &str) -> bool {
     let bytes = value.as_bytes();
     bytes.len() == 7 && bytes[0] == b'#' && bytes[1..].iter().all(|b| b.is_ascii_hexdigit())
@@ -876,7 +699,6 @@ mod tests {
         assert_eq!(p.mouse.lift_off, LiftOff::High);
         assert_eq!(p.macros[0].delay_mode, DelayMode::NoDelay);
         assert_eq!(p.macros[0].play_mode, PlayMode::WhileHeld);
-        assert_eq!(p.keyboard.lighting.effect, Effect::Spectrum);
         assert!(matches!(p.mouse.bindings[1].action, Action::Macro { .. }));
         // Writing it back out keeps the UI's spelling.
         let out = serde_json::to_string(&store).unwrap();
@@ -900,35 +722,17 @@ mod tests {
     }
 
     #[test]
-    fn fan_speeds_are_kept_in_range() {
-        let mut p = Profile::new("a", "A");
-        p.fans.insert("0c2a:X".into(), 5);
-        p.fans.insert("0c2a:Y".into(), 250);
-        p.fans.insert(" ".into(), 50);
-        p.normalize();
-        assert_eq!(p.fans.len(), 2);
-        assert_eq!(p.fans["0c2a:X"], crate::corsair::MIN_PERCENT);
-        assert_eq!(p.fans["0c2a:Y"], 100);
-    }
-
-    #[test]
     fn normalize_repairs_bad_values() {
         let mut store = Store {
             version: 0,
             active_profile_id: "missing".into(),
             profiles: vec![Profile::new("a", "  A  ")],
             shared_macros: vec![],
-            settings: AppSettings {
-                openrgb_host: "  ".into(),
-                openrgb_port: 0,
-                ..AppSettings::default()
-            },
+            settings: AppSettings::default(),
         };
         store.profiles[0].mouse.dpi_stages = vec![5, 90_000, 801, 1, 2, 3, 4];
         store.profiles[0].mouse.active_dpi_stage = 9;
         store.profiles[0].mouse.polling_rate_hz = 333;
-        store.profiles[0].mouse.lighting.brightness = 250;
-        store.profiles[0].keyboard.lighting.color = "red".into();
         store.normalize();
 
         let p = &store.profiles[0];
@@ -937,10 +741,6 @@ mod tests {
         assert_eq!(p.mouse.dpi_stages, vec![100, 26_000, 800, 100, 100]);
         assert_eq!(p.mouse.active_dpi_stage, 0);
         assert_eq!(p.mouse.polling_rate_hz, 1000);
-        assert_eq!(p.mouse.lighting.brightness, 100);
-        assert_eq!(p.keyboard.lighting.color, "#C6F432");
-        assert_eq!(store.settings.openrgb_host, "127.0.0.1");
-        assert_eq!(store.settings.openrgb_port, 6742);
     }
 
     #[test]
@@ -1018,39 +818,5 @@ mod tests {
         });
         store.normalize();
         assert!(store.shared_macros.is_empty());
-    }
-
-    #[test]
-    fn gpu_curve_speeds() {
-        let c = GpuCurve::default();
-        assert_eq!(c.percent(20.0), 30);
-        assert_eq!(c.percent(50.0), 30);
-        assert_eq!(c.percent(65.0), 65);
-        assert_eq!(c.percent(80.0), 100);
-        assert_eq!(c.percent(95.0), 100);
-        // Never below the minimum.
-        let low = GpuCurve {
-            quiet_percent: 0,
-            ..c
-        };
-        assert_eq!(low.percent(20.0), crate::corsair::MIN_PERCENT);
-    }
-
-    #[test]
-    fn gpu_curve_is_kept_sensible() {
-        let mut c = GpuCurve {
-            quiet_temp: 70,
-            quiet_percent: 90,
-            full_temp: 60,
-            full_percent: 40,
-        };
-        c.normalize();
-        assert_eq!((c.quiet_temp, c.full_temp), (70, 75));
-        assert_eq!((c.quiet_percent, c.full_percent), (90, 90));
-        let mut p = Profile::new("a", "A");
-        p.fans_follow_gpu.insert(" ".into());
-        p.fans_follow_gpu.insert("0c2a:X".into());
-        p.normalize();
-        assert_eq!(p.fans_follow_gpu.len(), 1);
     }
 }

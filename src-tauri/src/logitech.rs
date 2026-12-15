@@ -1,6 +1,6 @@
 //! Logitech mice and keyboards reached directly over USB, wired or through
-//! a wireless receiver, using HID++ (see hidpp.rs). This is what makes
-//! wireless lighting work where OpenRGB only supports a cable.
+//! a wireless receiver, using HID++ (see hidpp.rs): DPI, polling rate,
+//! buttons, G-keys and batteries. FreeTheInput doesn't run their lighting.
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -15,11 +15,7 @@ use std::time::{Duration, Instant};
 
 use hidapi::{HidApi, HidDevice};
 
-use crate::hidpp::{
-    self, feature, Device as HidppDevice, DpiRange, LedFeature, LedZone, Transport,
-};
-use crate::openrgb::{LightingRequest, Look};
-use crate::reactive;
+use crate::hidpp::{self, feature, Device as HidppDevice, DpiRange, Transport};
 
 pub const VENDOR_ID: u16 = 0x046D;
 const HIDPP_USAGE_PAGE: u16 = 0xFF00;
@@ -46,11 +42,6 @@ pub(crate) fn api() -> Result<std::sync::MutexGuard<'static, HidApi>, String> {
 }
 
 pub struct HidTransport(HidDevice);
-
-/// Opens a device's interface for talking HID++ to it (reactive lighting).
-pub fn open_transport(path: &CString) -> Option<HidTransport> {
-    api().ok()?.open_path(path).ok().map(HidTransport)
-}
 
 impl Transport for HidTransport {
     fn write(&mut self, report: &[u8]) -> Result<(), String> {
@@ -123,294 +114,6 @@ pub fn interface_paths() -> BTreeSet<String> {
         .collect()
 }
 
-/// Every Corsair Commander plugged in, and what it reports (corsair.rs).
-/// Read at most every 1.5 seconds; nothing is opened while iCUE runs.
-/// The Commanders' status. `force` reads them again even if they were
-/// read a moment ago (the Cooling page's Refresh button).
-pub fn corsair_commanders(force: bool) -> Vec<crate::corsair::Commander> {
-    use std::time::{Duration, Instant};
-    type Cached = Option<(Instant, Vec<crate::corsair::Commander>)>;
-    static LAST: OnceLock<Mutex<Cached>> = OnceLock::new();
-    let last = LAST.get_or_init(|| Mutex::new(None));
-    if let Ok(l) = last.lock() {
-        if let Some((at, list)) = &*l {
-            // A Commander that has to be woken to be read blinks its lights
-            // each time: read those every 30 s instead of every 1.5 s.
-            let every = if list.iter().any(|c| c.woke) {
-                Duration::from_secs(30)
-            } else {
-                Duration::from_millis(1500)
-            };
-            if !force && at.elapsed() < every {
-                return list.clone();
-            }
-        }
-    }
-    let list = match api() {
-        Ok(mut api) => {
-            if api.refresh_devices().is_err() {
-                return Vec::new();
-            }
-            read_commanders(&api)
-        }
-        Err(_) => Vec::new(),
-    };
-    if let Ok(mut l) = last.lock() {
-        *l = Some((Instant::now(), list.clone()));
-    }
-    list
-}
-
-/// For the diagnostics: how each Corsair HID part says it wants to be
-/// talked to (its report lengths), and, on Windows, every part of the
-/// Corsair USB devices with the driver Windows uses for it (a part with no
-/// HID driver can't be reached through HID).
-fn corsair_details(api: &HidApi, out: &mut String) {
-    use std::fmt::Write as _;
-    let parts: Vec<(CString, String)> = api
-        .device_list()
-        .filter(|i| i.vendor_id() == crate::corsair::VENDOR_ID)
-        .map(|i| {
-            (
-                i.path().to_owned(),
-                format!(
-                    "1b1c:{:04x} if{} usage {:04x}:{:04x}",
-                    i.product_id(),
-                    i.interface_number(),
-                    i.usage_page(),
-                    i.usage()
-                ),
-            )
-        })
-        .collect();
-    if parts.is_empty() {
-        return;
-    }
-    let _ = writeln!(out, "\nCorsair HID parts in detail:");
-    for (path, name) in parts {
-        let _ = writeln!(out, "  {name}");
-        match api.open_path(&path) {
-            Ok(dev) => {
-                let mut desc = [0u8; 4096];
-                match dev.get_report_descriptor(&mut desc) {
-                    Ok(n) => {
-                        let lens: Vec<String> = crate::corsair::report_lengths(&desc[..n])
-                            .iter()
-                            .map(|r| format!("{} id {} = {} bytes", r.kind, r.id, r.bytes))
-                            .collect();
-                        let _ = writeln!(
-                            out,
-                            "    reports: {}",
-                            if lens.is_empty() {
-                                "none declared".to_string()
-                            } else {
-                                lens.join(", ")
-                            }
-                        );
-                        let _ = writeln!(
-                            out,
-                            "    descriptor ({n} bytes): {}",
-                            hidpp::hex(&desc[..n])
-                        );
-                    }
-                    Err(e) => {
-                        let _ = writeln!(out, "    couldn't read its descriptor ({e})");
-                    }
-                }
-            }
-            Err(e) => {
-                let _ = writeln!(out, "    couldn't open it ({e})");
-            }
-        }
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        // Every Corsair device node with its problem code (Windows' own
-        // numbers: 10 = can't start, 43 = stopped, 28 = no driver), and
-        // any filter drivers on the nodes or the HID/USB classes, which is
-        // where leftovers of other software would sit.
-        let script = r#"
-$ErrorActionPreference = 'SilentlyContinue'
-Get-CimInstance Win32_PnPEntity -Filter "DeviceID LIKE '%VID_1B1C%'" | ForEach-Object {
-  $id = $_.DeviceID
-  $f = (Get-PnpDeviceProperty -InstanceId $id -KeyName DEVPKEY_Device_UpperFilters, DEVPKEY_Device_LowerFilters | Where-Object { $_.Data } | ForEach-Object { $_.KeyName.Split('_')[-1] + '=' + ($_.Data -join ',') }) -join ' '
-  '{0} | {1} | driver {2} | code {3} {4}' -f $id, $_.Name, $_.Service, $_.ConfigManagerErrorCode, $f
-}
-foreach ($c in @(@('HID class', '{745a17a0-74d3-11d0-b6fe-00a0c91efb8b}'), @('USB class', '{36fc9e60-c465-11cf-8056-444553540000}'))) {
-  $k = Get-ItemProperty ('HKLM:\SYSTEM\CurrentControlSet\Control\Class\' + $c[1])
-  '{0} filters: upper={1} lower={2}' -f $c[0], ($k.UpperFilters -join ','), ($k.LowerFilters -join ',')
-}
-"#;
-        match std::process::Command::new("powershell")
-            .args(["-NoProfile", "-NonInteractive", "-Command", script])
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-        {
-            Ok(o) => {
-                let _ = writeln!(
-                    out,
-                    "  Corsair USB parts in Windows (instance | name | driver | problem code, 0 = fine | filters):"
-                );
-                for line in String::from_utf8_lossy(&o.stdout)
-                    .lines()
-                    .filter(|l| !l.trim().is_empty())
-                {
-                    let _ = writeln!(out, "    {}", line.trim());
-                }
-            }
-            Err(e) => {
-                let _ = writeln!(out, "  couldn't list the Corsair USB parts ({e})");
-            }
-        }
-    }
-}
-
-/// A Corsair Commander's command part, found over HID.
-pub struct CorsairPart {
-    pub path: CString,
-    pub product_id: u16,
-    pub name: &'static str,
-    pub has_pump: bool,
-    /// Tells two of the same model apart (USB serial number, or the HID
-    /// path if there's none), e.g. "0c2a:130D2050…".
-    pub key: String,
-}
-
-/// Every Corsair Commander's command part.
-pub fn corsair_parts(api: &HidApi) -> Vec<CorsairPart> {
-    api.device_list()
-        .filter(|i| {
-            i.vendor_id() == crate::corsair::VENDOR_ID
-                && crate::corsair::is_control_part(i.interface_number(), i.usage_page(), i.usage())
-        })
-        .filter_map(|i| {
-            let (name, has_pump) = crate::corsair::model(i.product_id())?;
-            let id = i
-                .serial_number()
-                .filter(|s| !s.trim().is_empty())
-                .map(|s| s.trim().to_string())
-                .unwrap_or_else(|| i.path().to_string_lossy().into_owned());
-            Some(CorsairPart {
-                path: i.path().to_owned(),
-                product_id: i.product_id(),
-                name,
-                has_pump,
-                key: format!("{:04x}:{id}", i.product_id()),
-            })
-        })
-        .collect()
-}
-
-/// Whether a Corsair Commander is plugged in (its command part, or a part
-/// of one Windows has switched off). Only looks at the device list, so the
-/// Commanders aren't touched (nothing blinks).
-pub fn corsair_present() -> bool {
-    if crate::corsair_live::running() {
-        return true;
-    }
-    let Ok(mut api) = api() else { return false };
-    let _ = api.refresh_devices();
-    let found = api.device_list().any(|i| {
-        i.vendor_id() == crate::corsair::VENDOR_ID
-            && crate::corsair::model(i.product_id()).is_some()
-    });
-    found
-}
-
-/// One conversation with the Commanders at a time (reading, setting fans).
-pub fn corsair_lock() -> std::sync::MutexGuard<'static, ()> {
-    static L: OnceLock<Mutex<()>> = OnceLock::new();
-    let l = L.get_or_init(|| Mutex::new(()));
-    l.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-fn read_commanders(api: &HidApi) -> Vec<crate::corsair::Commander> {
-    // While FreeTheInput runs the Commanders, they're read every second
-    // already: those readings, without touching them.
-    if let Some(list) = crate::corsair_live::status() {
-        return list;
-    }
-    let _io = corsair_lock();
-    let found = corsair_parts(api);
-    // A known Commander whose only visible part takes no commands: its
-    // control part is switched off in Windows (Device Manager).
-    let mut unreachable: Vec<(u16, &'static str)> = Vec::new();
-    for i in api.device_list() {
-        if i.vendor_id() != crate::corsair::VENDOR_ID {
-            continue;
-        }
-        if let Some((name, _)) = crate::corsair::model(i.product_id()) {
-            let pid = i.product_id();
-            if !found.iter().any(|f| f.product_id == pid) && !unreachable.iter().any(|u| u.0 == pid)
-            {
-                unreachable.push((pid, name));
-            }
-        }
-    }
-    let mut out: Vec<crate::corsair::Commander> = unreachable
-        .into_iter()
-        .map(|(pid, name)| crate::corsair::Commander {
-            name: name.into(),
-            product_id: pid,
-            error: Some(crate::corsair::CONTROL_PART_OFF.into()),
-            ..Default::default()
-        })
-        .collect();
-    if found.is_empty() {
-        return out;
-    }
-    let icue = crate::corsair::icue_running();
-    out.extend(found.into_iter().map(|part| {
-        let mut c = if icue {
-            crate::corsair::Commander {
-                name: part.name.into(),
-                product_id: part.product_id,
-                error: Some("iCUE is running. Close iCUE (from its tray icon) so FreeTheInput can read this controller.".into()),
-                ..Default::default()
-            }
-        } else {
-            match api.open_path(&part.path) {
-                Ok(mut dev) => {
-                    // Whether this one needed waking last time (then it's
-                    // woken straight away, not tried asleep first).
-                    static WAKE: OnceLock<Mutex<std::collections::HashMap<String, bool>>> =
-                        OnceLock::new();
-                    let wake = WAKE.get_or_init(|| Mutex::new(Default::default()));
-                    let first = wake
-                        .lock()
-                        .ok()
-                        .and_then(|w| w.get(&part.key).copied())
-                        .unwrap_or(false);
-                    let c = crate::corsair::read_status(
-                        &mut dev,
-                        part.name,
-                        part.product_id,
-                        part.has_pump,
-                        first,
-                    );
-                    if c.error.is_none() {
-                        if let Ok(mut w) = wake.lock() {
-                            w.insert(part.key.clone(), c.woke);
-                        }
-                    }
-                    c
-                }
-                Err(e) => crate::corsair::Commander {
-                    name: part.name.into(),
-                    product_id: part.product_id,
-                    error: Some(format!("Couldn't open it: {e}")),
-                    ..Default::default()
-                },
-            }
-        };
-        c.key = part.key;
-        c
-    }));
-    out
-}
-
 /// Every keyboard and mouse collection the system lists, any make (see
 /// inputs.rs). Only lists them; nothing is opened.
 pub fn hid_inputs() -> Vec<crate::inputs::Collection> {
@@ -446,7 +149,7 @@ fn input_collections(api: &HidApi) -> Vec<crate::inputs::Collection> {
         .collect()
 }
 
-/// A Logitech device FreeTheInput can light.
+/// A Logitech device FreeTheInput can change something on.
 #[derive(Debug, Clone)]
 pub struct Found {
     pub path: CString,
@@ -456,20 +159,13 @@ pub struct Found {
     /// HID++ kind: 0 keyboard, 3 mouse, ...
     pub kind: u8,
     pub via_receiver: bool,
-    pub lighting: Option<LightingCaps>,
     pub dpi: Option<DpiCaps>,
     /// Button spy (0x8110), for mice with built-in profiles.
     pub buttons: Option<ButtonCaps>,
     /// Wireless status feature (0x1D4B): says when the device reconnects.
     pub status_index: Option<u8>,
-    /// RGB Effects (0x8071), on any device: used to keep its lights on even
-    /// when its colors come from elsewhere (OpenRGB).
-    pub rgb_index: Option<u8>,
     /// G-keys on keyboards.
     pub gkeys: Option<GkeyCaps>,
-    /// Per-key lighting (0x8081) on keyboards: feature index and the zones
-    /// it has. Used for reactive lighting.
-    pub per_key: Option<(u8, Vec<u8>)>,
     /// Battery feature and its index, on wireless devices.
     pub battery: Option<(hidpp::BatteryFeature, u8)>,
 }
@@ -528,14 +224,6 @@ fn slot_of(id: &str, count: u8) -> Option<u8> {
     (0..count).find(|s| button_id(*s) == id)
 }
 
-/// A device's lighting feature and its zones.
-#[derive(Debug, Clone)]
-pub struct LightingCaps {
-    pub feature: LedFeature,
-    pub index: u8,
-    pub zones: Vec<LedZone>,
-}
-
 /// A mouse's DPI, polling-rate and built-in-profile features.
 #[derive(Debug, Clone)]
 pub struct DpiCaps {
@@ -588,7 +276,7 @@ impl Cache {
     }
 }
 
-/// Finds Logitech devices with lighting FreeTheInput can control.
+/// Finds Logitech devices FreeTheInput can change something on.
 /// Re-asks the devices when forced, when something was plugged in or
 /// unplugged, or (every 30 s at most) when a receiver had no awake device.
 pub fn scan(cache: &Mutex<Cache>, force: bool) -> (Vec<Found>, String) {
@@ -701,32 +389,7 @@ fn probe_slot(
         None => (iface.product.clone(), 0xFF),
     };
     let is_mouse = matches!(kind, 3..=5);
-    let lighting = if let Some(i) = dev.feature_index(feature::COLOR_LED_EFFECTS)? {
-        Some((LedFeature::ColorLedEffects, i, dev.led_zones(i)?))
-    } else if let (true, Some(i)) = (
-        is_mouse || kind == 0,
-        dev.feature_index(feature::RGB_EFFECTS)?,
-    ) {
-        // Mice and keyboards (the G915 X shows fixed colors and effects
-        // this way once software has control). Events 5, as G HUB uses on
-        // both the G903 and the G915 X.
-        Some((
-            LedFeature::RgbEffects { events: 5 },
-            i,
-            dev.rgb_clusters(i)?,
-        ))
-    } else {
-        None
-    }
-    .filter(|(_, _, zones)| !zones.is_empty())
-    .map(|(feature, index, zones)| LightingCaps {
-        feature,
-        index,
-        zones,
-    });
-
     let status_index = dev.feature_index(feature::WIRELESS_STATUS)?;
-    let rgb_index = dev.feature_index(feature::RGB_EFFECTS)?;
     let gkeys = match dev.feature_index(feature::GKEYS)? {
         Some(i) if !is_mouse => match dev.gkey_count(i) {
             Ok(n) if n > 0 => Some(GkeyCaps {
@@ -783,15 +446,7 @@ fn probe_slot(
         _ => None,
     };
 
-    let per_key = match (kind, dev.feature_index(feature::PER_KEY_LIGHTING_V2)?) {
-        (0, Some(index)) => match dev.per_key_zones(index) {
-            Ok(zones) if !zones.is_empty() => Some((index, zones)),
-            _ => None,
-        },
-        _ => None,
-    };
-
-    if lighting.is_none() && dpi.is_none() && rgb_index.is_none() && gkeys.is_none() {
+    if dpi.is_none() && gkeys.is_none() {
         return Ok(None);
     }
     let battery = if let Some(i) = dev.feature_index(feature::UNIFIED_BATTERY)? {
@@ -813,13 +468,10 @@ fn probe_slot(
         },
         kind,
         via_receiver: iface.receiver,
-        lighting,
         dpi,
         buttons,
         status_index,
-        rgb_index,
         gkeys,
-        per_key,
         battery,
     }))
 }
@@ -874,134 +526,6 @@ pub fn read_batteries(found: &[Found]) -> bool {
         }
     }
     changed
-}
-
-/// What "keep lights on" last set on each device (key → on).
-fn lights_set() -> &'static Mutex<HashMap<String, bool>> {
-    static S: OnceLock<Mutex<HashMap<String, bool>>> = OnceLock::new();
-    S.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-/// Devices whose lights are kept on: (path, slot, RGB Effects index).
-fn lights_targets() -> &'static Mutex<Vec<(CString, u8, u8)>> {
-    static T: OnceLock<Mutex<Vec<(CString, u8, u8)>>> = OnceLock::new();
-    T.get_or_init(|| Mutex::new(Vec::new()))
-}
-
-/// Forgets what "keep lights on" set, so it's set again (after a wake).
-pub fn forget_lights_on() {
-    if let Ok(mut s) = lights_set().lock() {
-        s.clear();
-    }
-}
-
-/// Takes (or gives back) the power modes of a device's lights and, when
-/// taking them, sets full lighting. Keeps the other control flags as they
-/// are, so lighting set by OpenRGB isn't disturbed.
-fn set_lights_on(dev: &mut HidppDevice, rgb: u8, on: bool) -> Result<(), hidpp::Error> {
-    let (control, events) = dev.rgb_sw_control(rgb)?;
-    let want = if on {
-        control | hidpp::RGB_POWER_MODES
-    } else {
-        control & !hidpp::RGB_POWER_MODES
-    };
-    if want != control {
-        dev.set_rgb_sw_control(rgb, want, events)?;
-    }
-    if on {
-        dev.set_rgb_power_mode(rgb, hidpp::RGB_FULL)?;
-    }
-    Ok(())
-}
-
-/// "Keep lights on": stops Logitech mice and keyboards from dimming and
-/// turning their lights off when idle (or hands that back to them).
-pub fn keep_lights_on(found: &[Found], on: bool) -> Vec<String> {
-    hidpp::KEEP_LIGHTS_ON.store(on, Ordering::SeqCst);
-    let targets: Vec<&Found> = found.iter().filter(|f| f.rgb_index.is_some()).collect();
-    if let Ok(mut t) = lights_targets().lock() {
-        *t = if on {
-            targets
-                .iter()
-                .filter_map(|f| Some((f.path.clone(), f.slot, f.rgb_index?)))
-                .collect()
-        } else {
-            Vec::new()
-        };
-    }
-    let mut lines = Vec::new();
-    let todo: Vec<&Found> = targets
-        .into_iter()
-        .filter(|f| {
-            lights_set()
-                .lock()
-                .ok()
-                .and_then(|s| s.get(&f.key()).copied())
-                != Some(on)
-        })
-        .collect();
-    if todo.is_empty() {
-        return lines;
-    }
-    let Ok(api) = api() else { return lines };
-    for f in todo {
-        let Some(rgb) = f.rgb_index else { continue };
-        let Ok(d) = api.open_path(&f.path) else {
-            continue;
-        };
-        let mut t = HidTransport(d);
-        let mut dev = HidppDevice {
-            transport: &mut t,
-            index: f.slot,
-            timeout: APPLY_TIMEOUT,
-        };
-        match set_lights_on(&mut dev, rgb, on) {
-            Ok(()) => {
-                if let Ok(mut s) = lights_set().lock() {
-                    s.insert(f.key(), on);
-                }
-                if on {
-                    lines.push(format!("{}: lights kept on", f.name));
-                }
-            }
-            // Asleep: tried again at the next send.
-            Err(e) => lines.push(format!("{}: couldn't keep lights on ({e})", f.name)),
-        }
-    }
-    lines
-}
-
-/// While "keep lights on" is on, sets full lighting again every 20 s, in
-/// case a device or another program (OpenRGB) changed it.
-pub fn spawn_keep_lights_on() {
-    let _ = thread::Builder::new()
-        .name("keep-lights-on".into())
-        .spawn(|| loop {
-            thread::sleep(Duration::from_secs(20));
-            if !hidpp::KEEP_LIGHTS_ON.load(Ordering::SeqCst) {
-                continue;
-            }
-            let targets = lights_targets()
-                .lock()
-                .map(|t| t.clone())
-                .unwrap_or_default();
-            for (path, slot, rgb) in targets {
-                let Ok(api) = api() else { break };
-                let Ok(d) = api.open_path(&path) else {
-                    continue;
-                };
-                let mut t = HidTransport(d);
-                let mut dev = HidppDevice {
-                    transport: &mut t,
-                    index: slot,
-                    timeout: PROBE_TIMEOUT,
-                };
-                if dev.set_rgb_power_mode(rgb, hidpp::RGB_FULL).is_err() {
-                    // Control was lost (e.g. it reconnected): take it again.
-                    let _ = set_lights_on(&mut dev, rgb, true);
-                }
-            }
-        });
 }
 
 /// A keyboard whose G-keys FreeTheInput handles: path, slot, its G-keys, and
@@ -1459,225 +983,6 @@ fn spawn_gkey_listener(
         });
 }
 
-/// Sends lighting to Logitech devices. `skip(key, request)` says whether a
-/// device already shows this request (so it isn't restarted for nothing);
-/// `done(key, request)` records a successful send.
-pub fn apply(
-    found: &[Found],
-    mouse: LightingRequest,
-    keyboard: LightingRequest,
-    skip: &dyn Fn(&str, &LightingRequest) -> bool,
-    done: &dyn Fn(String, LightingRequest),
-) -> Vec<String> {
-    let mut lines = Vec::new();
-    if found.is_empty() {
-        return lines;
-    }
-    let api = match api() {
-        Ok(api) => api,
-        Err(e) => return vec![format!("Logitech: {e}")],
-    };
-    let paths: BTreeSet<&CString> = found.iter().map(|f| &f.path).collect();
-    for path in paths {
-        let mut t = match api.open_path(path) {
-            Ok(d) => HidTransport(d),
-            Err(e) => {
-                lines.push(format!("Logitech: couldn't open the receiver/device ({e})"));
-                continue;
-            }
-        };
-        for f in found.iter().filter(|f| &f.path == path) {
-            let Some(lighting) = &f.lighting else {
-                continue;
-            };
-            let (req, kind) = if f.is_mouse() {
-                (mouse, "mouse")
-            } else if f.is_keyboard() {
-                (keyboard, "keyboard")
-            } else {
-                continue;
-            };
-            let key = f.key();
-            if skip(&key, &req) {
-                lines.push(format!("{} ({kind}): unchanged", f.name));
-                continue;
-            }
-            // Reactive and Spectrum wave on a per-key keyboard: FreeTheInput
-            // draws them (the keyboard's own versions don't run under
-            // software control).
-            let drawn = match req.look {
-                Look::Reactive => Some((
-                    reactive::Anim::Ripple,
-                    "Reactive (key presses ripple across the keyboard)",
-                )),
-                Look::Spectrum => Some((reactive::Anim::Wave, "Spectrum wave (drawn key by key)")),
-                _ => None,
-            };
-            if let (Some((anim, what)), true) = (drawn, f.is_keyboard()) {
-                if let (Some((per_key_index, zones)), LedFeature::RgbEffects { .. }, true) =
-                    (&f.per_key, lighting.feature, reactive::available(anim))
-                {
-                    forget_lighting(&key);
-                    let target = reactive::Target {
-                        path: f.path.clone(),
-                        slot: f.slot,
-                        rgb_index: lighting.index,
-                        per_key_index: *per_key_index,
-                        zones: zones.clone(),
-                    };
-                    let note = reactive::start(&key, target, reactive::Style::from_request(&req));
-                    done(key, req);
-                    lines.push(match note {
-                        None => format!("{} ({kind}, direct): {what}", f.name),
-                        Some(n) => format!("{} ({kind}, direct): {n}", f.name),
-                    });
-                    continue;
-                }
-            }
-            let was_drawing = reactive::stop(&key);
-            let mut dev = HidppDevice {
-                transport: &mut t,
-                index: f.slot,
-                timeout: APPLY_TIMEOUT,
-            };
-            if was_drawing {
-                // The keyboard was showing per-key frames: hand its lighting
-                // back for a moment, so it drops them before the new effect
-                // (apply_lighting takes control again).
-                if let LedFeature::RgbEffects { .. } = lighting.feature {
-                    let _ = dev.set_rgb_sw_control(lighting.index, 0, 0);
-                }
-            }
-            match hidpp::apply_lighting(
-                &mut dev,
-                lighting.feature,
-                lighting.index,
-                &lighting.zones,
-                &req,
-            ) {
-                Ok(what) => {
-                    remember_lighting(&key, f, lighting, req);
-                    done(key, req);
-                    lines.push(format!("{} ({kind}, direct): {what}", f.name));
-                }
-                Err(e) => lines.push(format!(
-                    "{} ({kind}, direct): couldn't set lighting ({e})",
-                    f.name
-                )),
-            }
-        }
-    }
-    lines
-}
-
-/// Lighting last shown on a directly controlled device.
-struct Shown {
-    path: CString,
-    slot: u8,
-    caps: LightingCaps,
-    req: LightingRequest,
-}
-
-/// Lighting last shown on each device (by device key), re-sent now and then
-/// in case the device went back to its own lighting.
-fn shown_lighting() -> &'static Mutex<HashMap<String, Shown>> {
-    static S: OnceLock<Mutex<HashMap<String, Shown>>> = OnceLock::new();
-    S.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-fn remember_lighting(key: &str, f: &Found, caps: &LightingCaps, req: LightingRequest) {
-    if let Ok(mut shown) = shown_lighting().lock() {
-        shown.insert(
-            key.to_string(),
-            Shown {
-                path: f.path.clone(),
-                slot: f.slot,
-                caps: caps.clone(),
-                req,
-            },
-        );
-    }
-}
-
-fn forget_lighting(key: &str) {
-    if let Ok(mut shown) = shown_lighting().lock() {
-        shown.remove(key);
-    }
-}
-
-/// How often lighting is checked and re-sent.
-const LIGHTING_REFRESH: Duration = Duration::from_secs(30);
-
-/// Whether a lighting request is re-sent every time (it looks the same when
-/// re-sent), or only when the device has taken its lighting back (re-sending
-/// an animation would restart it, which shows).
-fn resend_always(req: &LightingRequest) -> bool {
-    matches!(req.look, Look::Static | Look::Reactive | Look::Off)
-}
-
-/// Keeps RGB Effects devices (such as the G915 X) showing FreeTheInput's
-/// lighting: every 30 s, a still color is sent again, and an animation is
-/// sent again if the device no longer lets software control its lighting
-/// (it went back to its own effect, or reset).
-pub fn spawn_lighting_refresh() {
-    let _ = thread::Builder::new()
-        .name("lighting-refresh".into())
-        .spawn(|| loop {
-            thread::sleep(LIGHTING_REFRESH);
-            let targets: Vec<(String, CString, u8, LightingCaps, LightingRequest)> =
-                shown_lighting()
-                    .lock()
-                    .map(|s| {
-                        s.iter()
-                            .filter(|(_, v)| {
-                                matches!(v.caps.feature, LedFeature::RgbEffects { .. })
-                            })
-                            .map(|(k, v)| {
-                                (k.clone(), v.path.clone(), v.slot, v.caps.clone(), v.req)
-                            })
-                            .collect()
-                    })
-                    .unwrap_or_default();
-            for (key, path, slot, caps, req) in targets {
-                // Holding the HID lock: lighting isn't being applied right
-                // now. Only re-send if this is still what the device should
-                // show; it may have been changed while this waited, and
-                // sending the old look would undo the new one.
-                let Ok(api) = api() else { break };
-                let current = shown_lighting()
-                    .lock()
-                    .map(|s| s.get(&key).map(|v| v.req) == Some(req))
-                    .unwrap_or(false);
-                if !current {
-                    continue;
-                }
-                let Ok(d) = api.open_path(&path) else {
-                    continue;
-                };
-                let mut t = HidTransport(d);
-                let mut dev = HidppDevice {
-                    transport: &mut t,
-                    index: slot,
-                    timeout: PROBE_TIMEOUT,
-                };
-                let lost = match dev.rgb_sw_control(caps.index) {
-                    Ok((control, _)) => control & hidpp::RGB_ALL_CLUSTERS == 0,
-                    // Asleep or gone: try again next time.
-                    Err(_) => continue,
-                };
-                if lost || resend_always(&req) {
-                    let _ = hidpp::apply_lighting(
-                        &mut dev,
-                        caps.feature,
-                        caps.index,
-                        &caps.zones,
-                        &req,
-                    );
-                }
-            }
-        });
-}
-
 /// The DPI each mouse was at when a profile was left: (mouse key, profile
 /// id) → (the profile's DPI then, the mouse's DPI).
 type LeftAt = HashMap<(String, String), (u32, u32)>;
@@ -1775,26 +1080,22 @@ fn controlled() -> &'static Mutex<HashMap<String, Controlled>> {
 /// Sends DPI, polling rate and button capture to Logitech mice. Only when
 /// `takeover` is on: the mouse is switched from its built-in profile to
 /// computer control. Turning takeover off hands control back.
-///
-/// Switching modes can clear a mouse's lights, so the keys of mice that
-/// switched are returned: their lighting must be sent again.
 pub fn apply_host(
     found: &[Found],
     req: &HostRequest,
     sent: &Mutex<HashMap<String, HostRequest>>,
-) -> (Vec<String>, Vec<String>) {
+) -> Vec<String> {
     let mut lines = Vec::new();
-    let mut switched = Vec::new();
     let targets: Vec<&Found> = found
         .iter()
         .filter(|f| f.is_mouse() && f.dpi.is_some())
         .collect();
     if targets.is_empty() {
-        return (lines, switched);
+        return lines;
     }
     let api = match api() {
         Ok(api) => api,
-        Err(e) => return (vec![format!("Logitech: {e}")], switched),
+        Err(e) => return vec![format!("Logitech: {e}")],
     };
     for f in targets {
         let Some(caps) = &f.dpi else { continue };
@@ -1842,10 +1143,7 @@ pub fn apply_host(
             Ok((String::new(), false))
         };
         match result {
-            Ok((what, did_switch)) => {
-                if did_switch {
-                    switched.push(key.clone());
-                }
+            Ok((what, _switched)) => {
                 if let Ok(mut m) = sent.lock() {
                     m.insert(sent_key, req.clone());
                 }
@@ -1859,7 +1157,7 @@ pub fn apply_host(
             )),
         }
     }
-    (lines, switched)
+    lines
 }
 
 fn take_over(
@@ -2290,87 +1588,6 @@ pub fn diagnostics() -> String {
     for o in others {
         let _ = writeln!(out, "{}", o.trim_end());
     }
-    let _ = writeln!(out, "\nCorsair Commanders:");
-    let commanders = read_commanders(&api);
-    if commanders.is_empty() {
-        let _ = writeln!(out, "  none found");
-        // Everything Corsair that Windows shows, to see why.
-        let corsair: Vec<String> = api
-            .device_list()
-            .filter(|i| i.vendor_id() == crate::corsair::VENDOR_ID)
-            .map(|i| {
-                format!(
-                    "    1b1c:{:04x} if{} usage {:04x}:{:04x} {}",
-                    i.product_id(),
-                    i.interface_number(),
-                    i.usage_page(),
-                    i.usage(),
-                    i.product_string().unwrap_or("")
-                )
-            })
-            .collect();
-        if corsair.is_empty() {
-            let _ = writeln!(
-                out,
-                "  No Corsair USB device is visible at all. A Commander needs its USB cable plugged into a USB 2.0 header on the motherboard (and power from the PSU)."
-            );
-        } else {
-            let _ = writeln!(out, "  Corsair USB devices seen (not a known Commander):");
-            for c in corsair {
-                let _ = writeln!(out, "{c}");
-            }
-        }
-    }
-    for c in commanders {
-        let _ = writeln!(
-            out,
-            "  {} ({:04x}) · firmware {}",
-            c.name,
-            c.product_id,
-            if c.firmware.is_empty() {
-                "?"
-            } else {
-                &c.firmware
-            }
-        );
-        if let Some(e) = &c.error {
-            let _ = writeln!(out, "    {e}");
-        }
-        if let Some(p) = c.pump_rpm {
-            let _ = writeln!(out, "    Pump {p} rpm");
-        }
-        for f in &c.fans {
-            let _ = writeln!(
-                out,
-                "    Fan {}: {} · {} rpm",
-                f.fan,
-                if f.connected { "connected" } else { "empty" },
-                f.rpm
-            );
-        }
-        for (i, t) in c.temps.iter().enumerate() {
-            match t {
-                Some(t) => {
-                    let _ = writeln!(out, "    Temperature sensor {}: {t:.1} °C", i + 1);
-                }
-                None => {
-                    let _ = writeln!(out, "    Temperature sensor {}: not plugged in", i + 1);
-                }
-            }
-        }
-        for (i, leds) in c.rgb_ports.iter().enumerate() {
-            match leds {
-                Some(n) => {
-                    let _ = writeln!(out, "    RGB port {}: {n} LEDs", i + 1);
-                }
-                None => {
-                    let _ = writeln!(out, "    RGB port {}: nothing", i + 1);
-                }
-            }
-        }
-    }
-    corsair_details(&api, &mut out);
-    let _ = writeln!(out, "{}", crate::corsair_live::report());
     let _ = writeln!(out, "\nKeyboards and mice (any make):");
     let collections = input_collections(&api);
     for d in crate::inputs::group(&collections) {
@@ -2492,7 +1709,6 @@ pub fn diagnostics() -> String {
         }
     }
     let _ = writeln!(out, "\n{}", gkey_status());
-    let _ = writeln!(out, "{}", reactive::status());
     out
 }
 
@@ -3265,52 +2481,6 @@ fn describe_slot(out: &mut String, t: &mut HidTransport, slot: u8) {
             let _ = writeln!(out, "    features: {e}");
         }
     }
-    if let Ok(Some(led)) = dev.feature_index(feature::COLOR_LED_EFFECTS) {
-        match dev.led_zones(led) {
-            Ok(zones) => {
-                for z in zones {
-                    let effects: Vec<String> = z
-                        .effects
-                        .iter()
-                        .map(|e| format!("{}={:#04x} {}", e.index, e.id, hidpp::effect_name(e.id)))
-                        .collect();
-                    let _ = writeln!(
-                        out,
-                        "    LED zone {} ({}): {}",
-                        z.index,
-                        hidpp::zone_name(z.location),
-                        effects.join(", ")
-                    );
-                }
-            }
-            Err(e) => {
-                let _ = writeln!(out, "    LED zones: {e}");
-            }
-        }
-    }
-    if let Ok(Some(rgb)) = dev.feature_index(feature::RGB_EFFECTS) {
-        match dev.rgb_clusters(rgb) {
-            Ok(clusters) => {
-                for c in clusters {
-                    let effects: Vec<String> = c
-                        .effects
-                        .iter()
-                        .map(|e| format!("{}={:#04x} {}", e.index, e.id, hidpp::effect_name(e.id)))
-                        .collect();
-                    let _ = writeln!(
-                        out,
-                        "    RGB cluster {} ({}): {}",
-                        c.index,
-                        hidpp::zone_name(c.location),
-                        effects.join(", ")
-                    );
-                }
-            }
-            Err(e) => {
-                let _ = writeln!(out, "    RGB clusters: {e}");
-            }
-        }
-    }
     if let Ok(Some(dpi)) = dev.feature_index(feature::ADJUSTABLE_DPI) {
         match (dev.dpi_range(dpi), dev.dpi(dpi)) {
             (Ok(r), Ok(now)) => {
@@ -3355,30 +2525,6 @@ fn describe_slot(out: &mut String, t: &mut HidTransport, slot: u8) {
             .unwrap_or_else(|e| e.to_string());
         let _ = writeln!(out, "    G-keys: {n} (feature index {g:#04x})");
     }
-    if let Ok(Some(rgb)) = dev.feature_index(feature::RGB_EFFECTS) {
-        let mode = match dev.rgb_power_mode(rgb) {
-            Ok(hidpp::RGB_FULL) => "full".to_string(),
-            Ok(hidpp::RGB_POWER_SAVE) => "power save (dimmed)".to_string(),
-            Ok(hidpp::RGB_POWER_OFF) => "off (asleep)".to_string(),
-            Ok(m) => format!("mode {m}"),
-            Err(e) => e.to_string(),
-        };
-        let control = match dev.rgb_sw_control(rgb) {
-            Ok((c, e)) => format!("software control {c:#04x}, events {e:#04x}"),
-            Err(e) => e.to_string(),
-        };
-        let _ = writeln!(out, "    Lights power: {mode}; {control}");
-    }
-    if let Ok(Some(pk)) = dev.feature_index(feature::PER_KEY_LIGHTING_V2) {
-        let line = match dev.per_key_zones(pk) {
-            Ok(z) => format!("{} zones", z.len()),
-            Err(e) => e.to_string(),
-        };
-        let _ = writeln!(
-            out,
-            "    Per-key lighting: {line} (feature index {pk:#04x})"
-        );
-    }
     for (id, kind) in [
         (feature::UNIFIED_BATTERY, hidpp::BatteryFeature::Unified),
         (feature::BATTERY_STATUS, hidpp::BatteryFeature::Status),
@@ -3412,10 +2558,7 @@ fn describe_slot(out: &mut String, t: &mut HidTransport, slot: u8) {
             feature::RGB_EFFECTS,
             "RGB effects (0x8071): lighting for mice and keyboards",
         ),
-        (
-            feature::PER_KEY_LIGHTING_V2,
-            "Per-key lighting (0x8081): used for Reactive",
-        ),
+        (feature::PER_KEY_LIGHTING_V2, "Per-key lighting (0x8081)"),
         (
             feature::ONBOARD_PROFILES,
             "Onboard profiles (0x8100): present",
@@ -3447,33 +2590,9 @@ fn describe_slot(out: &mut String, t: &mut HidTransport, slot: u8) {
     }
 }
 
-/// "g903" from "G903 LIGHTSPEED Wireless Gaming Mouse" or "Logitech G903
-/// HERO". Used so the same device isn't controlled twice (directly and
-/// through OpenRGB).
-pub fn model_token(name: &str) -> Option<String> {
-    name.split(|c: char| !c.is_ascii_alphanumeric())
-        .map(|w| w.to_ascii_lowercase())
-        .find(|w| w.len() >= 3 && w.starts_with('g') && w[1..].chars().all(|c| c.is_ascii_digit()))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn only_still_lighting_is_resent_every_time() {
-        let req = |look| LightingRequest {
-            look,
-            rgb: [1, 2, 3],
-            brightness: 100,
-            speed: 50,
-        };
-        assert!(resend_always(&req(Look::Static)));
-        assert!(resend_always(&req(Look::Off)));
-        assert!(!resend_always(&req(Look::Breathing)));
-        assert!(!resend_always(&req(Look::Spectrum)));
-        assert!(!resend_always(&req(Look::Cycle)));
-    }
 
     #[test]
     fn recipes_are_read() {
@@ -3530,21 +2649,6 @@ mod tests {
     }
 
     #[test]
-    fn model_tokens_match_across_naming_styles() {
-        assert_eq!(
-            model_token("G903 LIGHTSPEED Wireless Gaming Mouse").as_deref(),
-            Some("g903")
-        );
-        assert_eq!(
-            model_token("Logitech G903 HERO Wireless Gaming Mouse (wired)").as_deref(),
-            Some("g903")
-        );
-        assert_eq!(model_token("G915 X").as_deref(), Some("g915"));
-        assert_eq!(model_token("MX Master 3S"), None);
-        assert_eq!(model_token("Gaming Mouse"), None);
-    }
-
-    #[test]
     fn button_ids_follow_g_hub_numbering() {
         assert_eq!(button_id(0), "left");
         assert_eq!(button_id(4), "side_front");
@@ -3587,16 +2691,13 @@ mod tests {
             name: "G903".into(),
             kind: 3,
             via_receiver: true,
-            lighting: None,
             dpi: Some(caps.clone()),
             buttons: Some(ButtonCaps {
                 index: spy,
                 count: 11,
             }),
             status_index: None,
-            rgb_index: None,
             gkeys: None,
-            per_key: None,
             battery: None,
         };
         let req = HostRequest {
@@ -3644,7 +2745,7 @@ mod tests {
     }
 
     #[test]
-    fn kinds_route_to_mouse_or_keyboard_lighting() {
+    fn kinds_are_mouse_or_keyboard() {
         let mut f = Found {
             path: CString::new("x").unwrap(),
             product_id: 0xC539,
@@ -3652,13 +2753,10 @@ mod tests {
             name: "G903".into(),
             kind: 3,
             via_receiver: true,
-            lighting: None,
             dpi: None,
             buttons: None,
             status_index: None,
-            rgb_index: None,
             gkeys: None,
-            per_key: None,
             battery: None,
         };
         assert!(f.is_mouse() && !f.is_keyboard());
