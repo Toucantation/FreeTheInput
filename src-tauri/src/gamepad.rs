@@ -38,6 +38,15 @@ pub fn input_id(button: &str) -> String {
     format!("pad:{button}")
 }
 
+/// A controller button's name, e.g. "LB" for "lb" (the in-game overlay).
+pub fn label(button: &str) -> String {
+    BUTTONS
+        .iter()
+        .find(|(id, _)| *id == button)
+        .map(|(_, l)| l.to_string())
+        .unwrap_or_else(|| button.to_string())
+}
+
 /// XInput's button bits, in BUTTONS' order (triggers have none).
 #[cfg_attr(not(windows), allow(dead_code))]
 const BITS: [u16; 16] = [
@@ -246,5 +255,6 @@ mod tests {
             assert!(BITS[i] != 0 || *id == "lt" || *id == "rt", "{id}");
         }
         assert_eq!(input_id("a"), "pad:a");
+        assert_eq!(label("back"), "View");
     }
 }
