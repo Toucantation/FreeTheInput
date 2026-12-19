@@ -14,4 +14,4 @@ Windows 10 and 11.
 Linux: run FreeTheInput.AppImage (you may need to mark it as executable:
 chmod +x FreeTheInput.AppImage).
 
-https://github.com/jwolf1199/FreeTheInput
+https://github.com/Toucantation/FreeTheInput

@@ -20,7 +20,7 @@ use crate::store::AppState;
 /// Sent to the window when a check finds a newer version.
 pub const EVENT: &str = "update-available";
 /// Where a portable copy's user downloads the new version.
-pub const RELEASES_PAGE: &str = "https://github.com/jwolf1199/FreeTheInput/releases/latest";
+pub const RELEASES_PAGE: &str = "https://github.com/Toucantation/FreeTheInput/releases/latest";
 /// How often a copy left running checks again.
 const EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 /// The first check waits until devices are set up.
