@@ -70,6 +70,7 @@
  * @property {KeyboardSettings} keyboard
  * @property {{bindings: Binding[]}} [controller]  What game controller buttons do (on top of the game).
  * @property {Macro[]} macros
+ * @property {{x: number, y: number} | null} [overlayPosition]  Where the in-game overlay goes for this game; none: the spot in Settings.
  */
 
 /**
@@ -81,6 +82,8 @@
  * @property {boolean} closeToTray  Closing the window keeps FreeTheInput running in the tray.
  * @property {boolean} startWithComputer  Start in the tray when you log in.
  * @property {boolean} notifyProfileChange  Show a notification when the active profile changes.
+ * @property {{x: number, y: number} | null} [overlayPosition]  Where the overlay sits, as a share (0–1) of the room on the screen; null: top-right corner.
+ * @property {boolean} [gameOverlay]  While a game is played, show its profile's macro buttons and names in a corner of the screen.
  * @property {boolean} gkeysAsFkeys  Read F13–F21 as G1–G9 while a G915 X is connected.
  * @property {boolean} [alwaysDpi]  Always use alwaysDpiValue on mice, in every profile (DPI stages and DPI buttons are left out; sniper still works).
  * @property {number} [alwaysDpiValue]  The DPI used while alwaysDpi is on.
@@ -269,7 +272,7 @@ export function newMacro(name) {
 
 /** @returns {AppSettings} */
 export function defaultSettings() {
-  return { demoDevices: true, logitechEnabled: true, logitechDpiTakeover: true, autoAddGames: true, closeToTray: true, startWithComputer: false, notifyProfileChange: true, gkeyIds: [], gkeysAsFkeys: false, alwaysDpi: false, alwaysDpiValue: 800, checkUpdates: true, installUpdates: false, keyboardLayout: null, keyboardLayouts: {} };
+  return { demoDevices: true, logitechEnabled: true, logitechDpiTakeover: true, autoAddGames: true, closeToTray: true, startWithComputer: false, notifyProfileChange: true, gameOverlay: false, overlayPosition: null, gkeyIds: [], gkeysAsFkeys: false, alwaysDpi: false, alwaysDpiValue: 800, checkUpdates: true, installUpdates: false, keyboardLayout: null, keyboardLayouts: {} };
 }
 
 /** @returns {Store} */
