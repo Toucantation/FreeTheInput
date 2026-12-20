@@ -1135,6 +1135,7 @@ name = "freetheinput"
 version = "0.1.1"
 dependencies = [
  "hidapi",
+ "semver",
  "serde",
  "serde_json",
  "tauri",

@@ -22,6 +22,8 @@ tauri-plugin-notification = "2"
 # Updates from GitHub Releases, signed (updater.rs). Only switched on in
 # release builds made with the signing key.
 tauri-plugin-updater = "2"
+# Comparing a release with a test build's version (updater.rs).
+semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # USB HID access for Logitech devices (HID++). On Linux it uses hidraw.
