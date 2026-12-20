@@ -13,6 +13,118 @@ let updateLoading = false;
 /** 'check' or 'install' while one runs. */
 let updateBusy = '';
 
+/**
+ * SHA-256 of the tester code (upper case, spaces taken out). The code
+ * itself isn't in the app. It only keeps casual users away from test
+ * builds: they're public downloads anyway.
+ */
+const TESTER_HASH = 'a678da651ee75bd67bdc612734bd7fd43c0c8b37486219c0ac506feba413a9b6';
+
+/** The tester code box: open, and what's typed. */
+const testerBox = { open: false, code: '' };
+
+/**
+ * Whether a typed code is the tester code.
+ * @param {string} code
+ */
+async function isTesterCode(code) {
+  const text = code.replace(/\s+/g, '').toUpperCase();
+  if (!text || !globalThis.crypto || !crypto.subtle) return false;
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  const hex = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  return hex === TESTER_HASH;
+}
+
+/**
+ * A branch name, as typed, to its test builds' tag: "main" → "latest-build",
+ * "feat/x" → "test-feat-x". '' if it can't be one.
+ * @param {string} branch
+ */
+export function testTag(branch) {
+  const b = branch.trim().replace(/^test-/, '');
+  if (!b) return '';
+  if (b === 'main') return 'latest-build';
+  const name = b.replace(/\//g, '-');
+  return /^[A-Za-z0-9._-]{1,100}$/.test(name) ? `test-${name}` : '';
+}
+
+/** @param {string|null|undefined} tag */
+function branchOf(tag) {
+  if (!tag) return '';
+  return tag === 'latest-build' ? 'main' : tag.replace(/^test-/, '');
+}
+
+/**
+ * Follows a branch's test builds and looks for its newest one.
+ * @param {import('../main.js').Ctx} ctx
+ * @param {string} branch
+ */
+async function followBranch(ctx, branch) {
+  const tag = testTag(branch);
+  if (!tag) {
+    toast('Type a branch name, like routinist or main.', 'error');
+    return;
+  }
+  ctx.store.settings.testChannel = tag;
+  await ctx.commit();
+  if (!api.isDesktop) return;
+  updateBusy = 'check';
+  ctx.rerender();
+  try {
+    update = await api.updateStatus(true);
+  } catch (err) {
+    toast(String(err), 'error');
+  }
+  updateBusy = '';
+  ctx.rerender();
+}
+
+/**
+ * The Test builds rows: a quiet "Tester code" link until unlocked, then
+ * which branch's test builds to follow.
+ * @param {import('../main.js').Ctx} ctx
+ * @param {import('../api.js').UpdateStatus} u
+ */
+function testerRows(ctx, u) {
+  const s = ctx.store.settings;
+  if (!s.tester) {
+    if (!testerBox.open) {
+      return '<div class="row" style="justify-content:flex-end"><button type="button" class="btn small" style="opacity:.6" data-action="tester-open">Tester code</button></div>';
+    }
+    return `
+      <div class="setting-row">
+        <div class="stack gap-4"><label class="label" for="tester-code">Tester code</label><span class="muted small">For the people making FreeTheInput: unlocks test builds.</span></div>
+        <span class="row gap-8 wrap">
+          <input id="tester-code" class="input" style="width:200px" value="${esc(testerBox.code)}" data-input="tester-typed" autocomplete="off" spellcheck="false" aria-label="Tester code">
+          <button type="button" class="btn small primary" data-action="tester-unlock">Unlock</button>
+          <button type="button" class="btn small" data-action="tester-close">Cancel</button>
+        </span>
+      </div>`;
+  }
+  const following = branchOf(s.testChannel);
+  let state = 'Off: this copy gets published releases only.';
+  if (following) {
+    if (!u.supported) state = `Following <b>${esc(following)}</b>, but this copy can't update itself (a build without the update key).`;
+    else if (u.testError) state = `Following <b>${esc(following)}</b>. ${esc(u.testError)}`;
+    else if (u.latest && u.latestIsTest) state = `Following <b>${esc(following)}</b>: test build ${esc(u.latest)} is ready (above).`;
+    else if (u.checked) state = `Following <b>${esc(following)}</b>: you have its newest test build.`;
+    else state = `Following <b>${esc(following)}</b>. Click Check now above to look.`;
+  }
+  return `
+      <div class="setting-row">
+        <div class="stack gap-4">
+          <label class="label" for="test-branch">Test builds</label>
+          <span class="muted small">Unfinished builds of a branch, for testing: they can break. This copy updates to the branch's newest test build, the same way as to releases (and takes a release when it's newer). The next release replaces a test build. Type a branch, e.g. <b>routinist</b>, or <b>main</b> for the latest build.</span>
+          <span class="small" style="color:var(--text-soft)">${state}</span>
+        </div>
+        <span class="row gap-8 wrap">
+          <input id="test-branch" class="input" style="width:180px" placeholder="branch" value="${esc(following)}" data-change="test-branch" autocomplete="off" spellcheck="false" aria-label="Branch to follow">
+          ${following ? '<button type="button" class="btn small" data-action="test-stop">Stop</button>' : '<button type="button" class="btn small primary" data-action="test-follow">Follow</button>'}
+          <button type="button" class="btn small" data-action="tester-forget" title="Hide Test builds again">Lock</button>
+        </span>
+      </div>`;
+}
+
 /** Reads the update status again next time Settings is drawn (a check found something). */
 export function forgetUpdateStatus() {
   update = null;
@@ -51,7 +163,7 @@ function updateRows(ctx) {
   } else if (updateBusy === 'install') {
     line = `Downloading version ${esc(u.latest || '')}… FreeTheInput restarts when it's installed.`;
   } else if (u.latest) {
-    line = `<b>Version ${esc(u.latest)} is available.</b>${u.notes ? ` ${esc(u.notes.length > 300 ? `${u.notes.slice(0, 300)}…` : u.notes)}` : ''}`;
+    line = `<b>${u.latestIsTest ? 'Test build' : 'Version'} ${esc(u.latest)} is available.</b>${u.notes ? ` ${esc(u.notes.length > 300 ? `${u.notes.slice(0, 300)}…` : u.notes)}` : ''}`;
     button = u.portable
       ? `<a class="btn small primary" href="${esc(u.page)}" data-external>Download it</a>`
       : '<button type="button" class="btn small primary" data-action="update-install">Update and restart</button>';
@@ -69,7 +181,7 @@ function updateRows(ctx) {
   return `
           <div class="setting-row">
             <div class="stack gap-4">
-              <span class="label">Version ${esc(u.current)}</span>
+              <span class="label">Version ${esc(u.current)}${u.current.includes('-') ? ' <span class="badge grey">Test build</span>' : ''}</span>
               <span class="muted small">${line}</span>
             </div>
             ${button}
@@ -88,7 +200,8 @@ function updateRows(ctx) {
               <span class="muted small">Installs a new version as soon as it's found, and FreeTheInput restarts by itself. Off: you choose when, here.</span>
             </div>
             ${toggle({ action: 'update-auto-install', checked: s.installUpdates === true, labelledBy: 'upd-install-l', disabled: !u.supported || s.checkUpdates === false })}
-          </div>`}`;
+          </div>`}
+          ${testerRows(ctx, u)}`;
 }
 /** Last Logitech diagnostics report, shown until the app is closed. */
 let diagnostics = '';
@@ -358,6 +471,54 @@ export const settingsView = {
         update = await api.updateStatus(false).catch(() => update);
       }
       updateBusy = '';
+      ctx.rerender();
+    },
+    'tester-open'(_el, ctx) {
+      testerBox.open = true;
+      testerBox.code = '';
+      ctx.rerender();
+      const box = document.getElementById('tester-code');
+      if (box) box.focus();
+    },
+    'tester-close'(_el, ctx) {
+      testerBox.open = false;
+      testerBox.code = '';
+      ctx.rerender();
+    },
+    'tester-typed'(el) {
+      testerBox.code = el instanceof HTMLInputElement ? el.value : '';
+    },
+    async 'tester-unlock'(_el, ctx) {
+      if (!(await isTesterCode(testerBox.code))) {
+        toast("That code isn't right.", 'error');
+        return;
+      }
+      testerBox.open = false;
+      testerBox.code = '';
+      ctx.store.settings.tester = true;
+      await ctx.commit();
+      toast('Test builds unlocked.');
+    },
+    async 'tester-forget'(_el, ctx) {
+      ctx.store.settings.tester = false;
+      ctx.store.settings.testChannel = null;
+      update = null;
+      await ctx.commit();
+    },
+    async 'test-branch'(el, ctx) {
+      // Typing a branch and pressing Enter follows it.
+      const input = /** @type {HTMLInputElement} */ (el);
+      if (!input.value.trim()) return;
+      await followBranch(ctx, input.value);
+    },
+    async 'test-follow'(_el, ctx) {
+      const input = /** @type {HTMLInputElement|null} */ (document.getElementById('test-branch'));
+      await followBranch(ctx, input ? input.value : '');
+    },
+    async 'test-stop'(_el, ctx) {
+      ctx.store.settings.testChannel = null;
+      await ctx.commit();
+      update = await api.updateStatus(false).catch(() => update);
       ctx.rerender();
     },
     async 'update-auto-check'(_el, ctx) {
