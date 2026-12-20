@@ -3,6 +3,7 @@
 
 import * as api from './api.js';
 import { esc, toast } from './ui.js';
+import { ROUTINIST_ID, ensureRoutinist } from './model.js';
 import { devicesView } from './views/devices.js';
 import { profileView } from './views/profile.js';
 import { dpiView } from './views/dpi.js';
@@ -78,6 +79,8 @@ const ctx = {
     else location.hash = hash;
   },
   profile() {
+    // The Routinist is edited like a profile (Map Keybinds) but isn't one.
+    if (ctx.params.id === ROUTINIST_ID) return ensureRoutinist(ctx.store);
     return ctx.store.profiles.find((p) => p.id === ctx.params.id);
   },
 };
@@ -244,6 +247,11 @@ function render() {
   // A profile route for a profile that no longer exists goes home.
   if (ctx.params.id && !ctx.profile()) {
     location.hash = '#/devices';
+    return;
+  }
+  // The Routinist only has Map Keybinds.
+  if (ctx.params.id === ROUTINIST_ID && currentView !== keybindsView) {
+    location.hash = `#/profile/${ROUTINIST_ID}/keybinds`;
     return;
   }
 

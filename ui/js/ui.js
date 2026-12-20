@@ -92,6 +92,16 @@ export function toggle(o) {
 }
 
 /**
+ * An (i) that shows a short explanation on hover or keyboard focus.
+ * @param {string} id  Unique on the page.
+ * @param {string} text  Plain words; HTML is allowed.
+ * @param {string} [label]  What it's about, for screen readers.
+ */
+export function infoTip(id, text, label = 'What does this do?') {
+  return `<span class="info-tip"><button type="button" aria-label="${esc(label)}" aria-describedby="${id}">${icon('info', 18)}</button><span class="tip-pop" role="tooltip" id="${id}">${text}</span></span>`;
+}
+
+/**
  * A row of connected options where one is selected.
  * @param {{action: string, value: string|number, options: {value: string|number, label: string}[], label?: string, labelledBy?: string}} o
  */

@@ -101,6 +101,7 @@
  * @property {Profile[]} profiles
  * @property {Macro[]} sharedMacros
  * @property {AppSettings} settings
+ * @property {Profile|null} [routinist]  Keys set the same way in most profiles: kept like a profile, never in the list or active. Applying it to a profile copies only what's set in it.
  */
 
 /**
@@ -420,6 +421,8 @@ export function setMacroProfiles(store, macroId, ids) {
   }
 
   let reset = 0;
+  // The Routinist only uses macros shared with every profile.
+  if (ids !== 'all' && store.routinist) clearMacroUsageIn(store.routinist, macroId);
   for (const p of store.profiles) {
     if (keep.includes(p.id)) continue;
     for (const list of [p.mouse.bindings, p.keyboard.remaps, controllerBindings(p)]) {
@@ -514,7 +517,7 @@ export function keyName(e) {
 export function macroUsage(store, macroId, mouseButtons) {
   /** @type {string[]} */
   const uses = [];
-  for (const p of store.profiles) {
+  for (const p of [...store.profiles, ...(store.routinist ? [store.routinist] : [])]) {
     for (const b of p.mouse.bindings) {
       if (b.action.type === 'macro' && b.action.id === macroId) {
         const btn = mouseButtons.find((m) => m.id === b.input);
@@ -542,7 +545,7 @@ export function macroUsage(store, macroId, mouseButtons) {
  * @param {string} macroId
  */
 export function clearMacroUsage(store, macroId) {
-  for (const p of store.profiles) {
+  for (const p of [...store.profiles, ...(store.routinist ? [store.routinist] : [])]) {
     for (const list of [p.mouse.bindings, p.keyboard.remaps, controllerBindings(p)]) {
       for (const b of [...list]) {
         if (b.action.type === 'macro' && b.action.id === macroId) setBinding(list, b.input, { type: 'default' });
@@ -663,4 +666,142 @@ export function shortName(name) {
   // "G903" or "G PRO" names a model; "Maker" or "BlackWidow" alone may not.
   if (kept.length < 2 && !/\d/.test(kept[0])) return name.trim();
   return kept.join(' ');
+}
+
+/** Id of the Routinist (store.routinist), used in its address too. */
+export const ROUTINIST_ID = 'routinist';
+
+/** @typedef {'mouse'|'keyboard'|'controller'} BindKind */
+/** @type {BindKind[]} */
+export const BIND_KINDS = ['mouse', 'keyboard', 'controller'];
+
+/**
+ * The Routinist, made (empty) the first time it's needed. It isn't saved
+ * until something is changed in it.
+ * @param {Store} store
+ * @returns {Profile}
+ */
+export function ensureRoutinist(store) {
+  if (!store.routinist) {
+    const r = newProfile('Routinist');
+    r.id = ROUTINIST_ID;
+    store.routinist = r;
+  }
+  return store.routinist;
+}
+
+/**
+ * A profile's list of what one kind of input does.
+ * @param {Profile} p
+ * @param {BindKind} kind
+ */
+export function bindingsOf(p, kind) {
+  if (kind === 'mouse') return p.mouse.bindings;
+  if (kind === 'keyboard') return p.keyboard.remaps;
+  return controllerBindings(p);
+}
+
+/**
+ * What's set in the Routinist: the buttons and keys it changes, by kind.
+ * @param {Store} store
+ * @returns {{kind: BindKind, binding: Binding}[]}
+ */
+export function routinistKeys(store) {
+  const r = store.routinist;
+  if (!r) return [];
+  return BIND_KINDS.flatMap((kind) => bindingsOf(r, kind).map((binding) => ({ kind, binding })));
+}
+
+/**
+ * A button's or key's name, e.g. "Side button (forward)", "Key Caps Lock",
+ * "Controller A".
+ * @param {BindKind} kind
+ * @param {string} input
+ * @param {{id: string, label: string}[]} [mouseButtons]  The mouse's own names, if known.
+ */
+export function inputName(kind, input, mouseButtons = []) {
+  if (kind === 'keyboard') return `Key ${codeLabel(input)}`;
+  if (kind === 'controller') {
+    const c = CONTROLLER_BUTTONS.find((x) => x.id === input);
+    return `Controller ${c ? c.label : input}`;
+  }
+  const b = mouseButtons.find((x) => x.id === input) || DEFAULT_MOUSE_BUTTONS.find((x) => x.id === input);
+  return b ? b.label : input;
+}
+
+/**
+ * Whether `to` can be given a button that runs this macro: a shared macro
+ * can be added to any profile; a profile's own macro is copied with it.
+ * The Routinist only uses macros shared with every profile, since it goes
+ * into any profile.
+ * @param {Store} store
+ * @param {Profile} from
+ * @param {Profile} to
+ * @param {Action} action
+ */
+export function canCopyAction(store, from, to, action) {
+  if (action.type !== 'macro') return true;
+  const shared = store.sharedMacros.find((m) => m.id === action.id);
+  if (to.id === ROUTINIST_ID) return !!shared && !shared.profiles;
+  return !!shared || from.macros.some((m) => m.id === action.id);
+}
+
+/**
+ * Puts a copy of `binding` (one of `from`'s) into `to`, in place of what
+ * that button or key did there. A macro comes along: a shared one is shared
+ * with `to` too, a profile's own one is copied into `to` (once: a copy
+ * already there with the same name and steps is reused).
+ * @param {Store} store
+ * @param {Profile} from
+ * @param {Profile} to
+ * @param {BindKind} kind
+ * @param {Binding} binding
+ * @returns {boolean} Whether it was copied (false: its macro can't go there).
+ */
+export function copyBinding(store, from, to, kind, binding) {
+  const action = clone(binding.action);
+  if (!canCopyAction(store, from, to, action)) return false;
+  if (action.type === 'macro') {
+    const shared = store.sharedMacros.find((m) => m.id === action.id);
+    if (shared) {
+      if (shared.profiles && !shared.profiles.includes(to.id)) shared.profiles.push(to.id);
+      if (shared.hiddenIn) shared.hiddenIn = shared.hiddenIn.filter((id) => id !== to.id);
+    } else {
+      const own = from.macros.find((m) => m.id === action.id);
+      if (!own) return false;
+      const same = (/** @type {Macro} */ m) => m.name === own.name && JSON.stringify(m.steps) === JSON.stringify(own.steps);
+      let there = to.macros.find(same);
+      if (!there) {
+        there = { ...clone(own), id: uid('m') };
+        to.macros.push(there);
+      }
+      action.id = there.id;
+    }
+  }
+  const list = bindingsOf(to, kind);
+  const at = list.findIndex((b) => b.input === binding.input);
+  const copy = { input: binding.input, action, label: binding.label || null };
+  if (at >= 0) list[at] = copy;
+  else list.push(copy);
+  return true;
+}
+
+/**
+ * Applies the Routinist to a profile: each button and key set in it
+ * replaces what it does in the profile. Everything else in the profile
+ * stays as it is.
+ * @param {Store} store
+ * @param {Profile} profile
+ * @returns {{copied: number, skipped: number}}
+ */
+export function applyRoutinist(store, profile) {
+  const r = store.routinist;
+  let copied = 0;
+  let skipped = 0;
+  if (!r) return { copied, skipped };
+  for (const { kind, binding } of routinistKeys(store)) {
+    if (copyBinding(store, r, profile, kind, binding)) copied++;
+    else skipped++;
+  }
+  return { copied, skipped };
 }

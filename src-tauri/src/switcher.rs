@@ -21,7 +21,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::devices;
 use crate::games::{self, Game};
-use crate::model::{Action, Profile, Store};
+use crate::model::{Profile, Store};
 use crate::store::AppState;
 
 pub const STORE_EVENT: &str = "store-changed";
@@ -170,50 +170,28 @@ pub fn new_game<'a>(
     })
 }
 
-/// A new profile for `game`: a copy of `base` (so your usual buttons and
-/// DPI come along), named after the game, switching automatically.
-pub fn profile_for_game(
-    store: &Store,
-    base: &Profile,
-    game: &Game,
-    art: Option<String>,
-) -> Profile {
+/// A new profile for `game`: a fresh one, like a profile you add yourself,
+/// named after the game and switching automatically. It doesn't copy the
+/// profile in use: that was whatever game ran before, so its keys would
+/// carry over to an unrelated game. Your usual keys come from the
+/// Routinist, applied on the profile's page.
+pub fn profile_for_game(store: &Store, game: &Game, art: Option<String>) -> Profile {
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or(0);
-    let mut p = base.clone();
-    p.id = format!("p-game-{stamp:x}");
     let taken: Vec<&str> = store.profiles.iter().map(|x| x.name.as_str()).collect();
-    p.name = game.name.clone();
+    let mut name = game.name.clone();
     let mut n = 2;
-    while taken.contains(&p.name.as_str()) {
-        p.name = format!("{} {n}", game.name);
+    while taken.contains(&name.as_str()) {
+        name = format!("{} {n}", game.name);
         n += 1;
     }
+    let mut p = Profile::new(&format!("p-game-{stamp:x}"), &name);
     p.linked_game = Some(game.name.clone());
     p.game_path = Some(game.path.clone());
     p.auto_switch = true;
     p.art = art;
-    // The overlay's spot is the game's own: start from the usual one.
-    p.overlay_position = None;
-    // The copy's own macros get new ids, so the two profiles don't share them.
-    for (i, m) in p.macros.iter_mut().enumerate() {
-        let fresh = format!("m-game-{stamp:x}-{i}");
-        for b in p
-            .mouse
-            .bindings
-            .iter_mut()
-            .chain(p.keyboard.remaps.iter_mut())
-        {
-            if let Action::Macro { id } = &mut b.action {
-                if *id == m.id {
-                    *id = fresh.clone();
-                }
-            }
-        }
-        m.id = fresh;
-    }
     p
 }
 
@@ -226,10 +204,7 @@ fn add_game_profile(app: &AppHandle, game: &Game) -> bool {
         let Ok(mut store) = state.store.lock() else {
             return false;
         };
-        let Some(base) = store.profile(&store.active_profile_id).cloned() else {
-            return false;
-        };
-        let mut profile = profile_for_game(&store, &base, game, art);
+        let mut profile = profile_for_game(&store, game, art);
         if profile
             .art
             .as_ref()
@@ -237,19 +212,9 @@ fn add_game_profile(app: &AppHandle, game: &Game) -> bool {
         {
             profile.art = None;
         }
-        let before = store.shared_macros.clone();
-        // Shared macros deleted from the profile it copies stay deleted here,
-        // and macros shared with some profiles include the copy.
-        for m in &mut store.shared_macros {
-            if m.hidden_in.contains(&base.id) {
-                m.hidden_in.push(profile.id.clone());
-            }
-        }
-        store.share_like(&base.id, &profile.id);
         store.profiles.push(profile);
         if state.persist(&store).is_err() {
             store.profiles.pop();
-            store.shared_macros = before;
             return false;
         }
     }
@@ -746,44 +711,37 @@ mod tests {
     }
 
     #[test]
-    fn a_game_profile_copies_the_one_in_use() {
-        use crate::model::{Binding, Macro};
+    fn a_game_profile_starts_fresh() {
+        use crate::model::{Action, Binding, Macro};
         let mut store = Store::new_default();
-        let mut base = store.profiles[0].clone();
-        base.mouse.dpi_stages = vec![1200];
-        base.macros = vec![Macro {
+        // The profile in use (another game) has its own keys and macros...
+        store.profiles[0].mouse.dpi_stages = vec![1200];
+        store.profiles[0].macros = vec![Macro {
             id: "m1".into(),
             ..Macro::default()
         }];
-        base.mouse.bindings = vec![Binding {
-            input: "g6".into(),
-            action: Action::Macro { id: "m1".into() },
+        store.profiles[0].mouse.bindings = vec![Binding {
+            input: "side_front".into(),
+            action: Action::Keystroke {
+                key: "F24".into(),
+                ctrl: false,
+                shift: false,
+                alt: false,
+            },
             label: None,
         }];
-        store.profiles.push({
-            let mut p = Profile::new("x", "Beta");
-            p.color = "#000000".into();
-            p
-        });
+        store.profiles.push(Profile::new("x", "Beta"));
         let game = steam_game("Beta", "C:/Steam/steamapps/common/Beta");
-        let p = profile_for_game(
-            &store,
-            &base,
-            &game,
-            Some("data:image/jpeg;base64,AA".into()),
-        );
+        let p = profile_for_game(&store, &game, Some("data:image/jpeg;base64,AA".into()));
+        // ...which the new game's profile doesn't get.
         assert_eq!(p.name, "Beta 2");
         assert_eq!(p.linked_game.as_deref(), Some("Beta"));
         assert!(p.auto_switch);
-        assert_eq!(p.mouse.dpi_stages, vec![1200]);
-        assert_ne!(p.id, base.id);
-        assert_ne!(p.macros[0].id, "m1");
-        assert_eq!(
-            p.mouse.bindings[0].action,
-            Action::Macro {
-                id: p.macros[0].id.clone()
-            }
-        );
+        assert!(p.mouse.bindings.is_empty());
+        assert!(p.keyboard.remaps.is_empty());
+        assert!(p.macros.is_empty());
+        assert_eq!(p.mouse.dpi_stages, Profile::new("y", "Y").mouse.dpi_stages);
+        assert_ne!(p.id, store.profiles[0].id);
     }
 
     #[cfg(not(windows))]

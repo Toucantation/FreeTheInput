@@ -3,8 +3,9 @@
 // controller button does.
 
 import {
-  CONTROLLER_BUTTONS, DEFAULT_MOUSE_BUTTONS, MEDIA_FUNCTIONS, MOUSE_FUNCTIONS, controllerBindings,
-  allMacros, codeLabel, describeAction, getBinding, keyName, recognizedSummary, setBinding, shortName,
+  CONTROLLER_BUTTONS, DEFAULT_MOUSE_BUTTONS, MEDIA_FUNCTIONS, MOUSE_FUNCTIONS, ROUTINIST_ID, controllerBindings,
+  allMacros, bindingsOf, canCopyAction, codeLabel, copyBinding, describeAction, ensureRoutinist, getBinding, keyName,
+  recognizedSummary, setBinding, shortName,
 } from '../model.js';
 import { gkeyLearnHeard, gkeyLearnStart, gkeyLearnStop, onMouseButton } from '../api.js';
 import { keyboardMap, layoutKeys } from '../keyboard-layout.js';
@@ -58,7 +59,72 @@ const state = {
   searchFor: '',
   /** A key just pressed that isn't on the keyboard drawing (offered to add). */
   unplaced: '',
+  /** The "Copy to other profiles" window: the ticked profile ids, or null while closed. */
+  copyPick: /** @type {string[] | null} */ (null),
 };
+
+/**
+ * The profiles a button's setting can be copied to: every other profile,
+ * and the Routinist (first) unless it's the one being edited.
+ * @param {import('../main.js').Ctx} ctx
+ * @param {Profile} p
+ * @returns {Profile[]}
+ */
+function copyTargets(ctx, p) {
+  const others = ctx.store.profiles.filter((x) => x.id !== p.id);
+  return p.id === ROUTINIST_ID ? others : [ensureRoutinist(ctx.store), ...others];
+}
+
+/**
+ * The "Copy to other profiles" window: every other profile with a tick box
+ * and what this button does there now.
+ * @param {import('../main.js').Ctx} ctx
+ * @param {Profile} p
+ * @param {'mouse'|'keyboard'|'controller'} device
+ * @param {import('../model.js').Binding} binding
+ * @param {string} what  The button's or key's name.
+ */
+function copyPicker(ctx, p, device, binding, what) {
+  const pick = state.copyPick || [];
+  const targets = copyTargets(ctx, p);
+  const usable = targets.filter((x) => canCopyAction(ctx.store, p, x, binding.action));
+  const all = usable.length > 0 && usable.every((x) => pick.includes(x.id));
+  const doing = bindingText(ctx, p, binding);
+  const rows = targets
+    .map((x) => {
+      const routine = x.id === ROUTINIST_ID;
+      const ok = canCopyAction(ctx.store, p, x, binding.action);
+      const there = getBinding(bindingsOf(x, device), binding.input);
+      const now = there ? bindingText(ctx, x, there) : 'Default';
+      const same = !!there && JSON.stringify(there.action) === JSON.stringify(binding.action) && (there.label || null) === (binding.label || null);
+      let sub = same ? 'Already the same' : `Now: ${now}`;
+      if (!ok) sub = 'Only macros shared with every profile can go in the Routinist';
+      const on = ok && pick.includes(x.id);
+      return `<label class="share-row ${ok ? '' : 'here'}">
+          <span class="share-avatar" style="background:${routine ? 'var(--accent)' : esc(x.color)};${routine ? 'color:var(--accent-ink)' : ''}">${routine ? 'R' : esc((x.name.trim()[0] || '?').toUpperCase())}</span>
+          <span class="grow"><span class="title">${esc(routine ? 'Routinist' : x.name)}</span><span class="muted small">${esc(sub)}</span></span>
+          <input type="checkbox" class="check" data-change="copy-tick" data-value="${esc(x.id)}" ${on ? 'checked' : ''} ${ok ? '' : 'disabled'}>
+        </label>`;
+    })
+    .join('');
+  return `<div class="modal-backdrop" data-action="copy-cancel">
+      <div class="modal card" role="dialog" aria-modal="true" aria-labelledby="copy-h" data-modal data-action="inside-modal">
+        <div class="stack gap-4">
+          <h2 id="copy-h">Copy to other profiles</h2>
+          <span class="muted small">${esc(what)} will do <b style="color:#fff">${esc(doing)}</b> in the profiles you tick, in place of what it does there now. Nothing else in them changes.</span>
+        </div>
+        <div class="row between">
+          <span class="muted small">${pick.length} of ${usable.length} ticked</span>
+          <button type="button" class="btn small" data-action="copy-all" ${usable.length ? '' : 'disabled'}>${all ? 'Untick all' : 'Tick all'}</button>
+        </div>
+        <div class="share-list" data-keep-scroll>${rows}</div>
+        <div class="row gap-12" style="justify-content:flex-end">
+          <button type="button" class="btn" data-action="copy-cancel">Cancel</button>
+          <button type="button" class="btn primary" data-action="copy-save" ${pick.length ? '' : 'disabled'}>${pick.length ? `Copy to ${pick.length}` : 'Copy'}</button>
+        </div>
+      </div>
+    </div>`;
+}
 
 /**
  * The keyboard or mouse being edited: the one picked (from its card or the
@@ -237,10 +303,19 @@ function gkeyNote(ctx) {
         </div>`;
 }
 
+/**
+ * @param {import('../main.js').Ctx} ctx
+ * @param {Profile} p
+ */
+function macros(ctx, p) {
+  return allMacros(ctx.store, p);
+}
+
 /** @param {import('../main.js').Ctx} ctx */
 function context(ctx) {
   const p = /** @type {Profile} */ (ctx.profile());
   const asked = ctx.query.get('device');
+  /** @type {import('../model.js').BindKind} */
   const device = asked === 'keyboard' || asked === 'controller' ? asked : 'mouse';
   // A search typed for the other tab doesn't carry over.
   if (state.searchFor !== device) {
@@ -377,7 +452,10 @@ export const keybindsView = {
   nav: 'devices',
 
   render(ctx) {
-    const { p, device, buttons, list, input, deviceName, logitech, takeover, mouse } = context(ctx);
+    const { p, device, buttons, list, input, deviceName, takeover, mouse } = context(ctx);
+    // The Routinist isn't sent to any device, so no Logitech takeover here.
+    const routine = p.id === ROUTINIST_ID;
+    const logitech = context(ctx).logitech && !routine;
     const base = `#/profile/${encodeURIComponent(p.id)}`;
     const binding = input ? getBinding(list, input) : undefined;
     const action = binding ? binding.action : /** @type {Action} */ ({ type: 'default' });
@@ -526,7 +604,9 @@ export const keybindsView = {
                 return `<button type="button" class="option" style="min-height:48px" role="radio" aria-checked="${on}" data-action="choose-macro" data-value="${esc(macro.id)}"><span class="radio-dot"></span><span class="grow"><span class="title">${esc(macro.name)}</span>${shared ? '<span class="sub">Shared</span>' : ''}</span></button>`;
               })
               .join('')}</div>`
-          : `<div class="notice">No macros yet. <a href="${base}/macros?device=${device}">Create one in Manage Macros</a>.</div>`;
+          : routine
+            ? '<div class="notice">No macros shared with every profile yet. In a profile\'s <b>Manage Macros</b>, use <b>Share to profile…</b> then <b>Tick all</b>, and the macro shows up here.</div>'
+            : `<div class="notice">No macros yet. <a href="${base}/macros?device=${device}">Create one in Manage Macros</a>.</div>`;
       } else if (cat === 'launch') {
         panel = `
           <div class="field">
@@ -549,36 +629,41 @@ export const keybindsView = {
             <span class="muted">Now: ${esc(bindingText(ctx, p, binding))}</span>
           </div>
           ${logitech && !takeover ? '<div class="notice">Saved in this profile. Turn on <b>Control from FreeTheInput</b> to use it on your mouse.</div>' : ''}
+          ${routine ? `<span class="muted small">${binding ? 'In the Routinist: applying it to a profile sets this there.' : 'Not in the Routinist: applying it leaves this as it is in each profile.'}</span>` : ''}
           <div class="opt-grid" style="grid-template-columns:repeat(3,minmax(0,1fr))" role="radiogroup" aria-label="Action type">${cats}</div>
           ${panel}
           <div class="field">
             <label for="bind-label">Label (optional)</label>
             <input id="bind-label" class="input" placeholder="e.g. Melee" maxlength="30" value="${esc(binding && binding.label ? binding.label : '')}" data-change="label" autocomplete="off">
           </div>
-          <div class="row" style="justify-content:flex-end;padding-top:8px;border-top:1px solid var(--line)">
-            <button type="button" class="btn" data-action="reset" ${binding ? '' : 'disabled'}>${device === 'keyboard' ? 'Remove this change' : 'Reset to default'}</button>
+          ${routine && macros(ctx, p).length ? '<span class="muted small">The Routinist can use macros shared with every profile.</span>' : ''}
+          <div class="row wrap gap-8" style="justify-content:flex-end;padding-top:8px;border-top:1px solid var(--line)">
+            <button type="button" class="btn" data-action="copy-open" ${binding && binding.action.type !== 'default' ? '' : 'disabled title="Set it first"'}>${icon('copy', 16)} ${routine ? 'Copy to profiles…' : 'Copy to other profiles…'}</button>
+            <button type="button" class="btn" data-action="reset" ${binding ? '' : 'disabled'}>${routine ? 'Take out of the Routinist' : device === 'keyboard' ? 'Remove this change' : 'Reset to default'}</button>
           </div>
         </section>`;
     }
 
     return `
       ${pageHeader({
-        back: base,
-        backLabel: 'Back to Edit Profile',
-        eyebrow: `Edit Profile (${p.name})`,
+        back: routine ? '#/devices' : base,
+        backLabel: routine ? 'Back to Devices & Profiles' : 'Back to Edit Profile',
+        eyebrow: routine ? 'Routinist' : `Edit Profile (${p.name})`,
         title: 'Map Keybinds',
-        nav: profileNav(base, 'keybinds'),
+        nav: routine ? '<a class="btn small primary" href="#/devices">Done</a>' : profileNav(base, 'keybinds'),
         right: `<div class="seg" role="radiogroup" aria-label="Device">
           <a role="radio" aria-checked="${device === 'mouse'}" href="${base}/keybinds?device=mouse" style="display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:9px;text-decoration:none;font-weight:600;font-size:14px;color:${device === 'mouse' ? '#fff' : 'var(--muted-2)'};background:${device === 'mouse' ? '#232B3B' : 'transparent'}">Mouse</a>
           <a role="radio" aria-checked="${device === 'keyboard'}" href="${base}/keybinds?device=keyboard" style="display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:9px;text-decoration:none;font-weight:600;font-size:14px;color:${device === 'keyboard' ? '#fff' : 'var(--muted-2)'};background:${device === 'keyboard' ? '#232B3B' : 'transparent'}">Keyboard</a>
           ${device === 'controller' || ctx.devices.some((d) => d.kind === 'controller') || controllerBindings(p).length ? `<a role="radio" aria-checked="${device === 'controller'}" href="${base}/keybinds?device=controller" style="display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:9px;text-decoration:none;font-weight:600;font-size:14px;color:${device === 'controller' ? '#fff' : 'var(--muted-2)'};background:${device === 'controller' ? '#232B3B' : 'transparent'}">Controller</a>` : ''}
         </div>`,
       })}
+      ${routine ? `<div class="notice"><b style="color:#fff">The Routinist</b> holds the buttons and keys you set the same way in most profiles. Set only those here: anything left at Default isn't part of it. On a profile's page, <b>Apply</b> copies these into that profile and leaves the rest of it alone. Nothing here does anything by itself.</div>` : ''}
       ${device === 'keyboard' ? keyboardCard(ctx, p, list, input) : ''}
       <div class="grid-2">${left}${right}</div>
       <div class="footer-bar">
-        <span class="status"><span class="dot"></span>Changes to ${esc(deviceName)} save as you make them</span>
-      </div>`;
+        <span class="status"><span class="dot"></span>${routine ? 'Changes to the Routinist save as you make them. They reach a profile when you apply them there.' : `Changes to ${esc(deviceName)} save as you make them`}</span>
+      </div>
+      ${state.copyPick && binding ? copyPicker(ctx, p, device, binding, inputLabel(device, input, buttons)) : ''}`;
   },
 
   actions: {
@@ -594,6 +679,45 @@ export const keybindsView = {
     'key-add-dismiss'(_el, ctx) {
       state.unplaced = '';
       ctx.rerender();
+    },
+    'copy-open'(_el, ctx) {
+      const { list, input } = context(ctx);
+      if (!input || !getBinding(list, input)) return;
+      state.copyPick = [];
+      state.capturing = '';
+      ctx.rerender();
+    },
+    'copy-tick'(el, ctx) {
+      if (!state.copyPick) return;
+      const id = el.dataset.value || '';
+      const on = /** @type {HTMLInputElement} */ (el).checked;
+      state.copyPick = on ? [...state.copyPick.filter((x) => x !== id), id] : state.copyPick.filter((x) => x !== id);
+      ctx.rerender();
+    },
+    'copy-all'(_el, ctx) {
+      const { p, list, input } = context(ctx);
+      const b = getBinding(list, input);
+      if (!state.copyPick || !b) return;
+      const usable = copyTargets(ctx, p).filter((x) => canCopyAction(ctx.store, p, x, b.action)).map((x) => x.id);
+      state.copyPick = usable.every((id) => state.copyPick && state.copyPick.includes(id)) ? [] : usable;
+      ctx.rerender();
+    },
+    'copy-cancel'(_el, ctx) {
+      state.copyPick = null;
+      ctx.rerender();
+    },
+    async 'copy-save'(_el, ctx) {
+      const { p, device, list, input } = context(ctx);
+      const b = getBinding(list, input);
+      const pick = state.copyPick || [];
+      state.copyPick = null;
+      if (!b || !pick.length) return ctx.rerender();
+      let done = 0;
+      for (const target of copyTargets(ctx, p)) {
+        if (pick.includes(target.id) && copyBinding(ctx.store, p, target, device, b)) done++;
+      }
+      await ctx.commit();
+      toast(`Copied to ${done} profile${done === 1 ? '' : 's'}.`);
     },
     ...editorActions,
     ...editorChanges,
@@ -732,6 +856,7 @@ export const keybindsView = {
   leave() {
     leaveEditor();
     state.keySearch = '';
+    state.copyPick = null;
     if (!state.learn) return;
     window.clearInterval(learnTimer);
     learnTimer = 0;
@@ -743,6 +868,15 @@ export const keybindsView = {
   mount(root, ctx) {
     /** @param {KeyboardEvent} e */
     const onKey = (e) => {
+      // The "Copy to other profiles" window: Escape closes it; nothing else here.
+      if (state.copyPick) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          state.copyPick = null;
+          ctx.rerender();
+        }
+        return;
+      }
       // The keystroke search box: Enter picks the best match; other keys type.
       if (e.target instanceof HTMLInputElement && e.target.dataset.input === 'key-search') {
         if (e.key === 'Enter') {

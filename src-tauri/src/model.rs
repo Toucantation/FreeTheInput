@@ -11,6 +11,8 @@ pub const MAX_DPI: u32 = 26_000;
 pub const MAX_DPI_STAGES: usize = 5;
 pub const POLLING_RATES: [u32; 4] = [125, 250, 500, 1000];
 pub const DEFAULT_PROFILE_ID: &str = "default";
+/// Id of the Routinist: the keys you set the same way in every profile.
+pub const ROUTINIST_ID: &str = "routinist";
 
 /// Everything that gets written to `profiles.json`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -28,6 +30,12 @@ pub struct Store {
     /// App-wide settings (device sources).
     #[serde(default)]
     pub settings: AppSettings,
+    /// The Routinist: buttons and keys you set the same way in most
+    /// profiles, kept like a profile but not in the list and never active.
+    /// Only what's set in it is copied into a profile when you apply it
+    /// there (on the profile's page); nothing else is changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub routinist: Option<Profile>,
 }
 
 /// App-wide settings, edited on the Settings screen.
@@ -211,6 +219,7 @@ impl Store {
             profiles: vec![Profile::new(DEFAULT_PROFILE_ID, "Default")],
             shared_macros: Vec::new(),
             settings: AppSettings::default(),
+            routinist: None,
         }
     }
 
@@ -251,17 +260,18 @@ impl Store {
         self.shared_macros
             .retain(|m| m.profiles.as_ref().map_or(true, |ids| !ids.is_empty()));
         self.settings.normalize();
-    }
-
-    /// Gives a new profile the macros shared with some profiles that
-    /// `from` has, so a copy of a profile keeps its macros.
-    pub fn share_like(&mut self, from: &str, to: &str) {
-        for m in &mut self.shared_macros {
-            if let Some(ids) = &mut m.profiles {
-                if ids.iter().any(|id| id == from) && !ids.iter().any(|id| id == to) {
-                    ids.push(to.to_string());
-                }
-            }
+        if let Some(r) = &mut self.routinist {
+            r.normalize();
+            // Always itself: no game, no macros of its own (it uses macros
+            // shared with every profile).
+            r.id = ROUTINIST_ID.to_string();
+            r.name = "Routinist".to_string();
+            r.linked_game = None;
+            r.game_path = None;
+            r.auto_switch = false;
+            r.art = None;
+            r.macros.clear();
+            r.overlay_position = None;
         }
     }
 
@@ -754,6 +764,30 @@ mod tests {
     }
 
     #[test]
+    fn the_routinist_is_kept_and_stays_itself() {
+        let json = r#"{"profiles":[{"id":"a","name":"A"}],
+            "routinist":{"id":"x","name":"Mine","linkedGame":"game.exe","autoSwitch":true,
+              "macros":[{"id":"m1","name":"M"}],
+              "mouse":{"dpiStages":[800],"activeDpiStage":0,"sniper":{"enabled":false,"button":"dpi","dpi":400},
+                "pollingRateHz":1000,"liftOff":"low","angleSnapping":false,
+                "bindings":[{"input":"side_front","action":{"type":"keystroke","key":"F24"}}]}}}"#;
+        let mut store: Store = serde_json::from_str(json).unwrap();
+        store.normalize();
+        let r = store.routinist.as_ref().unwrap();
+        assert_eq!(r.id, ROUTINIST_ID);
+        assert_eq!(r.name, "Routinist");
+        assert!(r.linked_game.is_none() && !r.auto_switch && r.macros.is_empty());
+        assert_eq!(r.mouse.bindings.len(), 1);
+        // Not a profile: never in the list.
+        assert!(store.profile(ROUTINIST_ID).is_none());
+        // Saved again, and left out while there's none.
+        let out = serde_json::to_string(&store).unwrap();
+        assert!(out.contains("\"routinist\""));
+        let none = serde_json::to_string(&Store::new_default()).unwrap();
+        assert!(!none.contains("routinist"));
+    }
+
+    #[test]
     fn reads_a_store_saved_by_the_real_ui() {
         // Saved by clicking through every screen of the UI in a browser.
         let json = include_str!("../tests/fixtures/ui-store.json");
@@ -776,6 +810,7 @@ mod tests {
             profiles: vec![Profile::new("a", "  A  ")],
             shared_macros: vec![],
             settings: AppSettings::default(),
+            routinist: None,
         };
         store.profiles[0].mouse.dpi_stages = vec![5, 90_000, 801, 1, 2, 3, 4];
         store.profiles[0].mouse.active_dpi_stage = 9;
@@ -848,11 +883,6 @@ mod tests {
         let json = serde_json::to_value(&store).unwrap();
         assert!(json["sharedMacros"][1].get("profiles").is_none());
         assert_eq!(json["sharedMacros"][0]["profiles"][1], "p3");
-
-        // A copy of a profile keeps its macros.
-        store.share_like("p3", "p4");
-        assert!(store.shared_macros[0].shared_with("p4"));
-        assert!(!store.shared_macros[0].shared_with("p2"));
     }
 
     #[test]
