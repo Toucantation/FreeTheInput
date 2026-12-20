@@ -83,6 +83,11 @@ pub struct AppSettings {
     /// Install a newer version as soon as it's found (installed copies, not
     /// the portable one); otherwise Settings offers it.
     pub install_updates: bool,
+    /// Unlocked with the tester code (Settings → Updates): shows Test builds.
+    pub tester: bool,
+    /// The test builds to follow, as their release's tag: "test-<branch>",
+    /// or "latest-build" for main. Only while `tester` is on.
+    pub test_channel: Option<String>,
     /// How the keyboard is drawn in Map Keybinds; None until its size has
     /// been picked. Now only used for Logitech keyboards without their own
     /// entry in `keyboard_layouts` (it's what earlier versions saved).
@@ -169,6 +174,8 @@ impl Default for AppSettings {
             always_dpi_value: 800,
             check_updates: true,
             install_updates: false,
+            tester: false,
+            test_channel: None,
             keyboard_layout: None,
             keyboard_layouts: std::collections::BTreeMap::new(),
         }
@@ -177,6 +184,10 @@ impl Default for AppSettings {
 
 impl AppSettings {
     fn normalize(&mut self) {
+        self.test_channel = self
+            .test_channel
+            .take()
+            .filter(|t| self.tester && is_test_tag(t));
         self.always_dpi_value = clamp_dpi(self.always_dpi_value);
         self.overlay_position = self.overlay_position.and_then(OverlayPosition::checked);
     }
@@ -204,6 +215,18 @@ impl OverlayPosition {
             y: self.y.clamp(0.0, 1.0),
         })
     }
+}
+
+/// A tag test builds are published under: "latest-build" (main) or
+/// "test-<branch>" (letters, digits, `.`, `_`, `-`).
+pub fn is_test_tag(tag: &str) -> bool {
+    tag == "latest-build"
+        || tag.strip_prefix("test-").is_some_and(|b| {
+            !b.is_empty()
+                && b.len() <= 100
+                && b.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        })
 }
 
 fn store_version() -> u32 {
@@ -785,6 +808,32 @@ mod tests {
         assert!(out.contains("\"routinist\""));
         let none = serde_json::to_string(&Store::new_default()).unwrap();
         assert!(!none.contains("routinist"));
+    }
+
+    #[test]
+    fn test_builds_need_the_tester_code_and_a_test_tag() {
+        let mut s = AppSettings {
+            test_channel: Some("test-routinist".into()),
+            ..AppSettings::default()
+        };
+        s.normalize();
+        assert_eq!(s.test_channel, None, "not unlocked");
+        for (tag, ok) in [
+            ("test-routinist", true),
+            ("latest-build", true),
+            ("test-", false),
+            ("v0.1.1", false),
+            ("test-../x", false),
+            ("test-a/b", false),
+        ] {
+            let mut s = AppSettings {
+                tester: true,
+                test_channel: Some(tag.into()),
+                ..AppSettings::default()
+            };
+            s.normalize();
+            assert_eq!(s.test_channel.is_some(), ok, "{tag}");
+        }
     }
 
     #[test]

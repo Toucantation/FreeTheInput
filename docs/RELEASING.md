@@ -95,3 +95,29 @@ automatically* on, they install it and restart by themselves; otherwise
   (settings stay in `FreeTheInput-data`).
 - **Test builds** of pull requests and the **Latest build** from `main`:
   they're built without the updater and say so in Settings.
+
+## Test builds for testers
+
+Every branch's pull request (and `main`) gets a test build, published as a
+pre-release: `test-<branch>`, or **Latest build** for `main`. With the
+signing key set up, CI also numbers it as a test of the next version
+(`0.1.2-57`: the next version, a dash and the CI run number; MSI installers
+only take digits after the dash), signs it, and adds a `latest.json`, so
+installed copies can update to it.
+
+A copy only looks at test builds once they're unlocked: **Settings →
+Updates → Tester code** (the small button at the bottom), then type a
+branch under **Test builds** (`routinist`, or `main`). It then checks that
+branch's test builds as well as releases and installs whichever is newer,
+the same way as releases (automatically too, if that's on). **Stop** goes
+back to releases only; the next release replaces a test build (`0.1.2` is
+newer than `0.1.2-57`). **Lock** hides it all again.
+
+The code keeps regular users away from test builds; it isn't real
+security: the builds are public downloads. The app only has the code's
+SHA-256 (`TESTER_HASH` in `ui/js/views/settings.js`), of the code in upper
+case without spaces. To change the code, put the new one's SHA-256 there
+(`printf %s 'NEW-CODE' | sha256sum`).
+
+Pull requests from forks get no signing key, so their test builds can't
+update themselves.

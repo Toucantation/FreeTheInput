@@ -241,6 +241,9 @@ export async function thirdPartyNotices() {
  * @property {string|null} notes
  * @property {string|null} error
  * @property {string} page  Where to download it by hand.
+ * @property {string|null} [testChannel]  The test builds followed, if any.
+ * @property {boolean} [latestIsTest]  `latest` is a test build.
+ * @property {string|null} [testError]  Why the test builds couldn't be checked.
  */
 
 /**

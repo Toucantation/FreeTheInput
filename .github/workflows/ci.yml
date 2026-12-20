@@ -101,11 +101,48 @@ jobs:
       - name: Install Tauri CLI
         run: npm install
 
+      # Test builds that installed copies can update to (Settings → Updates
+      # → Test builds, behind the tester code; updater.rs): numbered as a
+      # test of the next version ("0.1.2-57": MSI only takes digits after
+      # the dash), which that release replaces, and signed like releases.
+      # Only with the signing key, so not for pull requests from forks.
+      - name: Test version and updates
+        id: testver
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
+            tag=latest-build
+          elif [ "$GITHUB_REF" != refs/heads/main ] && { [ "$GITHUB_EVENT_NAME" = pull_request ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; }; then
+            tag="test-${BRANCH//\//-}"
+          else
+            exit 0
+          fi
+          if [ -z "$KEY" ] || grep -q PASTE-THE-PUBLIC-KEY-HERE src-tauri/tauri.updater.conf.json; then
+            echo "::notice::This test build can't update itself (no signing key here)."
+            exit 0
+          fi
+          v=$(jq -r .version src-tauri/tauri.conf.json)
+          IFS=. read -r major minor patch <<< "${v%%-*}"
+          ver="$major.$minor.$((patch + 1))-$GITHUB_RUN_NUMBER"
+          jq --arg v "$ver" '. + {version: $v}' src-tauri/tauri.updater.conf.json > test-build.conf.json
+          {
+            echo "args=--config test-build.conf.json"
+            echo "tag=$tag"
+            echo "version=$ver"
+          } >> "$GITHUB_OUTPUT"
+          echo "Test build $ver, published under $tag, with updates."
+
       # Windows keeps its symbols in a separate .pdb (the app doesn't get
       # bigger), so a hang.log from a test build can name functions.
       - name: Build installers
-        run: npx tauri build
+        run: npx tauri build ${{ steps.testver.outputs.args }}
         env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ steps.testver.outputs.args && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ steps.testver.outputs.args && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
           CARGO_PROFILE_RELEASE_STRIP: ${{ runner.os == 'Windows' && 'none' || 'symbols' }}
           CARGO_PROFILE_RELEASE_DEBUG: ${{ runner.os == 'Windows' && 'line-tables-only' || 'false' }}
 
@@ -134,12 +171,30 @@ jobs:
       # used straight from the Actions page.
       - name: Collect downloads
         shell: bash
+        env:
+          TAG: ${{ steps.testver.outputs.tag }}
+          VERSION: ${{ steps.testver.outputs.version }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           mkdir -p dist
           b=src-tauri/target/release/bundle
           if [ "$RUNNER_OS" = "Windows" ]; then
             cp $b/nsis/*.exe $b/msi/*.msi portable/FreeTheInput-portable-windows-x64.zip dist/
             cp src-tauri/target/release/freetheinput.pdb dist/FreeTheInput-symbols-windows-x64.pdb
+            # The update file for copies following these test builds.
+            if [ -n "$TAG" ]; then
+              exe=$(ls $b/nsis/*-setup.exe | head -n 1)
+              jq -n \
+                --arg version "$VERSION" \
+                --arg notes "Test build of $BRANCH at ${SHA:0:7}." \
+                --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+                --arg sig "$(cat "$exe.sig")" \
+                --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$(basename "$exe")" \
+                '{version: $version, notes: $notes, pub_date: $date, platforms: {"windows-x86_64": {signature: $sig, url: $url}}}' \
+                > dist/latest.json
+              cat dist/latest.json
+            fi
           else
             cp $b/deb/*.deb $b/rpm/*.rpm $b/appimage/*.AppImage portable/FreeTheInput-portable-linux-x86_64.tar.gz dist/
           fi
