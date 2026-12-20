@@ -61,8 +61,8 @@ Never commit the private key or put it anywhere but the secret.
 ## Making a release
 
 1. Set the new version (for example `0.2.0`) in `src-tauri/tauri.conf.json`
-   (`"version"`), `src-tauri/Cargo.toml` (`version = ...`), `package.json`
-   and `src-tauri/Cargo.lock`, and write what's new in `release-notes.md`
+   (`"version"`), `src-tauri/Cargo.toml` (`version = ...`), `package.json`,
+   `src-tauri/Cargo.lock` and `ui/js/api.js` (the browser preview's version), and write what's new in `release-notes.md`
    (its title has to name the version, e.g. `# FreeTheInput v0.2.0`;
    installed copies show the first part of it in Settings). Updates only
    install a version higher than the one running.
