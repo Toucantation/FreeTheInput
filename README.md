@@ -1,6 +1,8 @@
 # FreeTheInput (FTI)
 
-**Open-source control for your mice and keyboards.** One app for profiles, DPI, button mapping and macros, as a free alternative to vendor apps like Logitech G Hub, Razer Synapse and Corsair iCUE. Runs on **Windows**. Linux support is in the code, but there are no Linux downloads yet (see [Build from source](#build-from-source)). FreeTheInput doesn't do lighting or fans: leave those to your devices or their own app (HYTE Nexus, OpenRGB, the maker's app).
+**Open-source control for your mice, keyboards and game controllers.** One app for profiles, DPI, button mapping, macros and an in-game macro overlay, as a free alternative to vendor apps like Logitech G Hub, Razer Synapse and Corsair iCUE. Runs on **Windows**. Linux support is in the code, but there are no Linux downloads yet (see [Build from source](#build-from-source)). FreeTheInput doesn't do lighting or fans: leave those to your devices or their own app (HYTE Nexus, OpenRGB, the maker's app).
+
+![FreeTheInput's Connected Devices page: a mouse and a keyboard, and five profiles, some linked to games](docs/images/devices-and-profiles.png)
 
 > **Status: beta.** Every screen works and saves your settings, and it's been tried on a handful of mice and keyboards. Now it needs people with other hardware: if something doesn't work, or a device doesn't show up, please [report it](https://github.com/Toucantation/FreeTheInput/issues/new/choose).
 >
@@ -12,8 +14,11 @@
 - **Manage DPI**: up to 5 DPI stages, sniper mode, polling rate, lift-off distance, angle snapping, and a test area
 - **Map Keybinds**: remap any mouse button or keyboard key to a keystroke (with Ctrl/Shift/Alt), mouse function, macro, media control or program launch, or disable it
 - **Manage Macros**: record keys and clicks live, edit steps, set delay and what a press does (**Play once**, **Repeat while held**, **Repeat on/off**, or **Hold on/off**: the first press holds the macro's keys and mouse buttons down without repeating, the next press lets them go, e.g. to keep walking), and **Share to profile** to pick which profiles a macro is in
+- **Game controllers**: Xbox controllers and pads that act as one get a card and their own Map Keybinds tab: any button can run a keystroke, macro or program (see [Any keyboard or mouse](#any-keyboard-or-mouse))
 - **Settings**: export and import all profiles as one JSON file, reset everything
 - **Macro overlay in games** (Settings → Games, off at first): while you play a game that has its own profile, a small list on the screen the game is on shows which buttons and keys run a macro and the macros' names (12 at most, then "+N more"). It sits in the top-right corner until you move it: **Move overlay** shows it with a bar to drag it by, and **Done** saves the spot (as a share of the screen, so it's in the same place on any screen size; near the bottom it grows upwards). **Back to the corner** undoes that. That's the spot for every game; a game can have **its own spot**: **Move overlay** on the game's profile page, and **Use the default spot** there to go back to the one in Settings. A game profile without macro buttons shows nothing. It's see-through, clicks go through it to the game, and it never takes focus, so the game keeps the keyboard and mouse. It shows over games in borderless or windowed fullscreen, not in exclusive fullscreen (that would mean drawing inside the game, which anti-cheat can flag). On Windows it hides when you switch away from the game; on Linux it shows while the game runs.
+
+![Map Keybinds: a mouse with numbered buttons, and the side button being set to a keystroke, mouse function, macro, media key, program or nothing](docs/images/map-keybinds.png)
 
 ## Any keyboard or mouse
 
@@ -101,7 +106,7 @@ The installed version keeps itself up to date (Settings → **Updates**: check a
 
 **Windows may warn you.** FreeTheInput isn't code-signed yet, so Windows SmartScreen may say "Windows protected your PC": click **More info**, then **Run anyway**. Some antivirus programs flag it too, because it watches keys and buttons in order to change what they do. It doesn't send anything anywhere (see [Privacy](#privacy)), all of its source code is here, and every download is built from it by GitHub Actions.
 
-**Want the newest changes?** The [latest build](https://github.com/Toucantation/FreeTheInput/releases/tag/latest-build) is made every time new code lands on `main`. It's for testing: it may be less stable, and it doesn't update itself. How releases are made, and the one-time signing key setup that switches updates on, is in [docs/RELEASING.md](docs/RELEASING.md). Builds of pull requests appear on each run's page under **Actions**, also as single files.
+**Want the newest changes?** The [latest build](https://github.com/Toucantation/FreeTheInput/releases/tag/latest-build) is made every time new code lands on `main`. It's for testing: it may be less stable, and it doesn't update itself. How releases are made, and the one-time signing key setup that switches updates on, is in [docs/RELEASING.md](docs/RELEASING.md). Every branch and pull request gets a test build too, as a pre-release named after it (`test-<branch>`) on the [releases page](https://github.com/Toucantation/FreeTheInput/releases); like the latest build, test builds don't update themselves.
 
 ### Portable version
 
