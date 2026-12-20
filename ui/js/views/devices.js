@@ -94,8 +94,8 @@ export const devicesView = {
         <div class="section-head" style="justify-content:flex-start">
           <h2 id="profiles-h" style="font-size:30px">Profiles</h2>
           <button type="button" class="btn primary" data-action="add-profile">${icon('plus', 18)} Add Profile</button>
-          <a class="btn" href="#/profile/${ROUTINIST_ID}/keybinds">Routinist${routinistKeys(store).length ? ` · ${routinistKeys(store).length}` : ''}</a>
-          ${infoTip('routine-tip', 'Your <b>Routinist</b> is the short list of buttons and keys you set the same way in most profiles. Set it up once, then apply it from any profile\'s page instead of starting that profile from scratch.')}
+          <a class="btn" href="#/profile/${ROUTINIST_ID}/keybinds">Edit ‘Routinist’${routinistKeys(store).length ? ` · ${routinistKeys(store).length}` : ''}</a>
+          ${infoTip('routine-tip', 'Your <b>‘Routinist’</b> is the short list of buttons and keys you set the same way in most profiles. Set it up once, then apply it from any profile\'s page instead of starting that profile from scratch.')}
           <span class="muted">Active: ${esc(active.name)}</span>
         </div>
         <div class="profile-grid">${tiles}</div>

@@ -121,7 +121,7 @@ function previewTile(hex) {
 let askRoutine = false;
 
 /** What the Routinist's (i) says. */
-const ROUTINE_TIP = 'Your <b>Routinist</b> is the short list of buttons and keys you set the same way in most profiles (say, Mouse 8 → F24). <b>Apply</b> copies just those into this profile, replacing what they do here. Everything else in this profile stays exactly as it is.';
+const ROUTINE_TIP = 'Your <b>‘Routinist’</b> is the short list of buttons and keys you set the same way in most profiles (say, Mouse 8 → F24). <b>Apply</b> copies just those into this profile, replacing what they do here. Everything else in this profile stays exactly as it is.';
 
 /**
  * What applying the Routinist would change in a profile: each of its
@@ -161,7 +161,7 @@ function routineCard(ctx, p) {
           <span class="row gap-8" style="align-items:center"><h2 id="routine-h" style="font-size:18px;margin:0">Routinist</h2>${infoTip('routine-tip', ROUTINE_TIP)}</span>
           <span class="muted small">Set the buttons and keys you use the same way in most profiles once, then apply them to any profile instead of starting from scratch.</span>
         </div>
-        <a class="btn" href="${edit}">Set up Routinist</a>
+        <a class="btn" href="${edit}">Set up ‘Routinist’</a>
       </section>`;
   }
   const todo = changes.filter((c) => !c.same && c.ok);
@@ -174,7 +174,7 @@ function routineCard(ctx, p) {
         ${todo.length ? '' : '<span class="small" style="color:var(--accent)">This profile already has your Routinist settings.</span>'}
       </div>
       <span class="row gap-8 wrap">
-        <a class="btn" href="${edit}">Edit Routinist</a>
+        <a class="btn" href="${edit}">Edit ‘Routinist’</a>
         <button type="button" class="btn primary" data-action="routine-ask" ${todo.length ? '' : 'disabled'}>Apply</button>
       </span>
     </section>`;

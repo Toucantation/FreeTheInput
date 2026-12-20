@@ -14,7 +14,7 @@ import {
   addKeyToLayout, editing, editorActions, editorCard, editorChanges, editorGkey, editorKey, leaveEditor, mountEditor, openEditor, savedLayout,
   sizePrompt, useKeyboard,
 } from './layout-editor.js';
-import { controllerSvg, esc, icon, pageHeader, profileNav, rememberDevice, takeoverCard, toast } from '../ui.js';
+import { controllerSvg, esc, icon, infoTip, pageHeader, profileNav, rememberDevice, takeoverCard, toast } from '../ui.js';
 
 /** @typedef {import('../model.js').Profile} Profile */
 /** @typedef {import('../model.js').Action} Action */
@@ -102,7 +102,7 @@ function copyPicker(ctx, p, device, binding, what) {
       const on = ok && pick.includes(x.id);
       return `<label class="share-row ${ok ? '' : 'here'}">
           <span class="share-avatar" style="background:${routine ? 'var(--accent)' : esc(x.color)};${routine ? 'color:var(--accent-ink)' : ''}">${routine ? 'R' : esc((x.name.trim()[0] || '?').toUpperCase())}</span>
-          <span class="grow"><span class="title">${esc(routine ? 'Routinist' : x.name)}</span><span class="muted small">${esc(sub)}</span></span>
+          <span class="grow"><span class="row gap-4" style="align-items:center"><span class="title">${esc(routine ? '‘Routinist’' : x.name)}</span>${routine ? infoTip('copy-routine-tip', 'Adds this to your <b>‘Routinist’</b>: the short list of buttons and keys you set the same way in most profiles. It doesn\'t change any profile now; <b>Apply</b> on a profile\'s page copies the list into that profile.', 'What does copying to the Routinist do?') : ''}</span><span class="muted small">${esc(sub)}</span></span>
           <input type="checkbox" class="check" data-change="copy-tick" data-value="${esc(x.id)}" ${on ? 'checked' : ''} ${ok ? '' : 'disabled'}>
         </label>`;
     })
@@ -154,8 +154,9 @@ function keyListHtml(current) {
     const html = `<button type="button" class="${cls}" role="option" aria-selected="${on}" data-action="pick-key" data-value="${esc(k.key)}" data-group="${esc(k.group)}"${hidden ? ' hidden' : ''}>${esc(k.label)}</button>`;
     groups.set(k.group, [...(groups.get(k.group) || []), html]);
   }
+  // A group with nothing matching the search is hidden, heading too.
   return [...groups.entries()]
-    .map(([g, items]) => `<div class="key-group" data-group="${esc(g)}"><span class="eyebrow">${esc(g)}</span><div class="key-opts">${items.join('')}</div></div>`)
+    .map(([g, items]) => `<div class="key-group" data-group="${esc(g)}"${items.every((h) => h.includes(' hidden>')) ? ' hidden' : ''}><span class="eyebrow">${esc(g)}</span><div class="key-opts">${items.join('')}</div></div>`)
     .join('');
 }
 
@@ -193,6 +194,12 @@ function pickKey(ctx, key) {
   setBinding(list, input, { type: 'keystroke', key, ctrl: !!(was && was.ctrl), shift: !!(was && was.shift), alt: !!(was && was.alt) });
   state.capturing = '';
   state.cat = '';
+  // The whole list again, with the key just picked marked, so other keys
+  // can be tried without clearing the search first.
+  state.keySearch = '';
+  // Also the box itself: the redraw keeps what's typed in a focused box.
+  const box = document.getElementById('key-search');
+  if (box instanceof HTMLInputElement) box.value = '';
   return ctx.commit();
 }
 
