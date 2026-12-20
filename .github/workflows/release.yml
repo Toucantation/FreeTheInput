@@ -1,7 +1,13 @@
 name: Release
 
-# Push a tag like v0.1.0 to build installers for Windows and Linux and attach
-# them to a draft GitHub release. Review the draft, then publish it.
+# A new version builds its release by itself, like StreamHub's: the first push
+# to main with a version (src-tauri/tauri.conf.json) that has no release yet
+# builds the installers and the portable zip into a DRAFT release, with
+# release-notes.md as its notes and SHA256SUMS.txt. A draft isn't public:
+# only the repo's owners see it, and installed copies don't (they read the
+# newest published release), so test its files first, then Publish it, which
+# makes the tag v<version> on the commit it was built from.
+# Pushing a tag like v0.1.0 yourself still works too.
 #
 # Updates (docs/RELEASING.md): with the TAURI_SIGNING_PRIVATE_KEY secret set
 # and the public key in src-tauri/tauri.updater.conf.json, the build gets
@@ -10,12 +16,56 @@ name: Release
 on:
   push:
     tags: ['v*']
+    branches: [main]
 
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
+  # Which version, and whether it still needs a release (a quick check, so
+  # most pushes to main stop here).
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.pick.outputs.tag }}
+      build: ${{ steps.pick.outputs.build }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Pick the version
+        id: pick
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            tag="v$(jq -r .version src-tauri/tauri.conf.json)"
+          fi
+          # A draft has no tag in git yet, so ask for the release itself.
+          state=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq 'if .isDraft then "draft" else "published" end' 2>/dev/null || echo none)
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            # Publishing a draft makes its tag, which lands here: already built.
+            if [ "$state" = published ]; then build=false; else build=true; fi
+          else
+            # Main builds only a version with no release yet, draft or not.
+            if [ "$state" = none ]; then build=true; else build=false; fi
+          fi
+          echo "$tag: release $state, build $build"
+          if [ "$build" = true ] && ! grep -q "v${tag#v}" release-notes.md; then
+            echo "::error::release-notes.md isn't about ${tag}: write what's new in it (with ${tag} in its title) before releasing."
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
   release:
+    needs: version
+    if: needs.version.outputs.build == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -31,11 +81,13 @@ jobs:
       # the wrong numbers.
       - name: Check the version matches the tag
         shell: bash
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
         run: |
-          want="${GITHUB_REF_NAME#v}"
+          want="${TAG#v}"
           have=$(node -p "require('./src-tauri/tauri.conf.json').version")
           if [ "$want" != "$have" ]; then
-            echo "::error::Tag $GITHUB_REF_NAME but tauri.conf.json says $have: set the version (tauri.conf.json and Cargo.toml) before tagging."
+            echo "::error::Tag $TAG but tauri.conf.json says $have: set the version (tauri.conf.json and Cargo.toml) before tagging."
             exit 1
           fi
 
@@ -86,9 +138,12 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: FreeTheInput ${{ github.ref_name }}
-          releaseBody: Installers for Windows and Linux. See the README for what's in this version.
+          tagName: ${{ needs.version.outputs.tag }}
+          # Publishing the draft makes the tag on this commit.
+          releaseCommitish: ${{ github.sha }}
+          releaseName: FreeTheInput ${{ needs.version.outputs.tag }}
+          # Replaced with release-notes.md at the end.
+          releaseBody: Building…
           releaseDraft: true
           # A full release (not a pre-release): installed copies look for
           # updates in the newest full release.
@@ -118,8 +173,16 @@ jobs:
           cp packaging/portable.txt LICENSE THIRD-PARTY-NOTICES.md packaging/linux/70-freetheinput.rules portable/FreeTheInput/
           tar -C portable -czf portable/FreeTheInput-portable-linux-x86_64.tar.gz FreeTheInput
 
-      - name: Attach portable version to the release
+      - name: Attach the portable version, checksums and notes
+        if: runner.os == 'Windows'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "$GITHUB_REF_NAME" portable/FreeTheInput-portable-* --clobber --repo "$GITHUB_REPOSITORY"
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir sums
+          cp src-tauri/target/release/bundle/nsis/*.exe src-tauri/target/release/bundle/msi/*.msi portable/FreeTheInput-portable-* sums/
+          (cd sums && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          gh release upload "$TAG" portable/FreeTheInput-portable-* sums/SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
+          gh release edit "$TAG" --notes-file release-notes.md --repo "$GITHUB_REPOSITORY"

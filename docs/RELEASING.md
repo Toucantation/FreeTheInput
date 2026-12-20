@@ -60,25 +60,27 @@ Never commit the private key or put it anywhere but the secret.
 
 ## Making a release
 
-1. Set the new version (for example `0.2.0`) in both
-   `src-tauri/tauri.conf.json` (`"version"`) and `src-tauri/Cargo.toml`
-   (`version = ...`), and merge that to `main`. Updates only install a
-   version higher than the one running.
-2. Tag it and push the tag:
-
-   ```
-   git tag v0.2.0
-   git push origin v0.2.0
-   ```
-
-   The **Release** workflow checks that the tag matches the version, builds
-   the installers and the portable zip, and attaches them to a **draft**
-   release. With the key set up it also attaches the signed update files and
-   `latest.json` (the log says "Updates: on").
-3. Review the draft on GitHub (Releases), write what's new in its notes
-   (installed copies show the first part of them in Settings), and
-   **Publish release**. Leave "Set as a pre-release" unticked: installed
-   copies look at the newest full release.
+1. Set the new version (for example `0.2.0`) in `src-tauri/tauri.conf.json`
+   (`"version"`), `src-tauri/Cargo.toml` (`version = ...`), `package.json`
+   and `src-tauri/Cargo.lock`, and write what's new in `release-notes.md`
+   (its title has to name the version, e.g. `# FreeTheInput v0.2.0`;
+   installed copies show the first part of it in Settings). Updates only
+   install a version higher than the one running.
+2. Merge that to `main`. The **Release** workflow sees a version with no
+   release yet and builds the installers and the portable zip into a
+   **draft** release, with `release-notes.md` as its notes and
+   `SHA256SUMS.txt`. With the key set up it also attaches the signed update
+   files and `latest.json` (the log says "Updates: on"). It stops early if
+   `release-notes.md` doesn't name the version. No tag to push: pushing one
+   yourself (`git push origin v0.2.0`) still works, though.
+3. **Test the draft.** A draft isn't public: only the repo's owners see it on
+   GitHub (Releases), and installed copies don't (they read the newest
+   published release). Download its installer or portable zip and try it.
+   Something wrong? Delete the draft, fix it on `main` and re-run the
+   Release workflow (Actions → Release → Run again), which builds it again.
+4. **Publish release** when it's good. That makes it public and makes the
+   `v0.2.0` tag on the commit it was built from. Leave "Set as a
+   pre-release" unticked: installed copies look at the newest full release.
 
 From then on, installed copies with *Check for updates automatically* on
 (Settings → Updates; on unless switched off) see it within a day, or at
