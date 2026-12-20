@@ -78,6 +78,18 @@ pub fn status(app: &AppHandle) -> UpdateStatus {
 }
 
 /// Asks GitHub for a newer version.
+/// What a failed check says in Settings. No release published yet (or the
+/// newest has no update files) isn't something the user did wrong.
+fn check_error(e: &tauri_plugin_updater::Error) -> String {
+    match e {
+        tauri_plugin_updater::Error::ReleaseNotFound => {
+            "No release with updates has been published yet, so there's nothing to check against."
+                .into()
+        }
+        e => format!("Couldn't check for updates: {e}"),
+    }
+}
+
 pub async fn check(app: &AppHandle) -> UpdateStatus {
     let mut s = base(app);
     if s.supported {
@@ -89,7 +101,7 @@ pub async fn check(app: &AppHandle) -> UpdateStatus {
                     s.notes = found.body.clone();
                 }
                 Ok(None) => {}
-                Err(e) => s.error = Some(format!("Couldn't check for updates: {e}")),
+                Err(e) => s.error = Some(check_error(&e)),
             },
         }
         s.checked = true;
@@ -172,4 +184,15 @@ pub fn start(app: AppHandle) {
             std::thread::sleep(EVERY);
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_release_yet_is_said_plainly() {
+        let msg = check_error(&tauri_plugin_updater::Error::ReleaseNotFound);
+        assert!(msg.starts_with("No release"));
+    }
 }
