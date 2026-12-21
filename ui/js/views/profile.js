@@ -6,7 +6,7 @@ import {
   ROUTINIST_ID, TILE_COLORS, applyRoutinist, bindingsOf, canCopyAction, clone, describeAction, forgetProfileInMacros, getBinding,
   inputName, profileArt, routinistKeys, shortName, shrinkPicture, uid, uniqueName,
 } from '../model.js';
-import { controllerSvg, esc, icon, infoTip, keyboardSvg, mouseSvg, toast, toggle } from '../ui.js';
+import { HABITS_TIP, controllerSvg, esc, hoverTip, icon, infoTip, keyboardSvg, mouseSvg, toast, toggle } from '../ui.js';
 import { colorWheelHtml, hexToHsv, hsvToHex, mountColorWheel, showColor } from '../colorwheel.js';
 
 /** @typedef {import('../api.js').Game} Game */
@@ -117,14 +117,14 @@ function previewTile(hex) {
   });
 }
 
-/** Whether the "Overwrite and apply Routinist settings?" window is open. */
+/** Whether the "Overwrite and apply ‘Habits’?" window is open. */
 let askRoutine = false;
 
-/** What the Routinist's (i) says. */
-const ROUTINE_TIP = 'Your <b>‘Routinist’</b> is the short list of buttons and keys you set the same way in most profiles (say, Mouse 8 → F24). <b>Apply</b> copies just those into this profile, replacing what they do here. Everything else in this profile stays exactly as it is.';
+/** What the (i) by ‘Habits’ says. */
+const ROUTINE_TIP = HABITS_TIP;
 
 /**
- * What applying the Routinist would change in a profile: each of its
+ * What applying ‘Habits’ would change in a profile: each of its
  * buttons and keys that does something else there now.
  * @param {import('../main.js').Ctx} ctx
  * @param {import('../model.js').Profile} p
@@ -147,7 +147,7 @@ function routineChanges(ctx, p) {
 }
 
 /**
- * The Routinist row: "Apply 'Routinist' settings?" with an (i) and Apply,
+ * The Habits row: "Apply your ‘Habits’?" with an (i) and Apply,
  * or a way to set one up.
  * @param {import('../main.js').Ctx} ctx
  * @param {import('../model.js').Profile} p
@@ -158,10 +158,10 @@ function routineCard(ctx, p) {
   if (!changes.length) {
     return `<section class="card routine-card" aria-labelledby="routine-h">
         <div class="stack gap-4 grow">
-          <span class="row gap-8" style="align-items:center"><h2 id="routine-h" style="font-size:18px;margin:0">Routinist</h2>${infoTip('routine-tip', ROUTINE_TIP)}</span>
-          <span class="muted small">Set the buttons and keys you use the same way in most profiles once, then apply them to any profile instead of starting from scratch.</span>
+          <span class="row gap-8" style="align-items:center"><h2 id="routine-h" style="font-size:18px;margin:0">‘Habits’</h2>${infoTip('routine-tip', ROUTINE_TIP)}</span>
+          <span class="muted small">Set the buttons and keys you use the same way in every game once, then apply them to any profile instead of starting from scratch.</span>
         </div>
-        <a class="btn" href="${edit}">Set up ‘Routinist’</a>
+        ${hoverTip(`<a class="btn" href="${edit}">Set up ‘Habits’</a>`, 'habits-btn-tip', HABITS_TIP)}
       </section>`;
   }
   const todo = changes.filter((c) => !c.same && c.ok);
@@ -169,19 +169,19 @@ function routineCard(ctx, p) {
   const shown = list.length > 3 ? `${list.slice(0, 3).join(' · ')} · and ${list.length - 3} more` : list.join(' · ');
   return `<section class="card routine-card" aria-labelledby="routine-h">
       <div class="stack gap-4 grow">
-        <span class="row gap-8" style="align-items:center"><h2 id="routine-h" style="font-size:18px;margin:0">Apply ‘Routinist’ settings?</h2>${infoTip('routine-tip', ROUTINE_TIP)}</span>
+        <span class="row gap-8" style="align-items:center"><h2 id="routine-h" style="font-size:18px;margin:0">Apply your ‘Habits’?</h2>${infoTip('routine-tip', ROUTINE_TIP)}</span>
         <span class="muted small">${esc(shown)}</span>
-        ${todo.length ? '' : '<span class="small" style="color:var(--accent)">This profile already has your Routinist settings.</span>'}
+        ${todo.length ? '' : '<span class="small" style="color:var(--accent)">This profile already has your ‘Habits’.</span>'}
       </div>
       <span class="row gap-8 wrap">
-        <a class="btn" href="${edit}">Edit ‘Routinist’</a>
+        ${hoverTip(`<a class="btn" href="${edit}">Edit ‘Habits’</a>`, 'habits-btn-tip', HABITS_TIP)}
         <button type="button" class="btn primary" data-action="routine-ask" ${todo.length ? '' : 'disabled'}>Apply</button>
       </span>
     </section>`;
 }
 
 /**
- * "Overwrite and apply 'Routinist' settings for this profile? [Yes] [No]",
+ * "Overwrite and apply ‘Habits’ for this profile? [Yes] [No]",
  * listing what changes.
  * @param {import('../main.js').Ctx} ctx
  * @param {import('../model.js').Profile} p
@@ -196,7 +196,7 @@ function routineConfirm(ctx, p) {
   return `<div class="modal-backdrop" data-action="routine-no">
       <div class="modal card" role="dialog" aria-modal="true" aria-labelledby="routine-ask-h" data-modal data-action="inside-modal">
         <div class="stack gap-4">
-          <h2 id="routine-ask-h">Overwrite and apply ‘Routinist’ settings for this profile?</h2>
+          <h2 id="routine-ask-h">Overwrite and apply ‘Habits’ for this profile?</h2>
           <span class="muted small">${todo.length === 1 ? 'This changes in' : `These ${todo.length} change in`} ${esc(p.name)}. Every other button and key stays as it is.</span>
         </div>
         <ul class="change-list" data-keep-scroll>${rows}</ul>
@@ -433,7 +433,7 @@ export const profileView = {
       if (!p) return ctx.rerender();
       const { copied, skipped } = applyRoutinist(ctx.store, p);
       await ctx.commit();
-      toast(`Routinist applied to ${p.name}${skipped ? ` (${skipped} left out)` : ''}.`);
+      toast(`‘Habits’ applied to ${p.name}${skipped ? ` (${skipped} left out)` : ''}.`);
       return copied;
     },
     'open-wheel'(_el, ctx) {

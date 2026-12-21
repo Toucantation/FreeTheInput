@@ -2,7 +2,7 @@
 // Home screen: connected devices and the profile grid.
 
 import { ROUTINIST_ID, TILE_COLORS, newProfile, profileArt, recognizedSummary, routinistKeys, shortName, uniqueName } from '../model.js';
-import { batteryBadge, controllerSvg, esc, icon, infoTip, keyboardSvg, mouseSvg } from '../ui.js';
+import { HABITS_TIP, batteryBadge, controllerSvg, esc, hoverTip, icon, keyboardSvg, mouseSvg } from '../ui.js';
 
 /**
  * The line at the bottom of a device card: how it's connected and what
@@ -94,8 +94,7 @@ export const devicesView = {
         <div class="section-head" style="justify-content:flex-start">
           <h2 id="profiles-h" style="font-size:30px">Profiles</h2>
           <button type="button" class="btn primary" data-action="add-profile">${icon('plus', 18)} Add Profile</button>
-          <a class="btn" href="#/profile/${ROUTINIST_ID}/keybinds">Edit ‘Routinist’${routinistKeys(store).length ? ` · ${routinistKeys(store).length}` : ''}</a>
-          ${infoTip('routine-tip', 'Your <b>‘Routinist’</b> is the short list of buttons and keys you set the same way in most profiles. Set it up once, then apply it from any profile\'s page instead of starting that profile from scratch.')}
+          ${hoverTip(`<a class="btn" href="#/profile/${ROUTINIST_ID}/keybinds">Edit ‘Habits’${routinistKeys(store).length ? ` · ${routinistKeys(store).length}` : ''}</a>`, 'habits-tip', HABITS_TIP)}
           <span class="muted">Active: ${esc(active.name)}</span>
         </div>
         <div class="profile-grid">${tiles}</div>

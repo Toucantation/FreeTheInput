@@ -315,7 +315,7 @@ window.addEventListener('hashchange', render);
 function placeTip(ev) {
   const tip = ev.target instanceof Element ? ev.target.closest('.info-tip') : null;
   const pop = tip ? tip.querySelector('.tip-pop') : null;
-  const btn = tip ? tip.querySelector('button') : null;
+  const btn = tip ? tip.firstElementChild : null;
   if (!(pop instanceof HTMLElement) || !btn) return;
   const r = btn.getBoundingClientRect();
   pop.style.position = 'fixed';

@@ -13,7 +13,7 @@
 - **Devices & Profiles**: see connected devices, create, duplicate, delete and switch profiles, link a profile to a game
 - **Manage DPI**: up to 5 DPI stages, sniper mode, polling rate, lift-off distance, angle snapping, and a test area
 - **Map Keybinds**: remap any mouse button or keyboard key to a keystroke (with Ctrl/Shift/Alt), mouse function, macro, media control or program launch, or disable it. **Copy to other profiles…** puts what a button or key does into the profiles you tick (its macro comes along)
-- **Routinist** (Devices & Profiles → **Edit ‘Routinist’**): the short list of buttons and keys you set the same way in most profiles, e.g. Mouse 8 → F24. Only what you set in it counts. On a profile's page, **Apply ‘Routinist’ settings?** copies just those into that profile after a Yes/No check that lists each change; every other button and key there stays as it is. It can use macros shared with every profile
+- **Habits** (Devices & Profiles → **Edit ‘Habits’**; hover it for what it's for): the buttons and keys you set the same way in every game, e.g. Mouse 8 → F24. Only what you set there counts. On a profile's page, **Apply your ‘Habits’?** copies just those into that profile after a Yes/No check that lists each change; every other button and key there stays as it is. They can use macros shared with every profile
 - **Manage Macros**: record keys and clicks live, edit steps, set delay and what a press does (**Play once**, **Repeat while held**, **Repeat on/off**, or **Hold on/off**: the first press holds the macro's keys and mouse buttons down without repeating, the next press lets them go, e.g. to keep walking), and **Share to profile** to pick which profiles a macro is in
 - **Game controllers**: Xbox controllers and pads that act as one get a card and their own Map Keybinds tab: any button can run a keystroke, macro or program (see [Any keyboard or mouse](#any-keyboard-or-mouse))
 - **Settings**: export and import all profiles as one JSON file, reset everything
@@ -76,7 +76,7 @@ In a profile, **Link a game** and pick it from your installed **Steam games**, f
 
 ### New games get a profile by themselves
 
-When a **Steam game** starts and no profile is linked to it, FreeTheInput adds one. The new profile starts fresh, like one you add yourself: nothing carries over from the game you played before. Your usual buttons are a click away with **Apply ‘Routinist’ settings?** on its page. It's named after the game, gets its picture, and is used while you play. Only Steam games are added this way, because FreeTheInput can tell they're games. Link anything else yourself. If you delete a game's profile, it comes back the next time you play that game. To stop adding profiles, use **Settings → Games**.
+When a **Steam game** starts and no profile is linked to it, FreeTheInput adds one. The new profile starts fresh, like one you add yourself: nothing carries over from the game you played before. Your usual buttons are a click away with **Apply your ‘Habits’?** on its page. It's named after the game, gets its picture, and is used while you play. Only Steam games are added this way, because FreeTheInput can tell they're games. Link anything else yourself. If you delete a game's profile, it comes back the next time you play that game. To stop adding profiles, use **Settings → Games**.
 
 ## Running in the background
 

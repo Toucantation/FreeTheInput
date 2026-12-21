@@ -102,6 +102,21 @@ export function infoTip(id, text, label = 'What does this do?') {
 }
 
 /**
+ * Shows an explanation while the pointer is over `trigger` (a link or
+ * button), or while it has keyboard focus.
+ * @param {string} trigger  Its HTML, starting with the tag (e.g. `<a class="btn" ...>`).
+ * @param {string} id  Unique on the page.
+ * @param {string} text  Plain words; HTML is allowed.
+ */
+export function hoverTip(trigger, id, text) {
+  const t = trigger.replace(/^<(a|button)\b/, `<$1 aria-describedby="${id}"`);
+  return `<span class="info-tip">${t}<span class="tip-pop" role="tooltip" id="${id}">${text}</span></span>`;
+}
+
+/** What ‘Habits’ are for, shown on hover wherever they're offered. */
+export const HABITS_TIP = 'Your <b>‘Habits’</b> are the buttons and keys you set the same way in every game, like Mouse 8 → F24. Set them once, then use <b>Apply</b> on any profile\'s page to copy just these into it. Nothing else in that profile changes, and a new profile doesn\'t have to start from scratch.';
+
+/**
  * A row of connected options where one is selected.
  * @param {{action: string, value: string|number, options: {value: string|number, label: string}[], label?: string, labelledBy?: string}} o
  */

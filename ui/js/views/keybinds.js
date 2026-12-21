@@ -65,7 +65,7 @@ const state = {
 
 /**
  * The profiles a button's setting can be copied to: every other profile,
- * and the Routinist (first) unless it's the one being edited.
+ * and ‘Habits’ (first) unless it's the one being edited.
  * @param {import('../main.js').Ctx} ctx
  * @param {Profile} p
  * @returns {Profile[]}
@@ -98,11 +98,11 @@ function copyPicker(ctx, p, device, binding, what) {
       const now = there ? bindingText(ctx, x, there) : 'Default';
       const same = !!there && JSON.stringify(there.action) === JSON.stringify(binding.action) && (there.label || null) === (binding.label || null);
       let sub = same ? 'Already the same' : `Now: ${now}`;
-      if (!ok) sub = 'Only macros shared with every profile can go in the Routinist';
+      if (!ok) sub = 'Only macros shared with every profile can go in ‘Habits’';
       const on = ok && pick.includes(x.id);
       return `<label class="share-row ${ok ? '' : 'here'}">
           <span class="share-avatar" style="background:${routine ? 'var(--accent)' : esc(x.color)};${routine ? 'color:var(--accent-ink)' : ''}">${routine ? 'R' : esc((x.name.trim()[0] || '?').toUpperCase())}</span>
-          <span class="grow"><span class="row gap-4" style="align-items:center"><span class="title">${esc(routine ? '‘Routinist’' : x.name)}</span>${routine ? infoTip('copy-routine-tip', 'Adds this to your <b>‘Routinist’</b>: the short list of buttons and keys you set the same way in most profiles. It doesn\'t change any profile now; <b>Apply</b> on a profile\'s page copies the list into that profile.', 'What does copying to the Routinist do?') : ''}</span><span class="muted small">${esc(sub)}</span></span>
+          <span class="grow"><span class="row gap-4" style="align-items:center"><span class="title">${esc(routine ? '‘Habits’' : x.name)}</span>${routine ? infoTip('copy-routine-tip', 'Adds this to your <b>‘Habits’</b>: the buttons and keys you set the same way in every game. It doesn\'t change any profile now; <b>Apply</b> on a profile\'s page copies your ‘Habits’ into that profile.', 'What does copying to Habits do?') : ''}</span><span class="muted small">${esc(sub)}</span></span>
           <input type="checkbox" class="check" data-change="copy-tick" data-value="${esc(x.id)}" ${on ? 'checked' : ''} ${ok ? '' : 'disabled'}>
         </label>`;
     })
@@ -636,17 +636,17 @@ export const keybindsView = {
             <span class="muted">Now: ${esc(bindingText(ctx, p, binding))}</span>
           </div>
           ${logitech && !takeover ? '<div class="notice">Saved in this profile. Turn on <b>Control from FreeTheInput</b> to use it on your mouse.</div>' : ''}
-          ${routine ? `<span class="muted small">${binding ? 'In the Routinist: applying it to a profile sets this there.' : 'Not in the Routinist: applying it leaves this as it is in each profile.'}</span>` : ''}
+          ${routine ? `<span class="muted small">${binding ? 'One of your ‘Habits’: applying them to a profile sets this there.' : 'Not one of your ‘Habits’: applying them leaves this as it is in each profile.'}</span>` : ''}
           <div class="opt-grid" style="grid-template-columns:repeat(3,minmax(0,1fr))" role="radiogroup" aria-label="Action type">${cats}</div>
           ${panel}
           <div class="field">
             <label for="bind-label">Label (optional)</label>
             <input id="bind-label" class="input" placeholder="e.g. Melee" maxlength="30" value="${esc(binding && binding.label ? binding.label : '')}" data-change="label" autocomplete="off">
           </div>
-          ${routine && macros(ctx, p).length ? '<span class="muted small">The Routinist can use macros shared with every profile.</span>' : ''}
+          ${routine && macros(ctx, p).length ? '<span class="muted small">‘Habits’ can use macros shared with every profile.</span>' : ''}
           <div class="row wrap gap-8" style="justify-content:flex-end;padding-top:8px;border-top:1px solid var(--line)">
             <button type="button" class="btn" data-action="copy-open" ${binding && binding.action.type !== 'default' ? '' : 'disabled title="Set it first"'}>${icon('copy', 16)} ${routine ? 'Copy to profiles…' : 'Copy to other profiles…'}</button>
-            <button type="button" class="btn" data-action="reset" ${binding ? '' : 'disabled'}>${routine ? 'Take out of the Routinist' : device === 'keyboard' ? 'Remove this change' : 'Reset to default'}</button>
+            <button type="button" class="btn" data-action="reset" ${binding ? '' : 'disabled'}>${routine ? 'Take out of ‘Habits’' : device === 'keyboard' ? 'Remove this change' : 'Reset to default'}</button>
           </div>
         </section>`;
     }
@@ -655,7 +655,7 @@ export const keybindsView = {
       ${pageHeader({
         back: routine ? '#/devices' : base,
         backLabel: routine ? 'Back to Devices & Profiles' : 'Back to Edit Profile',
-        eyebrow: routine ? 'Routinist' : `Edit Profile (${p.name})`,
+        eyebrow: routine ? '‘Habits’' : `Edit Profile (${p.name})`,
         title: 'Map Keybinds',
         nav: routine ? '<a class="btn small primary" href="#/devices">Done</a>' : profileNav(base, 'keybinds'),
         right: `<div class="seg" role="radiogroup" aria-label="Device">
@@ -664,11 +664,11 @@ export const keybindsView = {
           ${device === 'controller' || ctx.devices.some((d) => d.kind === 'controller') || controllerBindings(p).length ? `<a role="radio" aria-checked="${device === 'controller'}" href="${base}/keybinds?device=controller" style="display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:9px;text-decoration:none;font-weight:600;font-size:14px;color:${device === 'controller' ? '#fff' : 'var(--muted-2)'};background:${device === 'controller' ? '#232B3B' : 'transparent'}">Controller</a>` : ''}
         </div>`,
       })}
-      ${routine ? `<div class="notice"><b style="color:#fff">The Routinist</b> holds the buttons and keys you set the same way in most profiles. Set only those here: anything left at Default isn't part of it. On a profile's page, <b>Apply</b> copies these into that profile and leaves the rest of it alone. Nothing here does anything by itself.</div>` : ''}
+      ${routine ? `<div class="notice"><b style="color:#fff">Your ‘Habits’</b> are the buttons and keys you set the same way in every game. Set only those here: anything left at Default isn't one of them. On a profile's page, <b>Apply</b> copies these into that profile and leaves the rest of it alone. Nothing here does anything by itself.</div>` : ''}
       ${device === 'keyboard' ? keyboardCard(ctx, p, list, input) : ''}
       <div class="grid-2">${left}${right}</div>
       <div class="footer-bar">
-        <span class="status"><span class="dot"></span>${routine ? 'Changes to the Routinist save as you make them. They reach a profile when you apply them there.' : `Changes to ${esc(deviceName)} save as you make them`}</span>
+        <span class="status"><span class="dot"></span>${routine ? 'Changes to your ‘Habits’ save as you make them. They reach a profile when you apply them there.' : `Changes to ${esc(deviceName)} save as you make them`}</span>
       </div>
       ${state.copyPick && binding ? copyPicker(ctx, p, device, binding, inputLabel(device, input, buttons)) : ''}`;
   },

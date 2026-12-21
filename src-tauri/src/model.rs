@@ -30,8 +30,9 @@ pub struct Store {
     /// App-wide settings (device sources).
     #[serde(default)]
     pub settings: AppSettings,
-    /// The Routinist: buttons and keys you set the same way in most
-    /// profiles, kept like a profile but not in the list and never active.
+    /// "Habits" (called the Routinist at first, hence the name): buttons and
+    /// keys you set the same way in every game, kept like a profile but not
+    /// in the list and never active.
     /// Only what's set in it is copied into a profile when you apply it
     /// there (on the profile's page); nothing else is changed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -288,7 +289,7 @@ impl Store {
             // Always itself: no game, no macros of its own (it uses macros
             // shared with every profile).
             r.id = ROUTINIST_ID.to_string();
-            r.name = "Routinist".to_string();
+            r.name = "Habits".to_string();
             r.linked_game = None;
             r.game_path = None;
             r.auto_switch = false;
@@ -798,7 +799,7 @@ mod tests {
         store.normalize();
         let r = store.routinist.as_ref().unwrap();
         assert_eq!(r.id, ROUTINIST_ID);
-        assert_eq!(r.name, "Routinist");
+        assert_eq!(r.name, "Habits");
         assert!(r.linked_game.is_none() && !r.auto_switch && r.macros.is_empty());
         assert_eq!(r.mouse.bindings.len(), 1);
         // Not a profile: never in the list.

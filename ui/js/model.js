@@ -685,7 +685,7 @@ export const BIND_KINDS = ['mouse', 'keyboard', 'controller'];
  */
 export function ensureRoutinist(store) {
   if (!store.routinist) {
-    const r = newProfile('Routinist');
+    const r = newProfile('Habits');
     r.id = ROUTINIST_ID;
     store.routinist = r;
   }
