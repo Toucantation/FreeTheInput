@@ -114,12 +114,12 @@ function testerRows(ctx, u) {
       <div class="setting-row">
         <div class="stack gap-4">
           <label class="label" for="test-branch">Test builds</label>
-          <span class="muted small">Unfinished builds of a branch, for testing: they can break. This copy updates to the branch's newest test build, the same way as to releases (and takes a release when it's newer). The next release replaces a test build. Type a branch, e.g. <b>routinist</b>, or <b>main</b> for the latest build.</span>
+          <span class="muted small">Unfinished builds of a branch, for testing: they can break. This copy updates to the branch's newest test build, the same way as to releases (and takes a release when it's newer). The next release replaces a test build. Type a branch, e.g. <b>patch-notes</b>, or <b>main</b> for the latest build. To follow another one, type it and click <b>Switch</b> (or press Enter).</span>
           <span class="small" style="color:var(--text-soft)">${state}</span>
         </div>
         <span class="row gap-8 wrap">
           <input id="test-branch" class="input" style="width:180px" placeholder="branch" value="${esc(following)}" data-change="test-branch" autocomplete="off" spellcheck="false" aria-label="Branch to follow">
-          ${following ? '<button type="button" class="btn small" data-action="test-stop">Stop</button>' : '<button type="button" class="btn small primary" data-action="test-follow">Follow</button>'}
+          ${following ? '<button type="button" class="btn small" data-action="test-follow" title="Follow the branch typed in the box instead">Switch</button><button type="button" class="btn small" data-action="test-stop">Stop</button>' : '<button type="button" class="btn small primary" data-action="test-follow">Follow</button>'}
           <button type="button" class="btn small" data-action="tester-forget" title="Hide Test builds again">Lock</button>
         </span>
       </div>`;
