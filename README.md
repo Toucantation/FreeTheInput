@@ -1,6 +1,6 @@
 # FreeTheInput (FTI)
 
-**Open-source control for your mice, keyboards and game controllers.** One app for profiles, DPI, button mapping, macros and an in-game macro overlay, as a free alternative to vendor apps like Logitech G Hub, Razer Synapse and Corsair iCUE. Runs on **Windows**. Linux support is in the code, but there are no Linux downloads yet (see [Build from source](#build-from-source)). FreeTheInput doesn't do lighting or fans: leave those to your devices or their own app (HYTE Nexus, OpenRGB, the maker's app).
+**Open-source control for your mice, keyboards and game controllers.** One app for profiles, DPI, button mapping, macros and an in-game macro overlay, as a free alternative to vendor apps like Logitech G Hub and Razer Synapse. Runs on **Windows**. Linux support is in the code, but there are no Linux downloads yet (see [Build from source](#build-from-source)). FreeTheInput doesn't do lighting or fans: leave those to your devices or their own app (HYTE Nexus, OpenRGB, the maker's app).
 
 ![FreeTheInput's Connected Devices page: a mouse and a keyboard, and five profiles, some linked to games](docs/images/devices-and-profiles.png)
 
@@ -208,7 +208,7 @@ FreeTheInput has no accounts, no ads and no tracking, and doesn't collect or sen
 
 ## Trademarks
 
-FreeTheInput isn't affiliated with, endorsed by or sponsored by Logitech, Corsair, Razer, SteelSeries, ASUS, NVIDIA, Valve or any other company whose products it works with. Their names are used only to say which devices and programs FreeTheInput works with, and belong to their owners. FreeTheInput doesn't contain any of their software, drivers or logos.
+FreeTheInput isn't affiliated with, endorsed by or sponsored by Logitech, Razer, SteelSeries, Microsoft, Valve or any other company whose products it works with. Their names are used only to say which devices and programs FreeTheInput works with, and belong to their owners. FreeTheInput doesn't contain any of their software, drivers or logos.
 
 ## License
 

@@ -101,7 +101,7 @@ function copyPicker(ctx, p, device, binding, what) {
       if (!ok) sub = 'Only macros shared with every profile can go in ‘Habits’';
       const on = ok && pick.includes(x.id);
       return `<label class="share-row ${ok ? '' : 'here'}">
-          <span class="share-avatar" style="background:${routine ? 'var(--accent)' : esc(x.color)};${routine ? 'color:var(--accent-ink)' : ''}">${routine ? 'R' : esc((x.name.trim()[0] || '?').toUpperCase())}</span>
+          <span class="share-avatar" style="background:${routine ? 'var(--accent)' : esc(x.color)};${routine ? 'color:var(--accent-ink)' : ''}">${routine ? 'H' : esc((x.name.trim()[0] || '?').toUpperCase())}</span>
           <span class="grow"><span class="row gap-4" style="align-items:center"><span class="title">${esc(routine ? '‘Habits’' : x.name)}</span>${routine ? infoTip('copy-routine-tip', 'Adds this to your <b>‘Habits’</b>: the buttons and keys you set the same way in every game. It doesn\'t change any profile now; <b>Apply</b> on a profile\'s page copies your ‘Habits’ into that profile.', 'What does copying to Habits do?') : ''}</span><span class="muted small">${esc(sub)}</span></span>
           <input type="checkbox" class="check" data-change="copy-tick" data-value="${esc(x.id)}" ${on ? 'checked' : ''} ${ok ? '' : 'disabled'}>
         </label>`;
