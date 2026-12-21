@@ -201,6 +201,22 @@ pub async fn check(app: &AppHandle) -> UpdateStatus {
     s
 }
 
+/// Keeps the update's patch notes, so the new version shows them once
+/// after it starts ("What's new").
+fn keep_notes(app: &AppHandle, found: &Update) {
+    let Some(state) = app.try_state::<AppState>() else {
+        return;
+    };
+    let Ok(mut store) = state.store.lock() else {
+        return;
+    };
+    store.settings.update_notes = Some(crate::model::UpdateNotes {
+        version: found.version.clone(),
+        notes: found.body.clone().unwrap_or_default(),
+    });
+    let _ = state.persist(&store);
+}
+
 /// Downloads the newer version, checks its signature, gives the devices
 /// back (as when quitting) and runs its installer, which restarts
 /// FreeTheInput. Returns only if something went wrong.
@@ -223,6 +239,7 @@ pub async fn install(app: &AppHandle) -> Result<(), String> {
                 .unwrap_or_else(|| "FreeTheInput is already up to date.".into()))
         }
     };
+    keep_notes(app, &found);
     let bytes = found
         .download(|_, _| {}, || {})
         .await

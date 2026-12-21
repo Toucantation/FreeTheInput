@@ -132,6 +132,19 @@ jobs:
           cargo install cargo-about --locked --features cli
           cd src-tauri && cargo about generate --locked about.hbs -o ../THIRD-PARTY-NOTICES.md
 
+      # The patch notes: release-notes.md without its title. They go in
+      # latest.json too, which installed copies show when offering the
+      # update and once after installing it.
+      - name: Read the patch notes
+        id: notes
+        shell: bash
+        run: |
+          {
+            echo 'body<<END_OF_NOTES'
+            sed '1{/^# /d}' release-notes.md | sed '/./,$!d'
+            echo 'END_OF_NOTES'
+          } >> "$GITHUB_OUTPUT"
+
       - uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -142,8 +155,7 @@ jobs:
           # Publishing the draft makes the tag on this commit.
           releaseCommitish: ${{ github.sha }}
           releaseName: FreeTheInput ${{ needs.version.outputs.tag }}
-          # Replaced with release-notes.md at the end.
-          releaseBody: Building…
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: true
           # A full release (not a pre-release): installed copies look for
           # updates in the newest full release.

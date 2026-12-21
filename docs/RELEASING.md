@@ -121,3 +121,17 @@ case without spaces. To change the code, put the new one's SHA-256 there
 
 Pull requests from forks get no signing key, so their test builds can't
 update themselves.
+
+## Patch notes
+
+Every update carries patch notes, which installed copies show in
+**Settings → Updates** when it's offered, and once more in a **What's new**
+window after it's installed.
+
+- **Releases:** `release-notes.md` (without its title line) goes into the
+  release's `latest.json` and onto its page. Write it plainly, for players:
+  `## ` headings, `- ` bullet points and `**bold**` show as such in the app.
+- **Test builds:** CI writes them: the first line of each commit since the
+  branch's previous test build (or, the first time, all of the branch's
+  commits; for main, everything since the last release). So commit
+  messages' first lines double as patch notes.

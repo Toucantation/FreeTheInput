@@ -3,7 +3,7 @@
 
 import * as api from '../api.js';
 import { MAX_DPI, MIN_DPI, defaultStore } from '../model.js';
-import { esc, icon, toast, toggle } from '../ui.js';
+import { esc, icon, notesHtml, toast, toggle } from '../ui.js';
 
 let confirmReset = false;
 
@@ -163,7 +163,7 @@ function updateRows(ctx) {
   } else if (updateBusy === 'install') {
     line = `Downloading version ${esc(u.latest || '')}… FreeTheInput restarts when it's installed.`;
   } else if (u.latest) {
-    line = `<b>${u.latestIsTest ? 'Test build' : 'Version'} ${esc(u.latest)} is available.</b>${u.notes ? ` ${esc(u.notes.length > 300 ? `${u.notes.slice(0, 300)}…` : u.notes)}` : ''}`;
+    line = `<b>${u.latestIsTest ? 'Test build' : 'Version'} ${esc(u.latest)} is available.</b>`;
     button = u.portable
       ? `<a class="btn small primary" href="${esc(u.page)}" data-external>Download it</a>`
       : '<button type="button" class="btn small primary" data-action="update-install">Update and restart</button>';
@@ -186,6 +186,7 @@ function updateRows(ctx) {
             </div>
             ${button}
           </div>
+          ${u.latest && u.notes && updateBusy !== 'check' ? `<div class="notes-box" data-keep-scroll aria-label="What's in ${esc(u.latest)}"><span class="eyebrow">What's in ${esc(u.latest)}</span>${notesHtml(u.notes)}</div>` : ''}
           <div class="setting-row">
             <div class="stack gap-4">
               <span class="label" id="upd-check-l">Check for updates automatically</span>
