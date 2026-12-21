@@ -39,7 +39,7 @@ p { margin: 0; line-height: 1.5; }
 /* Layout */
 .app { display: flex; height: 100vh; }
 .sidebar { width: 264px; flex-shrink: 0; background: var(--sidebar); border-right: 1px solid #1E2430; padding: 28px 20px 24px; display: flex; flex-direction: column; gap: 36px; overflow-y: auto; }
-.view { flex: 1; min-width: 0; overflow-y: auto; padding: 32px 48px 48px; display: flex; flex-direction: column; gap: 32px; outline: none; }
+.view { flex: 1; min-width: 0; overflow-y: auto; overflow-x: hidden; padding: 32px 48px 48px; display: flex; flex-direction: column; gap: 32px; outline: none; }
 @media (max-width: 980px) { .sidebar { width: 220px; } .view { padding: 24px; } }
 
 .row { display: flex; align-items: center; }
@@ -297,3 +297,18 @@ a.device-card:hover, a.device-card:focus-visible { border-color: var(--accent); 
 .share-avatar { flex: none; width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; font-family: var(--font-display); font-weight: 700; color: #fff; }
 .check { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .check:disabled { cursor: default; opacity: 0.6; }
+
+/* An (i) that explains something on hover or focus. */
+.info-tip { position: relative; display: inline-flex; }
+.info-tip > button { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted-2); cursor: help; }
+.info-tip > button:hover, .info-tip > button:focus-visible { color: var(--accent); }
+/* Fixed, so a hidden one never makes the page wider (main.js places it). */
+.info-tip .tip-pop { position: fixed; z-index: 60; left: 0; top: 0; width: max-content; max-width: 320px; padding: 10px 12px; border-radius: var(--radius-sm); background: #1B2130; border: 1px solid var(--line-strong); color: var(--text-soft); font-size: 13px; font-weight: 400; line-height: 1.45; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.12s; }
+.info-tip:hover .tip-pop, .info-tip:focus-within .tip-pop { opacity: 1; visibility: visible; }
+
+/* The Routinist row on a profile's page, and its confirm window. */
+.routine-card { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 16px 24px; flex-wrap: wrap; }
+.routine-card .grow { min-width: 260px; }
+.change-list { display: flex; flex-direction: column; gap: 6px; overflow-y: auto; min-height: 0; margin: 0; padding: 0; list-style: none; }
+.change-list li { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--inset); border: 1px solid var(--line); }
+.change-list b { color: #fff; }

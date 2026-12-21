@@ -2,8 +2,11 @@
 // Edit Profile: name, linked game, and the per-device actions.
 
 import * as api from '../api.js';
-import { TILE_COLORS, clone, forgetProfileInMacros, profileArt, shortName, shrinkPicture, uid, uniqueName } from '../model.js';
-import { controllerSvg, esc, icon, keyboardSvg, mouseSvg, toast, toggle } from '../ui.js';
+import {
+  ROUTINIST_ID, TILE_COLORS, applyRoutinist, bindingsOf, canCopyAction, clone, describeAction, forgetProfileInMacros, getBinding,
+  inputName, profileArt, routinistKeys, shortName, shrinkPicture, uid, uniqueName,
+} from '../model.js';
+import { HABITS_TIP, controllerSvg, esc, hoverTip, icon, infoTip, keyboardSvg, mouseSvg, toast, toggle } from '../ui.js';
 import { colorWheelHtml, hexToHsv, hsvToHex, mountColorWheel, showColor } from '../colorwheel.js';
 
 /** @typedef {import('../api.js').Game} Game */
@@ -112,6 +115,98 @@ function previewTile(hex) {
   document.querySelectorAll('.avatar, .game-art').forEach((el) => {
     if (el instanceof HTMLElement) el.style.background = hex;
   });
+}
+
+/** Whether the "Overwrite and apply ‘Habits’?" window is open. */
+let askRoutine = false;
+
+/** What the (i) by ‘Habits’ says. */
+const ROUTINE_TIP = HABITS_TIP;
+
+/**
+ * What applying ‘Habits’ would change in a profile: each of its
+ * buttons and keys that does something else there now.
+ * @param {import('../main.js').Ctx} ctx
+ * @param {import('../model.js').Profile} p
+ */
+function routineChanges(ctx, p) {
+  const r = ctx.store.routinist;
+  const mouse = ctx.devices.find((d) => d.kind === 'mouse');
+  const names = mouse ? mouse.buttons : [];
+  return routinistKeys(ctx.store).map(({ kind, binding }) => {
+    const there = getBinding(bindingsOf(p, kind), binding.input);
+    const same = !!there && JSON.stringify(there.action) === JSON.stringify(binding.action) && (there.label || null) === (binding.label || null);
+    return {
+      name: inputName(kind, binding.input, names),
+      from: there ? describeAction(there.action, ctx.store, p) : 'Default',
+      to: r ? describeAction(binding.action, ctx.store, r) : '',
+      same,
+      ok: !!r && canCopyAction(ctx.store, r, p, binding.action),
+    };
+  });
+}
+
+/**
+ * The Habits row: "Apply your ‘Habits’?" with an (i) and Apply,
+ * or a way to set one up.
+ * @param {import('../main.js').Ctx} ctx
+ * @param {import('../model.js').Profile} p
+ */
+function routineCard(ctx, p) {
+  const edit = `#/profile/${ROUTINIST_ID}/keybinds`;
+  const changes = routineChanges(ctx, p);
+  if (!changes.length) {
+    return `<section class="card routine-card" aria-labelledby="routine-h">
+        <div class="stack gap-4 grow">
+          <span class="row gap-8" style="align-items:center"><h2 id="routine-h" style="font-size:18px;margin:0">‘Habits’</h2>${infoTip('routine-tip', ROUTINE_TIP)}</span>
+          <span class="muted small">Set the buttons and keys you use the same way in every game once, then apply them to any profile instead of starting from scratch.</span>
+        </div>
+        ${hoverTip(`<a class="btn" href="${edit}">Set up ‘Habits’</a>`, 'habits-btn-tip', HABITS_TIP)}
+      </section>`;
+  }
+  const todo = changes.filter((c) => !c.same && c.ok);
+  const list = changes.map((c) => `${c.name} → ${c.to}`);
+  const shown = list.length > 3 ? `${list.slice(0, 3).join(' · ')} · and ${list.length - 3} more` : list.join(' · ');
+  return `<section class="card routine-card" aria-labelledby="routine-h">
+      <div class="stack gap-4 grow">
+        <span class="row gap-8" style="align-items:center"><h2 id="routine-h" style="font-size:18px;margin:0">Apply your ‘Habits’?</h2>${infoTip('routine-tip', ROUTINE_TIP)}</span>
+        <span class="muted small">${esc(shown)}</span>
+        ${todo.length ? '' : '<span class="small" style="color:var(--accent)">This profile already has your ‘Habits’.</span>'}
+      </div>
+      <span class="row gap-8 wrap">
+        ${hoverTip(`<a class="btn" href="${edit}">Edit ‘Habits’</a>`, 'habits-btn-tip', HABITS_TIP)}
+        <button type="button" class="btn primary" data-action="routine-ask" ${todo.length ? '' : 'disabled'}>Apply</button>
+      </span>
+    </section>`;
+}
+
+/**
+ * "Overwrite and apply ‘Habits’ for this profile? [Yes] [No]",
+ * listing what changes.
+ * @param {import('../main.js').Ctx} ctx
+ * @param {import('../model.js').Profile} p
+ */
+function routineConfirm(ctx, p) {
+  const changes = routineChanges(ctx, p);
+  const todo = changes.filter((c) => !c.same && c.ok);
+  const skipped = changes.filter((c) => !c.ok);
+  const rows = todo
+    .map((c) => `<li><b>${esc(c.name)}</b><span class="muted small">${esc(c.from)} → <span style="color:#fff">${esc(c.to)}</span></span></li>`)
+    .join('');
+  return `<div class="modal-backdrop" data-action="routine-no">
+      <div class="modal card" role="dialog" aria-modal="true" aria-labelledby="routine-ask-h" data-modal data-action="inside-modal">
+        <div class="stack gap-4">
+          <h2 id="routine-ask-h">Overwrite and apply ‘Habits’ for this profile?</h2>
+          <span class="muted small">${todo.length === 1 ? 'This changes in' : `These ${todo.length} change in`} ${esc(p.name)}. Every other button and key stays as it is.</span>
+        </div>
+        <ul class="change-list" data-keep-scroll>${rows}</ul>
+        ${skipped.length ? `<span class="muted small">Left out: ${esc(skipped.map((c) => c.name).join(', '))} (its macro isn't shared with every profile any more).</span>` : ''}
+        <div class="row gap-12" style="justify-content:flex-end">
+          <button type="button" class="btn" data-action="routine-no">No</button>
+          <button type="button" class="btn primary" data-action="routine-yes">Yes</button>
+        </div>
+      </div>
+    </div>`;
 }
 
 /** Id of the profile whose Delete button was clicked once. */
@@ -280,17 +375,34 @@ export const profileView = {
         ${pickerHtml(ctx)}
       </div>
 
-      ${columns ? `<div class="device-columns">${columns}</div>` : '<div class="empty">No devices connected.</div>'}`;
+      ${routineCard(ctx, p)}
+
+      ${columns ? `<div class="device-columns">${columns}</div>` : '<div class="empty">No devices connected.</div>'}
+      ${askRoutine ? routineConfirm(ctx, p) : ''}`;
   },
 
   // Going to another screen cancels a half-done delete and closes the wheel.
   leave() {
     confirmDelete = '';
     wheel.open = false;
+    askRoutine = false;
   },
 
   // The color wheel can be dragged; Esc closes it.
   mount(root, ctx) {
+    if (askRoutine) {
+      const yes = root.querySelector('[data-action="routine-yes"]');
+      if (yes instanceof HTMLElement) yes.focus({ preventScroll: true });
+      /** @param {KeyboardEvent} e */
+      const onKey = (e) => {
+        if (e.key !== 'Escape') return;
+        e.preventDefault();
+        askRoutine = false;
+        ctx.rerender();
+      };
+      window.addEventListener('keydown', onKey, true);
+      return () => window.removeEventListener('keydown', onKey, true);
+    }
     if (!wheel.open) return;
     const stop = mountColorWheel(root, wheel.color, (c) => previewTile(hsvToHex(c)));
     /** @param {KeyboardEvent} e */
@@ -307,6 +419,23 @@ export const profileView = {
   },
 
   actions: {
+    'routine-ask'(_el, ctx) {
+      askRoutine = true;
+      ctx.rerender();
+    },
+    'routine-no'(_el, ctx) {
+      askRoutine = false;
+      ctx.rerender();
+    },
+    async 'routine-yes'(_el, ctx) {
+      const p = ctx.profile();
+      askRoutine = false;
+      if (!p) return ctx.rerender();
+      const { copied, skipped } = applyRoutinist(ctx.store, p);
+      await ctx.commit();
+      toast(`‘Habits’ applied to ${p.name}${skipped ? ` (${skipped} left out)` : ''}.`);
+      return copied;
+    },
     'open-wheel'(_el, ctx) {
       const p = ctx.profile();
       if (!p) return;

@@ -1,8 +1,8 @@
 // @ts-check
 // Home screen: connected devices and the profile grid.
 
-import { TILE_COLORS, newProfile, profileArt, recognizedSummary, shortName, uniqueName } from '../model.js';
-import { batteryBadge, controllerSvg, esc, icon, keyboardSvg, mouseSvg } from '../ui.js';
+import { ROUTINIST_ID, TILE_COLORS, newProfile, profileArt, recognizedSummary, routinistKeys, shortName, uniqueName } from '../model.js';
+import { HABITS_TIP, batteryBadge, controllerSvg, esc, hoverTip, icon, keyboardSvg, mouseSvg } from '../ui.js';
 
 /**
  * The line at the bottom of a device card: how it's connected and what
@@ -94,6 +94,7 @@ export const devicesView = {
         <div class="section-head" style="justify-content:flex-start">
           <h2 id="profiles-h" style="font-size:30px">Profiles</h2>
           <button type="button" class="btn primary" data-action="add-profile">${icon('plus', 18)} Add Profile</button>
+          ${hoverTip(`<a class="btn" href="#/profile/${ROUTINIST_ID}/keybinds">Edit ‘Habits’${routinistKeys(store).length ? ` · ${routinistKeys(store).length}` : ''}</a>`, 'habits-tip', HABITS_TIP)}
           <span class="muted">Active: ${esc(active.name)}</span>
         </div>
         <div class="profile-grid">${tiles}</div>

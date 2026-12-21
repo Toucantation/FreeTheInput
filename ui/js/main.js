@@ -3,6 +3,7 @@
 
 import * as api from './api.js';
 import { esc, toast } from './ui.js';
+import { ROUTINIST_ID, ensureRoutinist } from './model.js';
 import { devicesView } from './views/devices.js';
 import { profileView } from './views/profile.js';
 import { dpiView } from './views/dpi.js';
@@ -78,6 +79,8 @@ const ctx = {
     else location.hash = hash;
   },
   profile() {
+    // The Routinist is edited like a profile (Map Keybinds) but isn't one.
+    if (ctx.params.id === ROUTINIST_ID) return ensureRoutinist(ctx.store);
     return ctx.store.profiles.find((p) => p.id === ctx.params.id);
   },
 };
@@ -246,6 +249,11 @@ function render() {
     location.hash = '#/devices';
     return;
   }
+  // The Routinist only has Map Keybinds.
+  if (ctx.params.id === ROUTINIST_ID && currentView !== keybindsView) {
+    location.hash = `#/profile/${ROUTINIST_ID}/keybinds`;
+    return;
+  }
 
   if (unmount) unmount();
   viewRoot.innerHTML = currentView.render(ctx);
@@ -299,6 +307,30 @@ document.addEventListener('click', (ev) => {
 });
 
 window.addEventListener('hashchange', render);
+
+// An (i)'s explanation is placed on the screen itself (not inside its box),
+// so a scrolling list or a window around it can't cut it off. Below the (i),
+// or above it near the bottom, and kept inside the window.
+/** @param {Event} ev */
+function placeTip(ev) {
+  const tip = ev.target instanceof Element ? ev.target.closest('.info-tip') : null;
+  const pop = tip ? tip.querySelector('.tip-pop') : null;
+  const btn = tip ? tip.firstElementChild : null;
+  if (!(pop instanceof HTMLElement) || !btn) return;
+  const r = btn.getBoundingClientRect();
+  pop.style.position = 'fixed';
+  pop.style.transform = 'none';
+  pop.style.left = '0px';
+  pop.style.top = '0px';
+  const w = pop.offsetWidth;
+  const h = pop.offsetHeight;
+  const left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), window.innerWidth - w - 8);
+  const top = r.bottom + 8 + h > window.innerHeight - 8 ? r.top - 8 - h : r.bottom + 8;
+  pop.style.left = `${left}px`;
+  pop.style.top = `${Math.max(8, top)}px`;
+}
+document.addEventListener('mouseover', placeTip);
+document.addEventListener('focusin', placeTip);
 
 // Auto-refresh without polling: the app tells us when devices come and go,
 // and we take a quick look when the window comes back into focus.
