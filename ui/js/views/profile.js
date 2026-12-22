@@ -4,7 +4,7 @@
 import * as api from '../api.js';
 import {
   ROUTINIST_ID, TILE_COLORS, applyRoutinist, bindingsOf, canCopyAction, clone, describeAction, forgetProfileInMacros, getBinding,
-  inputName, profileArt, routinistKeys, shortName, shrinkPicture, uid, uniqueName,
+  dpiStagesText, inputName, profileArt, routinistKeys, shortName, shrinkPicture, uid, uniqueName,
 } from '../model.js';
 import { HABITS_TIP, controllerSvg, esc, hoverTip, icon, infoTip, keyboardSvg, mouseSvg, toast, toggle } from '../ui.js';
 import { colorWheelHtml, hexToHsv, hsvToHex, mountColorWheel, showColor } from '../colorwheel.js';
@@ -133,7 +133,12 @@ function routineChanges(ctx, p) {
   const r = ctx.store.routinist;
   const mouse = ctx.devices.find((d) => d.kind === 'mouse');
   const names = mouse ? mouse.buttons : [];
-  return routinistKeys(ctx.store).map(({ kind, binding }) => {
+  const dpi = [];
+  if (r && ctx.store.routinistDpi) {
+    const same = JSON.stringify(p.mouse.dpiStages) === JSON.stringify(r.mouse.dpiStages) && p.mouse.activeDpiStage === r.mouse.activeDpiStage;
+    dpi.push({ kind: /** @type {'mouse'} */ ('mouse'), name: 'DPI stages', short: 'DPI stages', from: dpiStagesText(p.mouse), to: dpiStagesText(r.mouse), same, ok: true });
+  }
+  return [...dpi, ...routinistKeys(ctx.store).map(({ kind, binding }) => {
     const there = getBinding(bindingsOf(p, kind), binding.input);
     const same = !!there && JSON.stringify(there.action) === JSON.stringify(binding.action) && (there.label || null) === (binding.label || null);
     return {
@@ -146,7 +151,7 @@ function routineChanges(ctx, p) {
       same,
       ok: !!r && canCopyAction(ctx.store, r, p, binding.action),
     };
-  });
+  })];
 }
 
 /** Headings for each kind of device, in the order they're shown. */

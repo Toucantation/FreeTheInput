@@ -1,8 +1,8 @@
 // @ts-check
 // Manage DPI: sensitivity stages, sniper mode and tracking options.
 
-import { DEFAULT_MOUSE_BUTTONS, DPI_STAGE_COLORS, MAX_DPI, MAX_DPI_STAGES, MIN_DPI, POLLING_RATES, defaultMouse } from '../model.js';
-import { esc, icon, pageHeader, profileNav, rememberDevice, segmented, takeoverCard, toggle } from '../ui.js';
+import { DEFAULT_MOUSE_BUTTONS, DPI_STAGE_COLORS, MAX_DPI, MAX_DPI_STAGES, MIN_DPI, POLLING_RATES, defaultMouse, dpiStagesText, dpiToHabits } from '../model.js';
+import { HABITS_TIP, esc, hoverTip, icon, pageHeader, profileNav, rememberDevice, segmented, takeoverCard, toast, toggle } from '../ui.js';
 
 /** @param {import('../main.js').Ctx} ctx */
 function mouseInfo(ctx) {
@@ -63,6 +63,8 @@ export const dpiView = {
     const info = mouseInfo(ctx);
     const base = `#/profile/${encodeURIComponent(p.id)}`;
 
+    const r = ctx.store.routinist;
+    const habitsHaveThese = !!ctx.store.routinistDpi && !!r && JSON.stringify(r.mouse.dpiStages) === JSON.stringify(m.dpiStages) && r.mouse.activeDpiStage === m.activeDpiStage;
     const stages = m.dpiStages
       .map((dpi, i) => {
         const on = m.activeDpiStage === i;
@@ -114,6 +116,10 @@ export const dpiView = {
           <div class="stack gap-8" role="radiogroup" aria-labelledby="stages-h">${stages}</div>
           <div class="row between muted small"><span>${fmt(info.minDpi)}</span><span>Drag a slider or type a value (steps of ${info.step})</span><span>${fmt(info.maxDpi)}</span></div>
           <button type="button" class="btn dashed" data-action="add" ${m.dpiStages.length >= MAX_DPI_STAGES ? 'disabled' : ''}>${icon('plus', 16)} Add stage</button>
+          <div class="row between wrap gap-12" style="padding-top:12px;border-top:1px solid var(--line)">
+            <span class="muted small">${habitsHaveThese ? 'These DPI stages are in your ‘Habits’.' : 'Use these DPI stages in every game: put them in your ‘Habits’, then apply them on any profile\'s page.'}</span>
+            ${hoverTip(`<button type="button" class="btn small" data-action="to-habits">${icon('copy', 16)} ${habitsHaveThese ? 'Copy to ‘Habits’ again' : 'Copy to ‘Habits’'}</button>`, 'dpi-habits-tip', HABITS_TIP)}
+          </div>
         </section>
 
         <div class="stack gap-24">
@@ -175,6 +181,13 @@ export const dpiView = {
   },
 
   actions: {
+    async 'to-habits'(_el, ctx) {
+      const p = ctx.profile();
+      if (!p) return;
+      dpiToHabits(ctx.store, p);
+      await ctx.commit();
+      toast(`DPI stages copied to ‘Habits’: ${dpiStagesText(p.mouse)}.`);
+    },
     // Keeps a slider and its number box showing the same value while you drag or type.
     sync(el) {
       const input = /** @type {HTMLInputElement} */ (el);
