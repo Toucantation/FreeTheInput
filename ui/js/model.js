@@ -84,7 +84,7 @@
  * @property {boolean} notifyProfileChange  Show a notification when the active profile changes.
  * @property {{x: number, y: number} | null} [overlayPosition]  Where the overlay sits, as a share (0–1) of the room on the screen; null: top-right corner.
  * @property {boolean} [gameOverlay]  While a game is played, show its profile's macro buttons and names in a corner of the screen.
- * @property {boolean} gkeysAsFkeys  Read F13–F21 as G1–G9 while a G915 X is connected.
+ * @property {boolean} gkeysAsFkeys  Read F13–F21 as G1–G9 while a Logitech keyboard with G-keys is connected.
  * @property {boolean} [alwaysDpi]  Always use alwaysDpiValue on mice, in every profile (DPI stages and DPI buttons are left out; sniper still works).
  * @property {number} [alwaysDpiValue]  The DPI used while alwaysDpi is on.
  * @property {boolean} [checkUpdates]  Look for a newer version at start and once a day (builds that can update).
@@ -231,7 +231,8 @@ export function uid(prefix) {
 export function defaultMouse() {
   return {
     dpiStages: [400, 800, 1600, 3200, 6400],
-    activeDpiStage: 1,
+    // 1600: fast enough to get around a big screen before you've set anything up.
+    activeDpiStage: 2,
     sniper: { enabled: false, button: 'dpi', dpi: 400 },
     pollingRateHz: 1000,
     liftOff: 'low',

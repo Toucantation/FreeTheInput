@@ -455,7 +455,9 @@ impl Default for MouseSettings {
     fn default() -> Self {
         MouseSettings {
             dpi_stages: vec![400, 800, 1600, 3200, 6400],
-            active_dpi_stage: 1,
+            // 1600: fast enough to get around a big screen before you've
+            // set anything up.
+            active_dpi_stage: 2,
             sniper: Sniper::default(),
             polling_rate_hz: 1000,
             lift_off: LiftOff::Low,
