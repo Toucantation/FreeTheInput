@@ -3,6 +3,7 @@
 
 import * as api from './api.js';
 import { esc, notesHtml, toast } from './ui.js';
+import { bugIcon, openBugReport, openWelcome } from './dialogs.js';
 import { ROUTINIST_ID, ensureRoutinist } from './model.js';
 import { devicesView } from './views/devices.js';
 import { profileView } from './views/profile.js';
@@ -441,7 +442,14 @@ async function start() {
   if (version) version.textContent = `FTI Ver. ${ctx.info.version}`;
   if (!api.isDesktop) document.body.classList.add('browser-preview');
   render();
-  whatsNew();
+  // First start: the welcome, then any update's notes.
+  if (!ctx.store.settings.welcomeSeen) openWelcome(ctx, true, whatsNew);
+  else whatsNew();
+  const report = document.getElementById('report-bug');
+  if (report) {
+    report.insertAdjacentHTML('afterbegin', bugIcon(18));
+    report.addEventListener('click', () => openBugReport(ctx));
+  }
   if (ctx.info.carriedFrom) {
     toast(`New portable copy: brought over your settings from ${ctx.info.carriedFrom}`, 'info', 8000);
   }

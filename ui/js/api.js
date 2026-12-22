@@ -256,6 +256,17 @@ export async function updateStatus(check) {
   return { supported: false, portable: false, current: '0.1.1', checked: false, latest: null, notes: null, error: null, page: 'https://github.com/Toucantation/FreeTheInput/releases/latest' };
 }
 
+/**
+ * Saves a bug report file (logs and details, without personal paths) in the
+ * settings folder and shows it there. Returns its file name.
+ * @param {{category: string, issue: string, description: string, details: string[]}} report
+ * @returns {Promise<string>}
+ */
+export async function saveBugReport(report) {
+  if (isDesktop) return invoke('save_bug_report', { report });
+  throw new Error('Reports can only be saved in the desktop app.');
+}
+
 /** Installs the newer version and restarts FreeTheInput (throws on failure). */
 export async function updateInstall() {
   if (isDesktop) await invoke('update_install');

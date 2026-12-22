@@ -332,3 +332,13 @@ a.device-card:hover, a.device-card:focus-visible { border-color: var(--accent); 
 .habit-col li.same { opacity: 0.6; }
 .modal-scroll { overflow-y: auto; min-height: 0; }
 .modal-scroll .habit-cols { grid-template-columns: 1fr; }
+
+/* Windows over the whole app: wider ones (welcome, Report a bug). */
+.modal.wide { width: min(700px, 100%); }
+.modal .welcome { max-height: calc(100vh - 280px); }
+.welcome h3.hl { color: var(--accent); }
+.bug-cats { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; overflow-y: auto; min-height: 0; }
+.bug-cats .option { min-height: 52px; }
+button.github-link { width: 100%; font: inherit; font-size: 14px; font-weight: 600; text-align: left; cursor: pointer; }
+.github-link.report-link svg:first-child { color: var(--text-soft); flex-shrink: 0; }
+.github-link.report-link:hover { border-color: var(--line-strong); color: #fff; }

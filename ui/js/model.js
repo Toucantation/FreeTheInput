@@ -91,6 +91,7 @@
  * @property {boolean} [installUpdates]  Install a newer version as soon as it's found (installed copies).
  * @property {boolean} [tester]  Unlocked with the tester code: Settings shows Test builds.
  * @property {string|null} [testChannel]  The test builds followed: "test-<branch>", or "latest-build" for main.
+ * @property {boolean} [welcomeSeen]  The welcome window (first start) has been closed.
  * @property {{version: string, notes: string}|null} [updateNotes]  The patch notes of the update just installed, shown once ("What's new") and then cleared.
  * @property {{size: string, keys: import('./keyboard-layout.js').LayoutKey[] | null} | null} [keyboardLayout]  The layout earlier versions saved; still used for Logitech keyboards without their own.
  * @property {Record<string, {size: string, keys: import('./keyboard-layout.js').LayoutKey[] | null}>} [keyboardLayouts]  Each keyboard's drawing in Map Keybinds, by device id.
@@ -105,6 +106,7 @@
  * @property {Macro[]} sharedMacros
  * @property {AppSettings} settings
  * @property {Profile|null} [routinist]  Keys set the same way in most profiles: kept like a profile, never in the list or active. Applying it to a profile copies only what's set in it.
+ * @property {boolean} [routinistDpi]  The Habits' DPI stages (routinist.mouse) are part of them: applying Habits sets a profile's DPI stages too.
  */
 
 /**
@@ -277,7 +279,7 @@ export function newMacro(name) {
 
 /** @returns {AppSettings} */
 export function defaultSettings() {
-  return { demoDevices: true, logitechEnabled: true, logitechDpiTakeover: true, autoAddGames: true, closeToTray: true, startWithComputer: false, notifyProfileChange: true, gameOverlay: false, overlayPosition: null, gkeyIds: [], gkeysAsFkeys: false, alwaysDpi: false, alwaysDpiValue: 800, checkUpdates: true, installUpdates: false, tester: false, testChannel: null, keyboardLayout: null, keyboardLayouts: {} };
+  return { demoDevices: true, logitechEnabled: true, logitechDpiTakeover: true, autoAddGames: true, closeToTray: true, startWithComputer: false, notifyProfileChange: true, gameOverlay: false, overlayPosition: null, gkeyIds: [], gkeysAsFkeys: false, alwaysDpi: false, alwaysDpiValue: 800, checkUpdates: true, installUpdates: false, tester: false, testChannel: null, welcomeSeen: false, keyboardLayout: null, keyboardLayouts: {} };
 }
 
 /** @returns {Store} */
@@ -803,9 +805,35 @@ export function applyRoutinist(store, profile) {
   let copied = 0;
   let skipped = 0;
   if (!r) return { copied, skipped };
+  if (store.routinistDpi) {
+    profile.mouse.dpiStages = [...r.mouse.dpiStages];
+    profile.mouse.activeDpiStage = Math.min(r.mouse.activeDpiStage, r.mouse.dpiStages.length - 1);
+    copied++;
+  }
   for (const { kind, binding } of routinistKeys(store)) {
     if (copyBinding(store, r, profile, kind, binding)) copied++;
     else skipped++;
   }
   return { copied, skipped };
+}
+
+/**
+ * DPI stages in a few words: "400 · 800 · 1600 · 3200 · 6400 (starts at 1600)".
+ * @param {MouseSettings} m
+ */
+export function dpiStagesText(m) {
+  const at = m.dpiStages[m.activeDpiStage];
+  return `${m.dpiStages.join(' · ')}${at ? ` (starts at ${at})` : ''}`;
+}
+
+/**
+ * Puts a profile's DPI stages in Habits, so applying Habits sets them too.
+ * @param {Store} store
+ * @param {Profile} p
+ */
+export function dpiToHabits(store, p) {
+  const r = ensureRoutinist(store);
+  r.mouse.dpiStages = [...p.mouse.dpiStages];
+  r.mouse.activeDpiStage = p.mouse.activeDpiStage;
+  store.routinistDpi = true;
 }

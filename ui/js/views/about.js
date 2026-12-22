@@ -3,6 +3,7 @@
 
 import * as api from '../api.js';
 import { esc, icon } from '../ui.js';
+import { bugIcon, openBugReport, openWelcome } from '../dialogs.js';
 
 /** The third-party notices, once loaded, and whether they're shown. */
 let notices = '';
@@ -27,7 +28,8 @@ export const aboutView = {
         <p style="max-width:680px;color:var(--text-soft)">FreeTheInput is a free, open-source alternative to vendor apps like G Hub and Razer Synapse: one app for profiles, DPI, button mapping and macros across brands, without accounts or background bloat.</p>
         <div class="row wrap gap-12">
           <a class="btn primary" href="${REPO}" data-external>${icon('branch', 18)} Source code on GitHub</a>
-          <a class="btn" href="${REPO}/issues" data-external>Report a problem</a>
+          <button type="button" class="btn" data-action="report">${bugIcon(18)} Report a bug</button>
+          <button type="button" class="btn" data-action="welcome">Show welcome message</button>
         </div>
       </section>
 
@@ -43,6 +45,12 @@ export const aboutView = {
   },
 
   actions: {
+    report(_el, ctx) {
+      openBugReport(ctx);
+    },
+    welcome(_el, ctx) {
+      openWelcome(ctx);
+    },
     async notices(_el, ctx) {
       showNotices = !showNotices;
       ctx.rerender();
