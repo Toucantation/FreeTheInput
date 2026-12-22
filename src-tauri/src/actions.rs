@@ -987,8 +987,15 @@ mod tests {
             e.button("mouse", "g20", true);
             e.button("mouse", "g20", false);
         };
-        // The first key the macro that ran pressed.
-        let ran = |rec: &Recorder| wait_for(rec, 2).first().cloned();
+        // The first key the macro that ran pressed. Waits for it to finish
+        // (a macro still playing isn't started again), so the next press
+        // starts cleanly on any system's timer.
+        let ran = |rec: &Recorder| {
+            let first = wait_for(rec, 2).first().cloned();
+            thread::sleep(Duration::from_millis(150));
+            rec.take();
+            first
+        };
         let down = |k: &str| Some(Ev::Key(keys::lookup(k).unwrap().key.evdev, true));
         let nothing = |rec: &Recorder| {
             thread::sleep(Duration::from_millis(60));
