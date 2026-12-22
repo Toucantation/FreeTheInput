@@ -305,7 +305,7 @@ function gkeyNote(ctx) {
             ? (fkeys
               ? `G1–G${total} on your keyboard: press one, or click it here, to change it. They type F13–F${12 + total}, which FreeTheInput reads as G1–G${total}, and it keeps the keyboard that way, so they stay right after a restart.`
               : `G1–G${total} on your keyboard: press one, or click it here, to change it. Out of the box they type F13–F${12 + total}, which FreeTheInput leaves alone unless Settings → Read F13–F21 as G-keys is on. With key customization on (Fn+1 or G HUB), they send numbers instead, which can change after a restart: ${saved.length ? `set up here (G1–G${saved.length}). If a G-key picks the wrong one, turn on Read F13–F21 as G-keys in Settings, which fixes it for good.` : 'click Set up G-keys so FreeTheInput knows which is which, or turn on Read F13–F21 as G-keys in Settings, which needs no setup.'}`)
-            : 'G1–G5 work on Logitech keyboards that have them (like the G915): press one, or click it here, to change it. On older keyboards, G-keys only report presses once one is changed, and then FreeTheInput handles all of them, so set the others too.'}</p>
+            : 'G1–G5 work on Logitech keyboards that have them: press one, or click it here, to change it. On older keyboards, G-keys only report presses once one is changed, and then FreeTheInput handles all of them, so set the others too.'}</p>
           ${total && !fkeys ? `<button type="button" class="btn" data-action="gkeys-setup">${saved.length ? 'Set up G-keys again' : 'Set up G-keys'}</button>` : ''}
         </div>`;
 }
@@ -497,18 +497,21 @@ export const keybindsView = {
           return `<button type="button" class="marker ${b.id === input ? 'selected' : ''}" style="left:${pos[0]}px;top:${pos[1]}px" aria-label="${esc(b.label)}" data-action="select" data-input="${esc(b.id)}">${i + 1}</button>`;
         })
         .join('');
+      // The left button always clicks on mice FreeTheInput handles.
+      const fixedLeft = !!(logitech || (mouse && mouse.source === 'hid'));
       const rows = buttons
         .map(
           (b, i) => `
           <button type="button" class="option" role="radio" aria-checked="${b.id === input}" data-action="select" data-input="${esc(b.id)}">
             <span class="num">${i + 1}</span>
             <span class="grow"><span class="sub">${esc(b.label)}</span><span class="title">${esc(bindingText(ctx, p, getBinding(list, b.id)))}</span></span>
+            ${fixedLeft && b.id === 'left' ? '<span class="small" style="color:var(--danger);text-align:right">This button can\'t be reassigned</span>' : ''}
           </button>`,
         )
         .join('');
       left = `
         <section class="card" aria-labelledby="btns-h">
-          <div class="card-head"><h2 id="btns-h">Buttons</h2><span class="row wrap gap-12" style="align-items:center">${devicePicker(ctx, 'mouse')}<span class="muted small">${logitech && takeover ? 'Pick a button, or press it on your mouse' : 'Pick a button to change it'}</span></span></div>
+          <div class="card-head"><h2 id="btns-h">Buttons</h2><span class="row wrap gap-12" style="align-items:center">${devicePicker(ctx, 'mouse')}<span class="muted small">${logitech && takeover ? 'Pick a button, or press it on your mouse' : 'Pick a button, or press it on your mouse (left: click an empty spot)'}</span></span></div>
           ${mouse && mouse.source === 'hid' ? `<div class="notice">Your ${esc(shortName(mouse.name))}${recognizedSummary(mouse) ? ` (${esc(recognizedSummary(mouse))})` : ''}: its right button, wheel click and side buttons can be changed, like on any mouse (Windows). The left button always clicks. Extra buttons beyond these need FreeTheInput to support this mouse.</div>` : ''}
           <div class="row wrap gap-24">
             <div class="mouse-map">
@@ -558,7 +561,7 @@ export const keybindsView = {
     // Right side: what the selected input does.
     let right;
     if ((logitech || (mouse && mouse.source === 'hid')) && input === 'left') {
-      right = `<section class="card"><span class="eyebrow">Assign</span><h2>Left button</h2><p class="muted">The left button always clicks, so you can never lose it. Pick another button to change it.</p></section>`;
+      right = `<section class="card"><span class="eyebrow">Assign</span><h2>Left button</h2><p style="color:var(--danger);margin:0">This button can't be reassigned.</p><p class="muted">The left button always clicks, so you can never lose it. Pick another button to change it.</p></section>`;
     } else if (!input) {
       right = `<section class="card"><h2>Assign</h2><p class="muted">Click a key on the keyboard above, or use “Change a key” and press it.</p></section>`;
     } else {
@@ -948,8 +951,23 @@ export const keybindsView = {
       state.cat = '';
       ctx.rerender();
     };
+    // The left button can't be pressed "on the mouse" like the others (it's
+    // how you click around), so clicking an empty spot of the page selects it.
+    /** @param {MouseEvent} e */
+    const onLeft = (e) => {
+      if (e.button !== 0 || state.capturing || state.copyPick || editing()) return;
+      const t = e.target;
+      if (!(t instanceof Element) || t.closest('button, a, input, select, textarea, label, summary, [data-action], [contenteditable]')) return;
+      const { device, buttons } = context(ctx);
+      if (device !== 'mouse' || !buttons.some((b) => b.id === 'left') || state.mouseSel === 'left') return;
+      state.mouseSel = 'left';
+      state.cat = '';
+      ctx.rerender();
+    };
+    root.addEventListener('mousedown', onLeft);
     const stopEditor = mountEditor(root, ctx);
     return () => {
+      root.removeEventListener('mousedown', onLeft);
       window.removeEventListener('keydown', onKey, true);
       onPress = null;
       stopEditor();
