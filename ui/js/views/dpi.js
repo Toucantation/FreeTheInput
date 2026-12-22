@@ -116,8 +116,8 @@ export const dpiView = {
           <div class="stack gap-8" role="radiogroup" aria-labelledby="stages-h">${stages}</div>
           <div class="row between muted small"><span>${fmt(info.minDpi)}</span><span>Drag a slider or type a value (steps of ${info.step})</span><span>${fmt(info.maxDpi)}</span></div>
           <button type="button" class="btn dashed" data-action="add" ${m.dpiStages.length >= MAX_DPI_STAGES ? 'disabled' : ''}>${icon('plus', 16)} Add stage</button>
-          <div class="row between wrap gap-12" style="padding-top:12px;border-top:1px solid var(--line)">
-            <span class="muted small">${habitsHaveThese ? 'These DPI stages are in your ‘Habits’.' : 'Use these DPI stages in every game: put them in your ‘Habits’, then apply them on any profile\'s page.'}</span>
+          <div class="row between wrap gap-12" style="align-items:center;padding-top:12px;border-top:1px solid var(--line)">
+            <span class="muted small" style="flex:1 1 220px">${habitsHaveThese ? 'These DPI stages are in your ‘Habits’.' : 'Use these DPI stages in every game: put them in your ‘Habits’, then apply them on any profile\'s page.'}</span>
             ${hoverTip(`<button type="button" class="btn small" data-action="to-habits">${icon('copy', 16)} ${habitsHaveThese ? 'Copy to ‘Habits’ again' : 'Copy to ‘Habits’'}</button>`, 'dpi-habits-tip', HABITS_TIP)}
           </div>
         </section>
