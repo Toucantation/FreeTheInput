@@ -9,10 +9,8 @@ under the **GNU General Public License, version 2 or (at your option) any
 later version**; FreeTheInput uses them under version 3 or later, like the
 rest of the program. Copyright the Piper contributors.
 
-`generic.svg` (a general mouse for mice without a drawing) and the Razer and
-Corsair drawings (`razer-*.svg`, `corsair-*.svg`) are FreeTheInput's own, in
-the same format (GPL-3.0-or-later), made by `tools/mice/make_drawings.py`.
-They only label the buttons FreeTheInput can change today. Piper's `fallback.svg` isn't
+`generic.svg`, a general mouse for mice without a drawing, is FreeTheInput's
+own, in the same format (GPL-3.0-or-later). Piper's `fallback.svg` isn't
 included.
 
 `index.json` (made from Piper's `svg-lookup.ini`) says which drawing goes
