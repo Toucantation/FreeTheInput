@@ -6,7 +6,7 @@
 // it is.
 
 /**
- * @typedef {{button: string, name: string}} OverlayItem
+ * @typedef {{button: string, name: string, list?: string[], picked?: number}} OverlayItem
  * @typedef {{profile: string, items: OverlayItem[], more: number, editing?: boolean}} Shown
  */
 
@@ -29,7 +29,18 @@ function draw(shown) {
   }
   profile.textContent = shown.profile;
   list.innerHTML = shown.items
-    .map((i) => `<li><span class="btn">${esc(i.button)}</span><span class="name">${esc(i.name)}</span></li>`)
+    .map((i) => {
+      if (!i.list || i.list.length < 2) {
+        return `<li><span class="btn">${esc(i.button)}</span><span class="name">${esc(i.name)}</span></li>`;
+      }
+      // A button that switches between macros: each on its own row, the
+      // one it runs now highlighted, the others dimmed.
+      return i.list
+        // Rows after the first get an invisible copy of the button's label,
+        // so every name starts at the same place.
+        .map((name, n) => `<li class="${n === i.picked ? 'picked' : 'other'}"><span class="btn${n === 0 ? '' : ' spacer'}">${esc(i.button)}</span><span class="name">${esc(name)}</span></li>`)
+        .join('');
+    })
     .join('') + (shown.more > 0 ? `<li class="more">+${shown.more} more</li>` : '');
   editing = !!shown.editing;
   card.classList.toggle('editing', editing);

@@ -3,6 +3,8 @@
 
 import { ROUTINIST_ID, TILE_COLORS, newProfile, profileArt, recognizedSummary, routinistKeys, shortName, uniqueName } from '../model.js';
 import { HABITS_TIP, batteryBadge, controllerSvg, esc, hoverTip, icon, keyboardSvg, mouseSvg } from '../ui.js';
+import { keyboardPreview, layoutKeys } from '../keyboard-layout.js';
+import { FALLBACK, drawingFor, drawingSvg, whenLoaded } from '../mouseart.js';
 
 /**
  * The line at the bottom of a device card: how it's connected and what
@@ -18,6 +20,32 @@ function deviceStatus(d) {
   const how = d.connection === 'bluetooth' ? 'Bluetooth' : d.connection === 'usb' ? 'USB' : '';
   const can = d.kind === 'keyboard' && d.supportsButtons ? 'key changes' : 'recognized';
   return `Connected${how ? ` (${how})` : ''} · ${can}`;
+}
+
+/**
+ * The picture on a mouse or keyboard card: the same one Map Keybinds shows.
+ * A mouse: its drawing (or the general one); until the drawings have loaded,
+ * the plain mouse icon. A keyboard: its saved layout, keys changed in the
+ * profile highlighted; until a layout is picked, the plain icon. Used on
+ * the Devices page and each profile's page.
+ * @param {import('../main.js').Ctx} ctx
+ * @param {import('../model.js').Device} d
+ * @param {import('../model.js').Profile} active
+ */
+export function deviceArt(ctx, d, active) {
+  if (d.kind === 'mouse') {
+    const file = drawingFor(d);
+    const svg = file ? drawingSvg(file) || (file !== FALLBACK ? drawingSvg(FALLBACK) : '') : '';
+    return svg ? `<div class="mouse-mini" aria-hidden="true">${svg}</div>` : mouseSvg();
+  }
+  const s = ctx.store.settings;
+  const layout = (s.keyboardLayouts && s.keyboardLayouts[d.id]) || (d.source === 'logitech' ? s.keyboardLayout : null);
+  if (!layout) return keyboardSvg({ led: 'var(--accent)' });
+  return keyboardPreview({
+    keys: layoutKeys(layout, d.gkeys || 0, d.extraKeys || []),
+    changed: new Set(active.keyboard.remaps.filter((b) => b.action.type !== 'default').map((b) => b.input)),
+    esc,
+  });
 }
 
 /** @type {import('../main.js').View} */
@@ -59,7 +87,7 @@ export const devicesView = {
             </div>
             ${batteryBadge(d.battery)}
           </div>
-          <div class="device-art">${d.kind === 'mouse' ? mouseSvg() : keyboardSvg({ led: 'var(--accent)' })}</div>
+          <div class="device-art">${deviceArt(ctx, d, active)}</div>
           <span class="status"><span class="dot"></span>${deviceStatus(d)}</span>
         </a>`,
           )
@@ -99,6 +127,12 @@ export const devicesView = {
         </div>
         <div class="profile-grid">${tiles}</div>
       </section>`;
+  },
+
+  mount(_root, ctx) {
+    // The mouse drawings load in the background: show them once they have.
+    whenLoaded(() => ctx.rerender());
+    return () => whenLoaded(() => {});
   },
 
   actions: {

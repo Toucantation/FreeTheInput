@@ -21,6 +21,7 @@ mod model;
 mod mousehook;
 mod notify;
 mod overlay;
+mod picks;
 mod portable;
 mod ratbag;
 mod razer;
@@ -81,6 +82,7 @@ fn main() {
                 .as_ref()
                 .and_then(|dir| store::carry_over(dir, &home_dir));
             store::note_data_folder(&config_dir, &home_dir);
+            picks::load(config_dir.join("macro-picks.json"));
             let mut state = store::AppState::load(config_dir, portable_dir.is_some());
             state.carried_from = carried_from;
             app.manage(state);

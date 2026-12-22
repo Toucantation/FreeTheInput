@@ -4,7 +4,7 @@
 
 import {
   CONTROLLER_BUTTONS, DEFAULT_MOUSE_BUTTONS, MEDIA_FUNCTIONS, MOUSE_FUNCTIONS, ROUTINIST_ID, controllerBindings,
-  allMacros, bindingsOf, canCopyAction, codeLabel, copyBinding, describeAction, dpiStagesText, ensureRoutinist, getBinding, keyName,
+  allMacros, bindingsOf, canCopyAction, codeLabel, copyBinding, describeAction, dpiStagesText, ensureRoutinist, getBinding, keyName, macroIds,
   recognizedSummary, setBinding, shortName,
 } from '../model.js';
 import { gkeyLearnHeard, gkeyLearnStart, gkeyLearnStop, onMouseButton } from '../api.js';
@@ -15,9 +15,68 @@ import {
   sizePrompt, useKeyboard,
 } from './layout-editor.js';
 import { FALLBACK, drawingButtons, drawingFor, drawingSvg, markButtons, placeLabels, slotId, whenLoaded } from '../mouseart.js';
-import { controllerSvg, esc, icon, infoTip, pageHeader, profileNav, rememberDevice, takeoverCard, toast } from '../ui.js';
+import { controllerSvg, esc, icon, infoTip, pageHeader, profileNav, rememberDevice, takeoverCard, toast, toggle } from '../ui.js';
 
 /** @typedef {import('../model.js').Profile} Profile */
+
+/** The keys that can be held to switch a button's macro. */
+const SWITCH_MODS = /** @type {const} */ ([
+  ['ctrl', 'Ctrl'],
+  ['shift', 'Shift'],
+  ['alt', 'Alt'],
+]);
+
+/**
+ * "Switch between macros" under the macro list: an on/off switch, the
+ * macros this button switches between (the one picked as above comes
+ * first), and the keys held to pick the next or previous one.
+ * @param {import('../model.js').Action} action
+ * @param {{macro: import('../model.js').Macro, shared: boolean}[]} macros
+ * @param {string} device
+ */
+function switchBox(action, macros, device) {
+  const on = !!action.switching;
+  const what = device === 'mouse' ? 'button' : device === 'controller' ? 'button' : 'key';
+  const head = `<div class="row between gap-12" style="align-items:center">
+      <div class="stack gap-4">
+        <span id="switch-h" style="font-weight:600">Switch between macros</span>
+        <span class="muted small">Keep this ${what} for several macros, and hold a key while pressing it to pick which one it runs. The in-game overlay shows the one picked.</span>
+      </div>
+      ${toggle({ action: 'switching', checked: on, labelledBy: 'switch-h' })}
+    </div>`;
+  if (!on) return `<div class="switch-box">${head}</div>`;
+  const name = (/** @type {string} */ id) => macros.find((m) => m.macro.id === id)?.macro.name || 'Deleted macro';
+  const ids = macroIds(action);
+  const rows = ids
+    .map((id, i) => `<li><span class="switch-n">${i + 1}</span><span class="grow">${esc(name(id))}</span>${i === 0
+      ? '<span class="muted small">picked above</span>'
+      : `<button type="button" class="btn small" data-action="switch-remove" data-value="${esc(id)}" aria-label="Take ${esc(name(id))} out">Remove</button>`}</li>`)
+    .join('');
+  const left = macros.filter((m) => !ids.includes(m.macro.id));
+  const add = left.length
+    ? `<select class="input" style="width:auto;min-height:36px" data-change="switch-add" aria-label="Add a macro to switch to"><option value="">+ Add a macro…</option>${left
+        .map((m) => `<option value="${esc(m.macro.id)}">${esc(m.macro.name)}</option>`)
+        .join('')}</select>`
+    : '<span class="muted small">Every macro is in the list.</span>';
+  const pick = (/** @type {'next'|'back'} */ which) => {
+    const now = action[which] || '';
+    const options = (which === 'back' ? [['', 'Off']] : []).concat(SWITCH_MODS.map(([v, l]) => [v, l]));
+    return `<select class="input" style="width:auto;min-height:36px" data-change="switch-${which}" aria-label="${which === 'next' ? 'Key for the next macro' : 'Key for the previous macro'}">${options
+      .map(([v, l]) => `<option value="${v}" ${v === now ? 'selected' : ''}>${l}</option>`)
+      .join('')}</select>`;
+  };
+  const clash = action.next && action.back && action.next === action.back;
+  return `<div class="switch-box">${head}
+    <ol class="switch-list">${rows}</ol>
+    <div class="row wrap gap-8" style="align-items:center">${add}</div>
+    ${ids.length < 2 ? '<span class="muted small">Add at least one more macro to switch between.</span>' : ''}
+    <div class="switch-combos">
+      <span class="muted small">Next macro</span><span class="row gap-8" style="align-items:center">${pick('next')}<span class="muted small">+ this ${what}</span></span>
+      <span class="muted small">Previous macro</span><span class="row gap-8" style="align-items:center">${pick('back')}${action.back ? `<span class="muted small">+ this ${what}</span>` : ''}</span>
+    </div>
+    ${clash ? '<span class="small" style="color:var(--danger)">Next and previous use the same key; pick different ones.</span>' : ''}
+  </div>`;
+}
 /** @typedef {import('../model.js').Action} Action */
 
 const CATEGORIES = [
@@ -657,7 +716,7 @@ export const keybindsView = {
                 const on = action.type === 'macro' && action.id === macro.id;
                 return `<button type="button" class="option" style="min-height:48px" role="radio" aria-checked="${on}" data-action="choose-macro" data-value="${esc(macro.id)}"><span class="radio-dot"></span><span class="grow"><span class="title">${esc(macro.name)}</span>${shared ? '<span class="sub">Shared</span>' : ''}</span></button>`;
               })
-              .join('')}</div>`
+              .join('')}</div>${action.type === 'macro' && action.id ? switchBox(action, macros, device) : ''}`
           : routine
             ? '<div class="notice">No macros shared with every profile yet. In a profile\'s <b>Manage Macros</b>, use <b>Share to profile…</b> then <b>Tick all</b>, and the macro shows up here.</div>'
             : `<div class="notice">No macros yet. <a href="${base}/macros?device=${device}">Create one in Manage Macros</a>.</div>`;
@@ -876,7 +935,62 @@ export const keybindsView = {
     },
     async 'choose-macro'(el, ctx) {
       const { list, input } = context(ctx);
-      setBinding(list, input, { type: 'macro', id: el.dataset.value || '' });
+      const id = el.dataset.value || '';
+      const b = getBinding(list, input);
+      if (b && b.action.type === 'macro') {
+        // Keeps its list and combos: the picked macro becomes the first.
+        const more = macroIds(b.action).filter((m) => m !== id);
+        b.action.id = id;
+        if (more.length) b.action.more = more;
+        else delete b.action.more;
+      } else {
+        setBinding(list, input, { type: 'macro', id });
+      }
+      await ctx.commit();
+    },
+    async switching(_el, ctx) {
+      const { list, input } = context(ctx);
+      const b = getBinding(list, input);
+      if (!b || b.action.type !== 'macro') return;
+      if (b.action.switching) delete b.action.switching;
+      else {
+        b.action.switching = true;
+        if (!b.action.next) b.action.next = 'ctrl';
+      }
+      await ctx.commit();
+    },
+    async 'switch-add'(el, ctx) {
+      const { list, input } = context(ctx);
+      const b = getBinding(list, input);
+      const id = /** @type {HTMLSelectElement} */ (el).value;
+      if (!b || b.action.type !== 'macro' || !id || macroIds(b.action).includes(id)) return;
+      b.action.more = [...(b.action.more || []), id];
+      await ctx.commit();
+    },
+    async 'switch-remove'(el, ctx) {
+      const { list, input } = context(ctx);
+      const b = getBinding(list, input);
+      if (!b || b.action.type !== 'macro') return;
+      const more = (b.action.more || []).filter((m) => m !== el.dataset.value);
+      if (more.length) b.action.more = more;
+      else delete b.action.more;
+      await ctx.commit();
+    },
+    async 'switch-next'(el, ctx) {
+      const { list, input } = context(ctx);
+      const b = getBinding(list, input);
+      const v = /** @type {HTMLSelectElement} */ (el).value;
+      if (!b || b.action.type !== 'macro' || (v !== 'ctrl' && v !== 'shift' && v !== 'alt')) return;
+      b.action.next = v;
+      await ctx.commit();
+    },
+    async 'switch-back'(el, ctx) {
+      const { list, input } = context(ctx);
+      const b = getBinding(list, input);
+      const v = /** @type {HTMLSelectElement} */ (el).value;
+      if (!b || b.action.type !== 'macro') return;
+      if (v === 'ctrl' || v === 'shift' || v === 'alt') b.action.back = v;
+      else delete b.action.back;
       await ctx.commit();
     },
     async launch(el, ctx) {

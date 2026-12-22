@@ -6,7 +6,9 @@ import {
   ROUTINIST_ID, TILE_COLORS, applyRoutinist, bindingsOf, canCopyAction, clone, describeAction, forgetProfileInMacros, getBinding,
   dpiStagesText, inputName, profileArt, routinistKeys, shortName, shrinkPicture, uid, uniqueName,
 } from '../model.js';
-import { HABITS_TIP, controllerSvg, esc, hoverTip, icon, infoTip, keyboardSvg, mouseSvg, toast, toggle } from '../ui.js';
+import { HABITS_TIP, controllerSvg, esc, hoverTip, icon, infoTip, toast, toggle } from '../ui.js';
+import { whenLoaded } from '../mouseart.js';
+import { deviceArt } from './devices.js';
 import { colorWheelHtml, hexToHsv, hsvToHex, mountColorWheel, showColor } from '../colorwheel.js';
 
 /** @typedef {import('../api.js').Game} Game */
@@ -320,9 +322,8 @@ export const profileView = {
             { title: 'Map Keybinds', desc: 'Remap or disable any key', icon: 'keys', href: `keybinds?device=keyboard${id}`, works: d.supportsButtons },
             { title: 'Manage Macros', desc: 'Record and assign key sequences', icon: 'macros', href: `macros?device=keyboard${id}`, works: d.supportsMacros },
           ];
-      const art = d.kind === 'mouse'
-        ? mouseSvg({ width: 110 })
-        : keyboardSvg({ led: 'var(--accent)' });
+      // The same picture as Map Keybinds, with this profile's changed keys.
+      const art = deviceArt(ctx, d, p);
       return `<section class="device-column" aria-labelledby="dev-h-${n}">
           <div class="stack gap-4" style="align-items:center;text-align:center">
             <span class="eyebrow">${d.kind === 'mouse' ? 'Mouse' : 'Keyboard'}</span>
@@ -421,6 +422,8 @@ export const profileView = {
 
   // The color wheel can be dragged; Esc closes it.
   mount(root, ctx) {
+    // The mouse drawings load in the background: show them once they have.
+    whenLoaded(() => ctx.rerender());
     if (askRoutine) {
       const yes = root.querySelector('[data-action="routine-yes"]');
       if (yes instanceof HTMLElement) yes.focus({ preventScroll: true });
@@ -632,7 +635,9 @@ export const profileView = {
         m.id = fresh;
       }
       for (const b of [...copy.mouse.bindings, ...copy.keyboard.remaps]) {
-        if (b.action.type === 'macro' && b.action.id && idMap[b.action.id]) b.action.id = idMap[b.action.id];
+        if (b.action.type !== 'macro') continue;
+        if (b.action.id && idMap[b.action.id]) b.action.id = idMap[b.action.id];
+        if (b.action.more) b.action.more = b.action.more.map((id) => idMap[id] || id);
       }
       // Shared macros deleted from this profile stay deleted in the copy.
       for (const m of ctx.store.sharedMacros) {
