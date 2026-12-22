@@ -147,21 +147,49 @@ const toSteps = (items) => items.flatMap((it) => it.steps);
  * @param {Item[]} items
  */
 function summary(items) {
+  /** Modifiers held down (Shift, Ctrl, Alt, Windows): they go with the keys typed while held. */
   /** @type {string[]} */
   const held = [];
   /** @type {string[]} */
   const out = [];
   for (const it of items) {
     const key = it.steps[0].key || '';
-    if (it.kind === 'down') held.push(key);
-    else if (it.kind === 'up') {
+    // A key held down on its own row is typed then, unless it's a modifier:
+    // typing fast, keys overlap (N pressed before I is let go), so they're
+    // recorded as separate down and up rows rather than presses.
+    if (it.kind === 'down') {
+      if (isModifier(key)) held.push(key);
+      else out.push([...held, key].join('+'));
+    } else if (it.kind === 'up') {
       const at = held.indexOf(key);
       if (at >= 0) held.splice(at, 1);
     } else if (it.kind === 'press') out.push([...held, ...(it.keys || [key])].join('+'));
     else if (it.kind === 'click') out.push(MOUSE_NAMES[it.steps[0].button || ''] || 'Click');
   }
   if (!out.length) return '';
-  return out.length > 12 ? `${out.slice(0, 12).join(', ')}, …` : out.join(', ');
+  // Only typing (letters, digits, spaces, Shift for capitals): the text itself.
+  const text = out.map((k) => {
+    if (k === 'Space') return ' ';
+    const m = /^(Shift\+)?([A-Z0-9])$/.exec(k);
+    if (!m) return null;
+    return m[1] ? m[2].toUpperCase() : m[2].toLowerCase();
+  });
+  if (text.every((c) => c !== null)) {
+    const typed = text.join('');
+    return `“${typed.length > 80 ? `${typed.slice(0, 80)}…` : typed}”`;
+  }
+  return out.length > 40 ? `${out.slice(0, 40).join(', ')}, …` : out.join(', ');
+}
+
+/** Modifier keys, as macros name them (key-list.js), either side. */
+const MODIFIER_KEYS = new Set(['Ctrl', 'Shift', 'Alt', 'Win', 'AltGraph', 'ControlRight', 'ShiftRight', 'AltRight', 'WinRight', 'Meta', 'MetaRight', 'CtrlRight']);
+
+/**
+ * Whether a key is a modifier (Shift, Ctrl, Alt or Windows, either side).
+ * @param {string} key
+ */
+function isModifier(key) {
+  return MODIFIER_KEYS.has(key);
 }
 
 /** Shortest hold the player uses (actions.rs MIN_HOLD), in ms. */
