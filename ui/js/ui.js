@@ -102,6 +102,35 @@ export function infoTip(id, text, label = 'What does this do?') {
 }
 
 /**
+ * Patch notes as HTML: "## " lines are headings, "- " lines bullet points,
+ * **text** bold; anything else a paragraph. Nothing else in them is HTML.
+ * @param {string} text
+ */
+export function notesHtml(text) {
+  const inline = (/** @type {string} */ t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>');
+  /** @type {string[]} */
+  const out = [];
+  let list = false;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    const item = /^[-*] (.*)/.exec(line);
+    if (item) {
+      if (!list) out.push('<ul>');
+      list = true;
+      out.push(`<li>${inline(item[1])}</li>`);
+      continue;
+    }
+    if (list) out.push('</ul>');
+    list = false;
+    if (!line || line.startsWith('<!--')) continue;
+    const head = /^#{1,4} (.*)/.exec(line);
+    out.push(head ? `<h3>${inline(head[1])}</h3>` : `<p>${inline(line)}</p>`);
+  }
+  if (list) out.push('</ul>');
+  return `<div class="patch-notes">${out.join('')}</div>`;
+}
+
+/**
  * Shows an explanation while the pointer is over `trigger` (a link or
  * button), or while it has keyboard focus.
  * @param {string} trigger  Its HTML, starting with the tag (e.g. `<a class="btn" ...>`).

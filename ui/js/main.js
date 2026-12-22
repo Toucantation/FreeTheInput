@@ -2,7 +2,7 @@
 // App start-up, routing and the shared context every screen receives.
 
 import * as api from './api.js';
-import { esc, toast } from './ui.js';
+import { esc, notesHtml, toast } from './ui.js';
 import { ROUTINIST_ID, ensureRoutinist } from './model.js';
 import { devicesView } from './views/devices.js';
 import { profileView } from './views/profile.js';
@@ -381,6 +381,53 @@ window.addEventListener('focus', () => {
   if (ctx.store && Date.now() - lastScanAt > 10000) rescan(false);
 });
 
+/**
+ * After an update: its patch notes, once, in a window ("What's new in
+ * 0.1.2"). Closing it forgets them.
+ */
+function whatsNew() {
+  const n = ctx.store.settings.updateNotes;
+  if (!n) return;
+  if (n.version !== ctx.info.version) {
+    // Notes for a version that didn't get installed.
+    ctx.store.settings.updateNotes = null;
+    commit();
+    return;
+  }
+  const box = document.createElement('div');
+  box.className = 'modal-backdrop';
+  box.innerHTML = `
+    <div class="modal card" role="dialog" aria-modal="true" aria-labelledby="wn-h">
+      <div class="stack gap-4">
+        <span class="eyebrow">Updated</span>
+        <h2 id="wn-h">What's new in ${esc(n.version)}</h2>
+      </div>
+      <div class="notes-box" tabindex="0">${n.notes.trim() ? notesHtml(n.notes) : '<p class="muted">No notes came with this version.</p>'}</div>
+      <div class="row" style="justify-content:flex-end"><button type="button" class="btn primary" data-wn-close>Got it</button></div>
+    </div>`;
+  const close = () => {
+    box.remove();
+    window.removeEventListener('keydown', onKey, true);
+    ctx.store.settings.updateNotes = null;
+    commit();
+  };
+  /** @param {KeyboardEvent} e */
+  const onKey = (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      close();
+    }
+  };
+  box.addEventListener('click', (e) => {
+    const t = e.target;
+    if (t === box || (t instanceof Element && t.closest('[data-wn-close]'))) close();
+  });
+  window.addEventListener('keydown', onKey, true);
+  document.body.appendChild(box);
+  const btn = box.querySelector('[data-wn-close]');
+  if (btn instanceof HTMLElement) btn.focus();
+}
+
 async function start() {
   try {
     const [store, info] = await Promise.all([api.loadStore(), api.appInfo()]);
@@ -394,6 +441,7 @@ async function start() {
   if (version) version.textContent = `FTI Ver. ${ctx.info.version}`;
   if (!api.isDesktop) document.body.classList.add('browser-preview');
   render();
+  whatsNew();
   if (ctx.info.carriedFrom) {
     toast(`New portable copy: brought over your settings from ${ctx.info.carriedFrom}`, 'info', 8000);
   }

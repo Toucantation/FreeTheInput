@@ -89,6 +89,9 @@ pub struct AppSettings {
     /// The test builds to follow, as their release's tag: "test-<branch>",
     /// or "latest-build" for main. Only while `tester` is on.
     pub test_channel: Option<String>,
+    /// The patch notes of the update being installed, kept so the new
+    /// version can show them once ("What's new"); cleared when read.
+    pub update_notes: Option<UpdateNotes>,
     /// How the keyboard is drawn in Map Keybinds; None until its size has
     /// been picked. Now only used for Logitech keyboards without their own
     /// entry in `keyboard_layouts` (it's what earlier versions saved).
@@ -177,6 +180,7 @@ impl Default for AppSettings {
             install_updates: false,
             tester: false,
             test_channel: None,
+            update_notes: None,
             keyboard_layout: None,
             keyboard_layouts: std::collections::BTreeMap::new(),
         }
@@ -185,6 +189,9 @@ impl Default for AppSettings {
 
 impl AppSettings {
     fn normalize(&mut self) {
+        if let Some(n) = &mut self.update_notes {
+            n.notes = n.notes.chars().take(20_000).collect();
+        }
         self.test_channel = self
             .test_channel
             .take()
@@ -216,6 +223,15 @@ impl OverlayPosition {
             y: self.y.clamp(0.0, 1.0),
         })
     }
+}
+
+/// An update's patch notes, kept across its install (AppSettings).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateNotes {
+    /// The version they're for.
+    pub version: String,
+    pub notes: String,
 }
 
 /// A tag test builds are published under: "latest-build" (main) or

@@ -81,6 +81,10 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          # All of history, for the patch notes (what changed since the
+          # last test build).
+          fetch-depth: 0
 
       - name: Install Linux build dependencies
         if: runner.os == 'Linux'
@@ -136,6 +140,44 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "Test build $ver, published under $tag, with updates."
 
+      # Patch notes: what changed since this branch's last test build (its
+      # commit is noted in the pre-release's text), or, the first time, all
+      # the branch's changes (main: since the last release). Each change is
+      # a commit's first line. They go in latest.json, which installed
+      # copies show when offering the update and once after installing it,
+      # and on the pre-release's page.
+      - name: Patch notes
+        if: steps.testver.outputs.tag != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.testver.outputs.tag }}
+          VERSION: ${{ steps.testver.outputs.version }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          body=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body 2>/dev/null || true)
+          mark=$(printf '%s\n' "$body" | grep -o 'fti-build: [0-9a-f]\{40\} [^ ]*' | head -n 1 || true)
+          prev_sha=$(printf '%s' "$mark" | cut -s -d' ' -f2)
+          prev_ver=$(printf '%s' "$mark" | cut -s -d' ' -f3)
+          if [ -n "$prev_sha" ] && git merge-base --is-ancestor "$prev_sha" "$HEAD_SHA" 2>/dev/null; then
+            range="$prev_sha..$HEAD_SHA"
+            title="New since the last test build ($prev_ver):"
+          elif [ "$TAG" = latest-build ]; then
+            last=$(git describe --tags --abbrev=0 --match 'v*' "$HEAD_SHA" 2>/dev/null || true)
+            range="${last:+$last..}$HEAD_SHA"
+            title="Changes${last:+ since $last}:"
+          else
+            range="origin/main..$HEAD_SHA"
+            title="Changes on $BRANCH:"
+          fi
+          changes=$(git log --no-merges --format='- %s' "$range" | head -n 30)
+          [ -n "$changes" ] || changes="- No changes to the app's code (built again)."
+          printf 'Test build %s of %s.\n\n%s\n%s\n' "$VERSION" "$BRANCH" "$title" "$changes" > patch-notes.md
+          echo "fti-build: $HEAD_SHA $VERSION" > patch-notes.mark
+          cat patch-notes.md
+
       # Windows keeps its symbols in a separate .pdb (the app doesn't get
       # bigger), so a hang.log from a test build can name functions.
       - name: Build installers
@@ -187,7 +229,7 @@ jobs:
               exe=$(ls $b/nsis/*-setup.exe | head -n 1)
               jq -n \
                 --arg version "$VERSION" \
-                --arg notes "Test build of $BRANCH at ${SHA:0:7}." \
+                --arg notes "$(cat patch-notes.md 2>/dev/null || echo "Test build of $BRANCH at ${SHA:0:7}.")" \
                 --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
                 --arg sig "$(cat "$exe.sig")" \
                 --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$(basename "$exe")" \
@@ -212,10 +254,14 @@ jobs:
           SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           tag="test-${BRANCH//\//-}"
+          notes="Test build of the $BRANCH branch at ${SHA:0:7}."
+          [ -f patch-notes.md ] && notes=$(cat patch-notes.md)
+          notes="$notes"$'\n\n'"Not a release; replaced by each new build of the branch."
+          [ -f patch-notes.mark ] && notes="$notes"$'\n\n'"<!-- $(cat patch-notes.mark) -->"
           gh release delete "$tag" -y --cleanup-tag >/dev/null 2>&1 || true
           gh release create "$tag" dist/* --prerelease --target "$SHA" \
             --title "Test build: $BRANCH" \
-            --notes "Test build of the $BRANCH branch at ${SHA:0:7}. Not a release; replaced by each new build of the branch."
+            --notes "$notes"
 
       # Main's build goes straight to the "Latest build" pre-release (not
       # through Actions artifacts, whose storage can fill up).
@@ -230,6 +276,8 @@ jobs:
           notes="Built automatically from the newest code on main (commit $(git rev-parse --short HEAD)). This is a test build and may have bugs.
 
           **Windows:** \`FreeTheInput_…_x64-setup.exe\` installs the app. \`FreeTheInput-portable-windows-x64.zip\` runs without installing: unzip it anywhere and open FreeTheInput.exe."
+          [ -f patch-notes.md ] && notes="$(cat patch-notes.md)"$'\n\n'"$notes"
+          [ -f patch-notes.mark ] && notes="$notes"$'\n\n'"<!-- $(cat patch-notes.mark) -->"
           if gh release view latest-build >/dev/null 2>&1; then
             gh release view latest-build --json assets --jq '.assets[].name' | while read -r name; do
               gh release delete-asset latest-build "$name" -y

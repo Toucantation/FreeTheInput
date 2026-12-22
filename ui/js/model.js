@@ -91,6 +91,7 @@
  * @property {boolean} [installUpdates]  Install a newer version as soon as it's found (installed copies).
  * @property {boolean} [tester]  Unlocked with the tester code: Settings shows Test builds.
  * @property {string|null} [testChannel]  The test builds followed: "test-<branch>", or "latest-build" for main.
+ * @property {{version: string, notes: string}|null} [updateNotes]  The patch notes of the update just installed, shown once ("What's new") and then cleared.
  * @property {{size: string, keys: import('./keyboard-layout.js').LayoutKey[] | null} | null} [keyboardLayout]  The layout earlier versions saved; still used for Logitech keyboards without their own.
  * @property {Record<string, {size: string, keys: import('./keyboard-layout.js').LayoutKey[] | null}>} [keyboardLayouts]  Each keyboard's drawing in Map Keybinds, by device id.
  * @property {number[]} gkeyIds  The number each G-key sends (G1 first), learned with "Set up G-keys". Empty: the usual ones.
