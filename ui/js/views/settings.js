@@ -225,14 +225,14 @@ function addToReport(text) {
 }
 
 /**
- * First test recipe for the G915 X G-keys: tries what G HUB was seen doing
+ * First test recipe for a keyboard's G-keys: tries what G HUB was seen doing
  * when it started (0x8051 functions 3 and 1, 0x1B05 functions 1 and 4),
  * listens for G-key events after each, then undoes it the way G HUB does
  * when it quits (0x8051 functions 2, 3, 2).
  */
-const G915_RECIPE = `# G915 X G-keys, round 1
+const GKEYS_RECIPE = `# G-keys, round 1: uses your Logitech keyboard
+# (add a line "device <part of a device's name>" to pick another one).
 # Keep pressing G1, G2, G3, G4, G5 (slowly, over and over) until it finishes.
-device G915
 send 8101 6        # which profile is on (03 = built-in)
 send 8051 0
 listen 8           # 1) nothing changed yet
@@ -251,10 +251,13 @@ send 8051 2
 send 8101 6
 listen 5`;
 
+/** Whether the F13–F21 setting's explanation is open. */
+let fkeysExplain = false;
+
 /** Whether the Test commands section is open (it stays open after a run). */
 let recipeOpen = false;
 /** The test recipe being edited. */
-let recipe = G915_RECIPE;
+let recipe = GKEYS_RECIPE;
 /** Seconds left while a recipe runs. */
 let recipeLeft = 0;
 
@@ -312,10 +315,25 @@ export const settingsView = {
           <div class="setting-row">
             <div class="stack gap-4">
               <span class="label" id="fkeys-l">Read F13–F21 as G-keys</span>
-              <span class="muted small">Out of the box, a G915 X's G1–G9 type F13–F21. With this on, FreeTheInput treats those as G1–G9 while a G915 X is connected, so G-keys you change in Map Keybinds work. It also keeps the keyboard typing F13–F21 with its G-keys (it switches the keyboard's key customization off, which Fn+1 or G HUB may have turned on), so the G-keys stay right after every restart, with no setup. Off by default, so F13–F21 stay their own keys.</span>
+              <span class="row gap-8" style="align-items:center"><span class="muted small">What does this setting do?</span><button type="button" class="btn small" data-action="fkeys-explain" aria-expanded="${fkeysExplain}" aria-controls="fkeys-explain">${fkeysExplain ? 'Hide' : 'Explain'}</button></span>
             </div>
             ${toggle({ action: 'gkey-fkeys', checked: s.gkeysAsFkeys === true, labelledBy: 'fkeys-l' })}
           </div>
+          ${fkeysExplain ? `<div class="notes-box" id="fkeys-explain"><div class="patch-notes">
+                <p>Some Logitech keyboards have different configurations of G1–G9 keys. By default, your computer may recognize these keys as F13–F21 instead.</p>
+                <p>Turning this option <b>ON</b> tells FTI to recognize F13–F21 as G1–G9 instead.</p>
+                <h3>How to see the difference</h3>
+                <ul><li>Turn this setting ON.</li><li>Go to Keyboard → Map Keybinds → Changed keys.</li><li>You should now see your Logitech G-keys recognized as G1–G9.</li></ul>
+                <h3>Here's what happens when it's ON</h3>
+                <ul>
+                  <li><b>G1–G9 are recognized correctly:</b> FTI treats F13–F21 as G1–G9 whenever a Logitech keyboard with the relevant keys is connected.</li>
+                  <li><b>Your keybinds work properly:</b> any G-keys you customize in Map Keybinds will display and function as G1–G9.</li>
+                  <li><b>Your settings stay consistent:</b> FTI disables Logitech's keyboard key customization, which can be enabled through Fn+1 or G HUB. This keeps your G-keys from switching to different codes after you restart your computer.</li>
+                </ul>
+                <h3>OFF (default)</h3>
+                <ul><li>F13–F21 remain separate keys and are not treated as G1–G9.</li></ul>
+                <p>If you prefer to keep these keys registered as F13–F21, you can change how they're displayed under Keyboard → Map Keybinds → <b>Edit layout</b> for the keyboard in question. This only changes their displayed names in FTI to match the labels on your physical keyboard. The keys will still function as F13–F21.</p>
+              </div></div>` : ''}
           <div class="setting-row">
             <div class="stack gap-4">
               <span class="label" id="always-dpi-l">Always use one DPI</span>
@@ -335,7 +353,7 @@ export const settingsView = {
           <div class="setting-row">
             <div class="stack gap-4">
               <span class="label" id="listen-l">Listen to keys</span>
-              <span class="muted small">Records everything your Logitech devices send while you press keys, for working out keys FreeTheInput can't use yet (like G1–G5 on a G915 X). It only listens and changes nothing. The result is added to the bottom of the report.</span>
+              <span class="muted small">Records everything your Logitech devices send while you press keys, for working out keys FreeTheInput can't use yet (like some keyboards' G-keys). It only listens and changes nothing. The result is added to the bottom of the report.</span>
             </div>
             <div class="row gap-8">
               <select class="input" data-change="listen-length" aria-labelledby="listen-l" style="width:auto"${busy ? ' disabled' : ''}>
@@ -346,11 +364,11 @@ export const settingsView = {
           </div>
           <details class="stack gap-8"${recipeOpen ? ' open' : ''}>
             <summary class="label" style="cursor:pointer" data-action="recipe-open">Test commands (advanced)</summary>
-            <p class="muted small">Sends the commands below to a Logitech device and records what it sends back, for working out features nobody has documented (like the G915 X's G-keys). Only run recipes you were given for this. If the device acts oddly afterwards, unplug it and plug it back in. The result is added to the bottom of the report.</p>
+            <p class="muted small">Sends the commands below to a Logitech device and records what it sends back, for working out features nobody has documented (like some keyboards' G-keys). Only run recipes you were given for this. If the device acts oddly afterwards, unplug it and plug it back in. The result is added to the bottom of the report.</p>
             <textarea class="input" data-input="recipe-text" spellcheck="false" aria-label="Test recipe" style="min-height:200px;padding:12px;font-family:ui-monospace,Consolas,monospace;font-size:12px;line-height:1.5;white-space:pre"${busy ? ' disabled' : ''}>${esc(recipe)}</textarea>
             <div class="row gap-8 wrap">
               <button type="button" class="btn primary" data-action="run-recipe"${busy ? ' disabled' : ''}>${recipeLabel()}</button>
-              <button type="button" class="btn" data-action="reset-recipe"${busy ? ' disabled' : ''}>Back to the G915 X recipe</button>
+              <button type="button" class="btn" data-action="reset-recipe"${busy ? ' disabled' : ''}>Back to the starting recipe</button>
             </div>
           </details>
           ${diagnostics ? `<textarea id="diag" class="input" readonly spellcheck="false" style="min-height:220px;padding:12px;font-family:ui-monospace,Consolas,monospace;font-size:12px;line-height:1.5;white-space:pre">${esc(diagnostics)}</textarea>` : ''}` : ''}
@@ -362,7 +380,7 @@ export const settingsView = {
             </div>
             ${toggle({ action: 'demo', checked: s.demoDevices, labelledBy: 'demo-l' })}
           </div>
-          <p class="muted small">FreeTheInput sets DPI, polling rate, buttons and macros on Logitech mice with built-in profiles (like the G903) while it's running; closing it gives the mouse its own settings back. To hand the mouse back for a while, turn off <b>Control from FreeTheInput</b> under Manage DPI or Map Keybinds; it's on again the next time FreeTheInput starts. Changed keyboard keys work on any keyboard on Windows (Linux is coming).</p>
+          <p class="muted small">FreeTheInput sets DPI, polling rate, buttons and macros on Logitech mice with built-in profiles while it's running; closing it gives the mouse its own settings back. To hand the mouse back for a while, turn off <b>Control from FreeTheInput</b> under Manage DPI or Map Keybinds; it's on again the next time FreeTheInput starts. Changed keyboard keys work on any keyboard on Windows (Linux is coming).</p>
           ${ctx.lastApply.length ? `
           <details class="notice">
             <summary style="cursor:pointer;font-weight:600;color:#fff">Last sent to your devices</summary>
@@ -522,6 +540,10 @@ export const settingsView = {
       update = await api.updateStatus(false).catch(() => update);
       ctx.rerender();
     },
+    'fkeys-explain'(_el, ctx) {
+      fkeysExplain = !fkeysExplain;
+      ctx.rerender();
+    },
     async 'update-auto-check'(_el, ctx) {
       ctx.store.settings.checkUpdates = ctx.store.settings.checkUpdates === false;
       await ctx.commit();
@@ -555,7 +577,7 @@ export const settingsView = {
       if (el instanceof HTMLTextAreaElement) recipe = el.value;
     },
     'reset-recipe'(_el, ctx) {
-      recipe = G915_RECIPE;
+      recipe = GKEYS_RECIPE;
       ctx.rerender();
     },
     async 'run-recipe'(_el, ctx) {
