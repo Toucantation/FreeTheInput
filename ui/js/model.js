@@ -11,6 +11,10 @@
  * @property {boolean} [alt]
  * @property {string} [function]
  * @property {string} [id]
+ * @property {boolean} [switching]  Macro: switch between [id, ...more] with the combos below.
+ * @property {string[]} [more]      Macro: the other macros it switches between.
+ * @property {'ctrl'|'shift'|'alt'} [next]  Macro: held while pressing it, picks the next macro.
+ * @property {'ctrl'|'shift'|'alt'} [back]  Macro: held while pressing it, picks the previous one.
  * @property {string} [path]
  */
 
@@ -338,6 +342,44 @@ export function setBinding(list, input, action) {
   }
 }
 
+/**
+ * Every macro a macro action names: [id, ...more] (switching on or off).
+ * @param {Action} action
+ * @returns {string[]}
+ */
+export function macroIds(action) {
+  return action.type === 'macro' ? [action.id || '', ...(action.more || [])].filter(Boolean) : [];
+}
+
+/**
+ * Whether an action uses this macro, as its macro or in its list.
+ * @param {Action} action
+ * @param {string} macroId
+ */
+export function usesMacro(action, macroId) {
+  return macroIds(action).includes(macroId);
+}
+
+/**
+ * Takes a macro out of a binding: out of its list, or the binding goes back
+ * to its default if that was its only macro.
+ * @param {Binding[]} list
+ * @param {Binding} b
+ * @param {string} macroId
+ * @returns {boolean} Whether the binding went back to its default.
+ */
+export function dropMacro(list, b, macroId) {
+  const ids = macroIds(b.action).filter((id) => id !== macroId);
+  if (!ids.length) {
+    setBinding(list, b.input, { type: 'default' });
+    return true;
+  }
+  b.action.id = ids[0];
+  if (ids.length > 1) b.action.more = ids.slice(1);
+  else delete b.action.more;
+  return false;
+}
+
 /** @param {Action} a */
 export function comboLabel(a) {
   return [a.ctrl && 'Ctrl', a.shift && 'Shift', a.alt && 'Alt', a.key || '?'].filter(Boolean).join(' + ');
@@ -434,10 +476,7 @@ export function setMacroProfiles(store, macroId, ids) {
     if (keep.includes(p.id)) continue;
     for (const list of [p.mouse.bindings, p.keyboard.remaps, controllerBindings(p)]) {
       for (const b of [...list]) {
-        if (b.action.type === 'macro' && b.action.id === macroId) {
-          setBinding(list, b.input, { type: 'default' });
-          reset++;
-        }
+        if (usesMacro(b.action, macroId) && dropMacro(list, b, macroId)) reset++;
       }
     }
   }
@@ -467,6 +506,10 @@ export function describeAction(action, store, profile) {
     case 'media':
       return action.function || '';
     case 'macro': {
+      if (action.switching && (action.more || []).length) {
+        const names = macroIds(action).map((id) => findMacro(store, profile, id)?.macro.name || '(deleted)');
+        return `Switches between: ${names.join(', ')}`;
+      }
       const found = findMacro(store, profile, action.id || '');
       return found ? `Macro: ${found.macro.name}` : 'Macro (deleted)';
     }
@@ -526,18 +569,18 @@ export function macroUsage(store, macroId, mouseButtons) {
   const uses = [];
   for (const p of [...store.profiles, ...(store.routinist ? [store.routinist] : [])]) {
     for (const b of p.mouse.bindings) {
-      if (b.action.type === 'macro' && b.action.id === macroId) {
+      if (usesMacro(b.action, macroId)) {
         const btn = mouseButtons.find((m) => m.id === b.input);
         uses.push(`${p.name} · ${btn ? btn.label : b.input}`);
       }
     }
     for (const b of p.keyboard.remaps) {
-      if (b.action.type === 'macro' && b.action.id === macroId) {
+      if (usesMacro(b.action, macroId)) {
         uses.push(`${p.name} · Key ${codeLabel(b.input)}`);
       }
     }
     for (const b of controllerBindings(p)) {
-      if (b.action.type === 'macro' && b.action.id === macroId) {
+      if (usesMacro(b.action, macroId)) {
         const btn = CONTROLLER_BUTTONS.find((c) => c.id === b.input);
         uses.push(`${p.name} · Controller ${btn ? btn.label : b.input}`);
       }
@@ -555,7 +598,7 @@ export function clearMacroUsage(store, macroId) {
   for (const p of [...store.profiles, ...(store.routinist ? [store.routinist] : [])]) {
     for (const list of [p.mouse.bindings, p.keyboard.remaps, controllerBindings(p)]) {
       for (const b of [...list]) {
-        if (b.action.type === 'macro' && b.action.id === macroId) setBinding(list, b.input, { type: 'default' });
+        if (usesMacro(b.action, macroId)) dropMacro(list, b, macroId);
       }
     }
   }
@@ -569,7 +612,7 @@ export function clearMacroUsage(store, macroId) {
 export function clearMacroUsageIn(profile, macroId) {
   for (const list of [profile.mouse.bindings, profile.keyboard.remaps, controllerBindings(profile)]) {
     for (const b of [...list]) {
-      if (b.action.type === 'macro' && b.action.id === macroId) setBinding(list, b.input, { type: 'default' });
+      if (usesMacro(b.action, macroId)) dropMacro(list, b, macroId);
     }
   }
 }
@@ -748,9 +791,11 @@ export function inputName(kind, input, mouseButtons = []) {
  */
 export function canCopyAction(store, from, to, action) {
   if (action.type !== 'macro') return true;
-  const shared = store.sharedMacros.find((m) => m.id === action.id);
-  if (to.id === ROUTINIST_ID) return !!shared && !shared.profiles;
-  return !!shared || from.macros.some((m) => m.id === action.id);
+  return macroIds(action).every((id) => {
+    const shared = store.sharedMacros.find((m) => m.id === id);
+    if (to.id === ROUTINIST_ID) return !!shared && !shared.profiles;
+    return !!shared || from.macros.some((m) => m.id === id);
+  });
 }
 
 /**
@@ -769,12 +814,18 @@ export function copyBinding(store, from, to, kind, binding) {
   const action = clone(binding.action);
   if (!canCopyAction(store, from, to, action)) return false;
   if (action.type === 'macro') {
-    const shared = store.sharedMacros.find((m) => m.id === action.id);
-    if (shared) {
-      if (shared.profiles && !shared.profiles.includes(to.id)) shared.profiles.push(to.id);
-      if (shared.hiddenIn) shared.hiddenIn = shared.hiddenIn.filter((id) => id !== to.id);
-    } else {
-      const own = from.macros.find((m) => m.id === action.id);
+    // Each macro it runs (or switches between) comes along.
+    /** @type {string[]} */
+    const ids = [];
+    for (const id of macroIds(action)) {
+      const shared = store.sharedMacros.find((m) => m.id === id);
+      if (shared) {
+        if (shared.profiles && !shared.profiles.includes(to.id)) shared.profiles.push(to.id);
+        if (shared.hiddenIn) shared.hiddenIn = shared.hiddenIn.filter((h) => h !== to.id);
+        ids.push(id);
+        continue;
+      }
+      const own = from.macros.find((m) => m.id === id);
       if (!own) return false;
       const same = (/** @type {Macro} */ m) => m.name === own.name && JSON.stringify(m.steps) === JSON.stringify(own.steps);
       let there = to.macros.find(same);
@@ -782,8 +833,10 @@ export function copyBinding(store, from, to, kind, binding) {
         there = { ...clone(own), id: uid('m') };
         to.macros.push(there);
       }
-      action.id = there.id;
+      ids.push(there.id);
     }
+    action.id = ids[0];
+    if (ids.length > 1) action.more = ids.slice(1);
   }
   const list = bindingsOf(to, kind);
   const at = list.findIndex((b) => b.input === binding.input);

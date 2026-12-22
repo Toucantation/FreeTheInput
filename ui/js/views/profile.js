@@ -632,7 +632,9 @@ export const profileView = {
         m.id = fresh;
       }
       for (const b of [...copy.mouse.bindings, ...copy.keyboard.remaps]) {
-        if (b.action.type === 'macro' && b.action.id && idMap[b.action.id]) b.action.id = idMap[b.action.id];
+        if (b.action.type !== 'macro') continue;
+        if (b.action.id && idMap[b.action.id]) b.action.id = idMap[b.action.id];
+        if (b.action.more) b.action.more = b.action.more.map((id) => idMap[id] || id);
       }
       // Shared macros deleted from this profile stay deleted in the copy.
       for (const m of ctx.store.sharedMacros) {

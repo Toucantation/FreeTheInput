@@ -14,7 +14,8 @@ use crate::gamepad;
 use crate::inject::Output;
 use crate::kbhook;
 use crate::keys::{self, Key, MouseButton};
-use crate::model::{Action, DelayMode, Macro, MacroStep, PlayMode, Profile};
+use crate::model::{Action, DelayMode, Macro, MacroStep, Modifier, PlayMode, Profile};
+use crate::picks;
 
 /// The parts of a profile that decide what buttons do.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -102,6 +103,8 @@ impl Setup {
 pub type SharedOutput = Arc<Mutex<Box<dyn Output>>>;
 /// Sets a mouse's DPI right now: (device key, DPI).
 pub type DpiSetter = Arc<dyn Fn(&str, u32) + Send + Sync>;
+/// Whether a modifier key (Ctrl, Shift, Alt) is held down right now.
+pub type ModifierCheck = Arc<dyn Fn(Modifier) -> bool + Send + Sync>;
 
 /// What to undo when a button is released.
 enum Held {
@@ -126,6 +129,8 @@ pub struct Engine {
     /// Keys and mouse buttons held down by "Hold on/off" macros, by macro
     /// id, until pressed again.
     latched: HashMap<String, (Vec<Key>, Vec<MouseButton>)>,
+    /// For a button with a list of macros: its switch combos.
+    pub modifier_held: ModifierCheck,
     pub last_error: Option<String>,
 }
 
@@ -140,6 +145,7 @@ impl Engine {
             held: HashMap::new(),
             playing: HashMap::new(),
             latched: HashMap::new(),
+            modifier_held: Arc::new(kbhook::modifier_held),
             last_error: None,
         }
     }
@@ -342,7 +348,26 @@ impl Engine {
             },
             Action::MouseFunction { function } => self.mouse_function(device, button, &function),
             Action::Launch { path } => self.with_out(|o| o.launch(&path)),
-            Action::Macro { id } => self.start_macro(button, &id),
+            Action::Macro {
+                ref id, next, back, ..
+            } => {
+                let ids = action.switch_list();
+                if ids.len() < 2 {
+                    self.start_macro(button, id);
+                    return;
+                }
+                let profile = self.setup.profile_id.clone();
+                let held = |m: Option<Modifier>| m.is_some_and(|m| (self.modifier_held)(m));
+                if held(next) || held(back) {
+                    // The switch combo: pick another macro, run nothing.
+                    picks::step(&profile, button, ids.len(), !held(next));
+                    crate::overlay::poke();
+                    return;
+                }
+                let at = picks::get(&profile, button, ids.len());
+                let id = ids[at].to_string();
+                self.start_macro(button, &id);
+            }
         }
     }
 
@@ -768,7 +793,7 @@ mod tests {
 
     #[test]
     fn shared_macros_only_in_their_profiles() {
-        let p = profile_with(vec![("g6", Action::Macro { id: "m1".into() })]);
+        let p = profile_with(vec![("g6", Action::run_macro("m1"))]);
         let mut m = macro_of(PlayMode::Once, DelayMode::NoDelay, tap("A"));
         m.profiles = Some(vec!["someone-else".into()]);
         assert!(!Setup::from_profile(&p, &[m.clone()])
@@ -807,7 +832,7 @@ mod tests {
     fn macro_plays_once_from_a_shared_macro() {
         let (mut e, rec, _) = engine();
         let m = macro_of(PlayMode::Once, DelayMode::Recorded, tap("B"));
-        let p = profile_with(vec![("g6", Action::Macro { id: "m1".into() })]);
+        let p = profile_with(vec![("g6", Action::run_macro("m1"))]);
         e.configure(Setup::from_profile(&p, std::slice::from_ref(&m)));
         e.button("m", "g6", true);
         e.button("m", "g6", false);
@@ -824,7 +849,7 @@ mod tests {
             MacroStep::KeyDown { key: "E".into() },
             MacroStep::KeyUp { key: "E".into() },
         ];
-        let mut p = profile_with(vec![("g6", Action::Macro { id: "m1".into() })]);
+        let mut p = profile_with(vec![("g6", Action::run_macro("m1"))]);
         p.macros = vec![macro_of(PlayMode::Once, DelayMode::NoDelay, steps)];
         e.configure(Setup::from_profile(&p, &[]));
         let started = Instant::now();
@@ -852,7 +877,7 @@ mod tests {
                 button: "right".into(),
             },
         ];
-        let mut p = profile_with(vec![("g6", Action::Macro { id: "m1".into() })]);
+        let mut p = profile_with(vec![("g6", Action::run_macro("m1"))]);
         p.macros = vec![macro_of(PlayMode::Once, DelayMode::Recorded, steps)];
         e.configure(Setup::from_profile(&p, &[]));
         let started = Instant::now();
@@ -877,7 +902,7 @@ mod tests {
             MacroStep::KeyDown { key: "A".into() },
             MacroStep::Wait { ms: 60_000 },
         ];
-        let mut p = profile_with(vec![("g6", Action::Macro { id: "m1".into() })]);
+        let mut p = profile_with(vec![("g6", Action::run_macro("m1"))]);
         p.macros = vec![macro_of(PlayMode::WhileHeld, DelayMode::Recorded, steps)];
         e.configure(Setup::from_profile(&p, &[]));
         e.button("m", "g6", true);
@@ -889,7 +914,7 @@ mod tests {
     #[test]
     fn hold_macro_keeps_keys_down_until_pressed_again() {
         let (mut e, rec, _) = engine();
-        let mut p = profile_with(vec![("g6", Action::Macro { id: "m1".into() })]);
+        let mut p = profile_with(vec![("g6", Action::run_macro("m1"))]);
         let mut steps = vec![MacroStep::KeyDown {
             key: "Shift".into(),
         }];
@@ -921,7 +946,7 @@ mod tests {
     #[test]
     fn toggle_macro_repeats_until_pressed_again() {
         let (mut e, rec, _) = engine();
-        let mut p = profile_with(vec![("g6", Action::Macro { id: "m1".into() })]);
+        let mut p = profile_with(vec![("g6", Action::run_macro("m1"))]);
         p.macros = vec![macro_of(PlayMode::Toggle, DelayMode::Fixed, tap("C"))];
         e.configure(Setup::from_profile(&p, &[]));
         e.button("m", "g6", true);
@@ -933,6 +958,86 @@ mod tests {
         rec.take();
         thread::sleep(Duration::from_millis(50));
         assert!(rec.take().is_empty(), "stopped");
+    }
+
+    #[test]
+    fn a_button_switches_between_macros_with_its_combo() {
+        let (mut e, rec, _) = engine();
+        let held = Arc::new(Mutex::new(None::<Modifier>));
+        let h = held.clone();
+        e.modifier_held = Arc::new(move |m| *h.lock().unwrap() == Some(m));
+        let list = Action::Macro {
+            id: "a".into(),
+            switching: true,
+            more: vec!["b".into(), "c".into()],
+            next: Some(Modifier::Ctrl),
+            back: Some(Modifier::Alt),
+        };
+        let mut p = profile_with(vec![("g20", list)]);
+        p.id = "switch-test".into();
+        for (id, key) in [("a", "A"), ("b", "B"), ("c", "C")] {
+            p.macros.push(Macro {
+                id: id.into(),
+                ..macro_of(PlayMode::Once, DelayMode::NoDelay, tap(key))
+            });
+        }
+        e.configure(Setup::from_profile(&p, &[]));
+        let press = |e: &mut Engine, m: Option<Modifier>| {
+            *held.lock().unwrap() = m;
+            e.button("mouse", "g20", true);
+            e.button("mouse", "g20", false);
+        };
+        // The first key the macro that ran pressed.
+        let ran = |rec: &Recorder| wait_for(rec, 2).first().cloned();
+        let down = |k: &str| Some(Ev::Key(keys::lookup(k).unwrap().key.evdev, true));
+        let nothing = |rec: &Recorder| {
+            thread::sleep(Duration::from_millis(60));
+            rec.take().is_empty()
+        };
+
+        // Runs the first macro.
+        press(&mut e, None);
+        assert_eq!(ran(&rec), down("A"));
+        // Ctrl + the button: next macro, nothing sent.
+        press(&mut e, Some(Modifier::Ctrl));
+        assert!(nothing(&rec));
+        press(&mut e, None);
+        assert_eq!(ran(&rec), down("B"));
+        // It stays on B.
+        press(&mut e, None);
+        assert_eq!(ran(&rec), down("B"));
+        // Alt: back to A; back again goes round to C.
+        press(&mut e, Some(Modifier::Alt));
+        press(&mut e, Some(Modifier::Alt));
+        assert!(nothing(&rec));
+        press(&mut e, None);
+        assert_eq!(ran(&rec), down("C"));
+    }
+
+    #[test]
+    fn switching_off_runs_the_first_macro_and_ignores_the_combo() {
+        let (mut e, rec, _) = engine();
+        e.modifier_held = Arc::new(|m| m == Modifier::Ctrl);
+        let list = Action::Macro {
+            id: "a".into(),
+            switching: false,
+            more: vec!["b".into()],
+            next: Some(Modifier::Ctrl),
+            back: None,
+        };
+        let mut p = profile_with(vec![("g21", list)]);
+        p.id = "switch-off-test".into();
+        for (id, key) in [("a", "A"), ("b", "B")] {
+            p.macros.push(Macro {
+                id: id.into(),
+                ..macro_of(PlayMode::Once, DelayMode::NoDelay, tap(key))
+            });
+        }
+        e.configure(Setup::from_profile(&p, &[]));
+        e.button("mouse", "g21", true);
+        e.button("mouse", "g21", false);
+        let evs = wait_for(&rec, 2);
+        assert_eq!(evs[0], Ev::Key(keys::lookup("A").unwrap().key.evdev, true));
     }
 
     #[test]

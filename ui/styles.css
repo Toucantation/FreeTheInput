@@ -370,3 +370,10 @@ button.github-link { width: 100%; font: inherit; font-size: 14px; font-weight: 6
 .mouse-label.picked { border-color: var(--accent); background: #1B2130; }
 .mouse-label.missing { cursor: default; opacity: 0.55; }
 .rows-2 { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+
+/* Map Keybinds → Macro: "Switch between macros" for one button. */
+.switch-box { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--inset); border: 1px solid var(--line); }
+.switch-list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.switch-list li { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 4px 8px 4px 6px; border-radius: var(--radius-sm); border: 1px solid var(--line); }
+.switch-n { display: inline-grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--line); font-size: 12px; font-weight: 700; }
+.switch-combos { display: grid; grid-template-columns: max-content 1fr; gap: 8px 12px; align-items: center; }

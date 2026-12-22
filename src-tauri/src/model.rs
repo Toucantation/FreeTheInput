@@ -572,8 +572,21 @@ pub enum Action {
     MouseFunction {
         function: String,
     },
+    /// Runs a macro. With `switching` on and `more`, the button holds a
+    /// list of macros ([id, ...more]) and runs the one picked (picks.rs);
+    /// holding `next` (or `back`) while pressing it picks the next (or
+    /// previous) one instead of running it. With `switching` off it runs
+    /// `id`, and the list is kept for turning it back on.
     Macro {
         id: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        switching: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        more: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        next: Option<Modifier>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        back: Option<Modifier>,
     },
     Media {
         function: String,
@@ -582,6 +595,53 @@ pub enum Action {
         path: String,
     },
     Disabled,
+}
+
+/// A key held down while pressing a macro button to switch its macro.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Modifier {
+    Ctrl,
+    Shift,
+    Alt,
+}
+
+impl Action {
+    /// A macro action for one macro.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn run_macro(id: &str) -> Action {
+        Action::Macro {
+            id: id.to_string(),
+            switching: false,
+            more: Vec::new(),
+            next: None,
+            back: None,
+        }
+    }
+
+    /// The macros a button switches between now: [id, ...more] with
+    /// switching on, [id] with it off; empty for any other action.
+    pub fn switch_list(&self) -> Vec<&str> {
+        match self {
+            Action::Macro {
+                id,
+                switching: false,
+                ..
+            } => vec![id.as_str()],
+            _ => self.macro_ids(),
+        }
+    }
+
+    /// Every macro a macro action names ([id, ...more], switching on or
+    /// off); empty for any other action.
+    pub fn macro_ids(&self) -> Vec<&str> {
+        match self {
+            Action::Macro { id, more, .. } => std::iter::once(id.as_str())
+                .chain(more.iter().map(String::as_str))
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -783,7 +843,8 @@ mod tests {
                 { "input": "middle", "label": null, "action": { "type": "mouseFunction", "function": "Back" } },
                 { "input": "right", "label": null, "action": { "type": "default" } },
                 { "input": "left", "label": null, "action": { "type": "media", "function": "Mute" } },
-                { "input": "dpi", "label": null, "action": { "type": "launch", "path": "C:/Games/thing.exe" } }
+                { "input": "dpi", "label": null, "action": { "type": "launch", "path": "C:/Games/thing.exe" } },
+                { "input": "g7", "label": null, "action": { "type": "macro", "id": "m-1", "switching": true, "more": ["m-2"], "next": "ctrl", "back": "alt" } }
               ],
               "lighting": { "effect": "breathing", "color": "#2EE6D6", "brightness": 60, "speed": 40, "offWhenSleeping": true }
             },
@@ -809,6 +870,19 @@ mod tests {
         assert_eq!(p.macros[0].delay_mode, DelayMode::NoDelay);
         assert_eq!(p.macros[0].play_mode, PlayMode::WhileHeld);
         assert!(matches!(p.mouse.bindings[1].action, Action::Macro { .. }));
+        assert_eq!(p.mouse.bindings[1].action, Action::run_macro("m-1"));
+        let list = &p.mouse.bindings[6].action;
+        assert_eq!(list.macro_ids(), vec!["m-1", "m-2"]);
+        assert_eq!(list.switch_list(), vec!["m-1", "m-2"]);
+        assert_eq!(p.mouse.bindings[1].action.switch_list(), vec!["m-1"]);
+        assert!(matches!(
+            list,
+            Action::Macro {
+                next: Some(Modifier::Ctrl),
+                back: Some(Modifier::Alt),
+                ..
+            }
+        ));
         // Writing it back out keeps the UI's spelling.
         let out = serde_json::to_string(&store).unwrap();
         assert!(out.contains("\"delayMode\":\"none\""));

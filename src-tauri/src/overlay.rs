@@ -38,7 +38,8 @@ use tauri::{
     WebviewWindowBuilder,
 };
 
-use crate::model::{Action, Binding, Macro, OverlayPosition, Profile};
+use crate::model::{Binding, Macro, OverlayPosition, Profile};
+use crate::picks;
 use crate::store::AppState;
 use crate::switcher;
 
@@ -55,12 +56,34 @@ const ROW_HEIGHT: f64 = 28.0;
 /// Distance from the screen's top-right corner, in logical pixels.
 const MARGIN: f64 = 16.0;
 
-/// One button and the macro it runs.
+/// One button and the macro it runs. A button that switches between
+/// macros also has their names in `list`, with the one it runs now at
+/// `picked` (shown highlighted); `name` is that one's name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Item {
     pub button: String,
     pub name: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub list: Vec<String>,
+    pub picked: usize,
+}
+
+impl Item {
+    /// A button that runs one macro.
+    pub fn single(button: impl Into<String>, name: impl Into<String>) -> Item {
+        Item {
+            button: button.into(),
+            name: name.into(),
+            list: Vec::new(),
+            picked: 0,
+        }
+    }
+
+    /// Rows it takes in the overlay: one per macro in its list.
+    pub fn rows(&self) -> usize {
+        self.list.len().max(1)
+    }
 }
 
 /// What the overlay shows: the profile's name and its macro buttons.
@@ -77,6 +100,15 @@ pub struct Shown {
 
 /// True while the overlay is being moved; the checks leave it alone.
 static EDITING: AtomicBool = AtomicBool::new(false);
+
+/// Set when a button switched to another macro: the overlay checks again
+/// right away instead of within the second.
+static POKED: AtomicBool = AtomicBool::new(false);
+
+/// Asks the overlay to check again now (a macro was switched).
+pub fn poke() {
+    POKED.store(true, Ordering::SeqCst);
+}
 
 /// The profile whose spot is being moved; None: the one in Settings.
 fn editing_for() -> &'static Mutex<Option<String>> {
@@ -146,7 +178,9 @@ pub fn button_label(input: &str, keyboard: bool) -> String {
 }
 
 /// The profile's buttons that run a macro, mouse first, then keys, then
-/// controller buttons, with the macro's name. A binding to a macro that's gone is left out.
+/// controller buttons, with the macro's name (for a button that switches
+/// between macros, all of them and the one picked now). A binding to a
+/// macro that's gone is left out; a gone macro in a list is skipped.
 pub fn items(profile: &Profile, shared: &[Macro]) -> Vec<Item> {
     let name_of = |id: &str| {
         profile
@@ -156,33 +190,75 @@ pub fn items(profile: &Profile, shared: &[Macro]) -> Vec<Item> {
             .find(|m| m.id == id)
             .map(|m| m.name.clone())
     };
-    let row = |b: &Binding, keyboard: bool| match &b.action {
-        Action::Macro { id } => name_of(id).map(|name| Item {
-            button: button_label(&b.input, keyboard),
-            name,
-        }),
-        _ => None,
+    // `id`: the input id the action engine (and picks.rs) uses.
+    let row = |b: &Binding, button: String, id: String| -> Option<Item> {
+        let ids = b.action.switch_list();
+        if ids.len() < 2 {
+            return ids
+                .first()
+                .and_then(|m| name_of(m))
+                .map(|name| Item::single(button, name));
+        }
+        let picked = picks::get(&profile.id, &id, ids.len());
+        let mut list = Vec::new();
+        let mut at = 0;
+        for (i, m) in ids.iter().enumerate() {
+            if let Some(name) = name_of(m) {
+                if i == picked {
+                    at = list.len();
+                }
+                list.push(name);
+            }
+        }
+        match list.len() {
+            0 => None,
+            1 => Some(Item::single(button, list.remove(0))),
+            _ => Some(Item {
+                button,
+                name: list[at].clone(),
+                list,
+                picked: at,
+            }),
+        }
     };
     profile
         .mouse
         .bindings
         .iter()
-        .filter_map(|b| row(b, false))
-        .chain(profile.keyboard.remaps.iter().filter_map(|b| row(b, true)))
-        .chain(
-            profile
-                .controller
-                .bindings
-                .iter()
-                .filter_map(|b| match &b.action {
-                    Action::Macro { id } => name_of(id).map(|name| Item {
-                        button: crate::gamepad::label(&b.input),
-                        name,
-                    }),
-                    _ => None,
-                }),
-        )
+        .filter_map(|b| row(b, button_label(&b.input, false), b.input.clone()))
+        .chain(profile.keyboard.remaps.iter().filter_map(|b| {
+            row(
+                b,
+                button_label(&b.input, true),
+                crate::kbhook::input_id(&b.input),
+            )
+        }))
+        .chain(profile.controller.bindings.iter().filter_map(|b| {
+            row(
+                b,
+                crate::gamepad::label(&b.input),
+                crate::gamepad::input_id(&b.input),
+            )
+        }))
         .collect()
+}
+
+/// Keeps whole buttons only, up to MAX_ROWS rows (at least one button), and
+/// returns how many were left out.
+fn fit(items: &mut Vec<Item>) -> usize {
+    let mut used = 0;
+    let keep = items
+        .iter()
+        .take_while(|i| {
+            used += i.rows();
+            used <= MAX_ROWS
+        })
+        .count()
+        .max(1)
+        .min(items.len());
+    let more = items.len() - keep;
+    items.truncate(keep);
+    more
 }
 
 /// What to show, or None to hide: `on` is the setting, `profile` the active
@@ -201,8 +277,7 @@ pub fn decide(
     if all.is_empty() {
         return None;
     }
-    let more = all.len().saturating_sub(MAX_ROWS);
-    all.truncate(MAX_ROWS);
+    let more = fit(&mut all);
     Some(Shown {
         profile: profile.name.clone(),
         items: all,
@@ -316,18 +391,11 @@ fn start_editing(app: &AppHandle, for_profile: Option<String>) -> Result<(), Str
         .unwrap_or_default();
     if items.is_empty() {
         items = vec![
-            Item {
-                button: "G4".into(),
-                name: "Example macro".into(),
-            },
-            Item {
-                button: "F".into(),
-                name: "Another macro".into(),
-            },
+            Item::single("G4", "Example macro"),
+            Item::single("F", "Another macro"),
         ];
     }
-    let more = items.len().saturating_sub(MAX_ROWS);
-    items.truncate(MAX_ROWS);
+    let more = fit(&mut items);
     let shown = Shown {
         profile: profile.map(|p| p.name).unwrap_or_default(),
         items,
@@ -419,7 +487,13 @@ pub fn start(app: AppHandle) {
 fn run(app: AppHandle) {
     let mut showing: Option<Shown> = None;
     loop {
-        thread::sleep(Duration::from_millis(1000));
+        // Once a second, or sooner when poked.
+        for _ in 0..20 {
+            if POKED.swap(false, Ordering::SeqCst) {
+                break;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
         if EDITING.load(Ordering::SeqCst) {
             // Shown again (if wanted) once it's been moved.
             showing = None;
@@ -484,7 +558,7 @@ fn run(app: AppHandle) {
 
 /// Rows the window needs room for.
 fn rows(shown: &Shown) -> usize {
-    shown.items.len() + usize::from(shown.more > 0)
+    shown.items.iter().map(Item::rows).sum::<usize>() + usize::from(shown.more > 0)
 }
 
 /// The overlay window, made the first time.
@@ -552,6 +626,7 @@ fn place(app: &AppHandle, w: &WebviewWindow, pos: Option<OverlayPosition>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::{Action, Modifier};
 
     fn game_profile() -> Profile {
         let mut p = Profile::new("game", "Elden Ring");
@@ -564,7 +639,7 @@ mod tests {
         });
         p.mouse.bindings.push(Binding {
             input: "side_back".into(),
-            action: Action::Macro { id: "m1".into() },
+            action: Action::run_macro("m1"),
             label: None,
         });
         p
@@ -603,9 +678,7 @@ mod tests {
         let mut p = game_profile();
         p.keyboard.remaps.push(Binding {
             input: "KeyG".into(),
-            action: Action::Macro {
-                id: "s-Heal".into(),
-            },
+            action: Action::run_macro("s-Heal"),
             label: None,
         });
         // Not macros, or a macro that's gone: left out.
@@ -616,21 +689,15 @@ mod tests {
         });
         p.mouse.bindings.push(Binding {
             input: "g6".into(),
-            action: Action::Macro { id: "gone".into() },
+            action: Action::run_macro("gone"),
             label: None,
         });
         let list = items(&p, &[shared("Heal", None)]);
         assert_eq!(
             list,
             vec![
-                Item {
-                    button: "Side back".into(),
-                    name: "Roll spam".into()
-                },
-                Item {
-                    button: "G".into(),
-                    name: "Heal".into()
-                },
+                Item::single("Side back", "Roll spam"),
+                Item::single("G", "Heal"),
             ]
         );
     }
@@ -640,18 +707,65 @@ mod tests {
         let mut p = game_profile();
         p.controller.bindings.push(Binding {
             input: "lb".into(),
-            action: Action::Macro { id: "m1".into() },
+            action: Action::run_macro("m1"),
             label: None,
         });
         let list = items(&p, &[]);
         assert_eq!(list.len(), 2);
+        assert_eq!(list[1], Item::single("LB", "Roll spam"));
+    }
+
+    #[test]
+    fn a_switching_button_lists_its_macros_with_the_picked_one() {
+        let mut p = game_profile();
+        p.id = "overlay-switch-test".into();
+        p.macros.push(Macro {
+            id: "m2".into(),
+            name: "500kg Bomb".into(),
+            ..Macro::default()
+        });
+        let list = |switching| Action::Macro {
+            id: "m1".into(),
+            switching,
+            more: vec!["gone".into(), "m2".into()],
+            next: Some(Modifier::Ctrl),
+            back: None,
+        };
+        p.keyboard.remaps.push(Binding {
+            input: "KeyF".into(),
+            action: list(true),
+            label: None,
+        });
+        // The gone macro is skipped; "m2" is third in the list, second shown.
+        crate::picks::set(&p.id, "kbd:KeyF", 2);
+        let shown = items(&p, &[]);
         assert_eq!(
-            list[1],
+            shown[1],
             Item {
-                button: "LB".into(),
-                name: "Roll spam".into()
+                button: "F".into(),
+                name: "500kg Bomb".into(),
+                list: vec!["Roll spam".into(), "500kg Bomb".into()],
+                picked: 1,
             }
         );
+        assert_eq!(shown[1].rows(), 2);
+        // Switching off: just the first macro.
+        p.keyboard.remaps[0].action = list(false);
+        assert_eq!(items(&p, &[])[1], Item::single("F", "Roll spam"));
+    }
+
+    #[test]
+    fn long_lists_fit_whole_buttons_only() {
+        let big = Item {
+            button: "G".into(),
+            name: "a".into(),
+            list: vec!["a".into(); 5],
+            picked: 0,
+        };
+        let mut all = vec![big.clone(), big.clone(), big.clone()];
+        // 5 + 5 rows fit in 12; the third button doesn't.
+        assert_eq!(fit(&mut all), 1);
+        assert_eq!(all.len(), 2);
     }
 
     #[test]
@@ -659,9 +773,7 @@ mod tests {
         let mut p = game_profile();
         p.keyboard.remaps.push(Binding {
             input: "KeyG".into(),
-            action: Action::Macro {
-                id: "s-Heal".into(),
-            },
+            action: Action::run_macro("s-Heal"),
             label: None,
         });
         let elsewhere = shared("Heal", Some(vec!["other".into()]));
@@ -738,7 +850,7 @@ mod tests {
         for i in 0..15 {
             p.keyboard.remaps.push(Binding {
                 input: format!("F{}", i + 13),
-                action: Action::Macro { id: "m1".into() },
+                action: Action::run_macro("m1"),
                 label: None,
             });
         }

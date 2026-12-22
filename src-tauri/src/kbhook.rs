@@ -63,6 +63,31 @@ pub fn input_id(code: &str) -> String {
     format!("kbd:{code}")
 }
 
+/// Whether a modifier key is held down now (either side), for a macro
+/// button's switch combo.
+pub fn modifier_held(m: crate::model::Modifier) -> bool {
+    #[cfg(windows)]
+    {
+        use crate::model::Modifier;
+        #[link(name = "user32")]
+        extern "system" {
+            fn GetAsyncKeyState(vk: i32) -> i16;
+        }
+        let vk = match m {
+            Modifier::Shift => 0x10,
+            Modifier::Ctrl => 0x11,
+            Modifier::Alt => 0x12,
+        };
+        // SAFETY: a plain Win32 call with a virtual-key code.
+        unsafe { GetAsyncKeyState(vk) < 0 }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = m;
+        false
+    }
+}
+
 /// Uses the keys of a newly applied profile. Returns a note for the "Last
 /// sent" log when changed keys can't work here.
 pub fn set_remapped(codes: HashSet<String>) -> Option<String> {
