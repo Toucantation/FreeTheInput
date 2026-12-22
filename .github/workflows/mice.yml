@@ -1,0 +1,83 @@
+# Once a week, checks Piper (https://github.com/libratbag/piper) for new or
+# changed mouse drawings. If there are any, it opens a pull request (or
+# updates the open one) with them, for a person to look over and merge.
+# Nothing is merged or released by itself.
+#
+# Needs: Settings → Actions → General → "Allow GitHub Actions to create and
+# approve pull requests" turned on, so it can open the pull request.
+
+name: Mouse drawings from Piper
+
+on:
+  schedule:
+    - cron: "17 14 * * 1" # Mondays, 14:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: mice-from-piper
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    env:
+      BRANCH: piper-mouse-drawings
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Get Piper
+        run: |
+          git clone --depth 1 https://github.com/libratbag/piper "$RUNNER_TEMP/piper"
+          echo "PIPER_SHA=$(git -C "$RUNNER_TEMP/piper" rev-parse HEAD)" >> "$GITHUB_ENV"
+          echo "PIPER_DATE=$(git -C "$RUNNER_TEMP/piper" log -1 --format=%cs)" >> "$GITHUB_ENV"
+
+      - name: Update the drawings
+        run: |
+          python3 tools/mice/update_from_piper.py "$RUNNER_TEMP/piper" "$PIPER_SHA" "$PIPER_DATE" > "$RUNNER_TEMP/added.txt"
+          if git diff --quiet -- ui/assets/mice && [ -z "$(git ls-files --others --exclude-standard ui/assets/mice)" ]; then
+            echo "CHANGED=no" >> "$GITHUB_ENV"
+            echo "Already up to date with Piper ${PIPER_SHA:0:7}."
+          else
+            echo "CHANGED=yes" >> "$GITHUB_ENV"
+          fi
+
+      - name: Open or update the pull request
+        if: env.CHANGED == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          short="${PIPER_SHA:0:7}"
+          {
+            echo "Mouse drawings brought up to date with Piper commit \`$short\` ($PIPER_DATE)."
+            echo
+            if [ -s "$RUNNER_TEMP/added.txt" ]; then
+              echo "**New mice with a drawing:**"
+              sed 's/^/- /' "$RUNNER_TEMP/added.txt"
+            else
+              echo "No new mice; existing drawings were changed or tidied."
+            fi
+            echo
+            echo "Made by the weekly *Mouse drawings from Piper* workflow. Look over the drawings (Files changed), then merge if they look right."
+            echo "Merging doesn't make a release by itself."
+          } > "$RUNNER_TEMP/body.md"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git add ui/assets/mice
+          git commit -q -m "Mouse drawings from Piper $short" -m "From https://github.com/libratbag/piper (data/svgs), GPL-2.0-or-later."
+          git push -f origin "$BRANCH"
+
+          open=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')
+          if [ -n "$open" ]; then
+            gh pr edit "$open" --title "New mouse drawings from Piper ($short)" --body-file "$RUNNER_TEMP/body.md"
+            echo "Updated pull request #$open."
+          else
+            gh pr create --base main --head "$BRANCH" --title "New mouse drawings from Piper ($short)" --body-file "$RUNNER_TEMP/body.md"
+          fi

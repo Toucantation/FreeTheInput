@@ -18,3 +18,7 @@ with which mouse, by USB id (`vendor:product`) and by name.
 
 Drawings for mice Piper doesn't have yet follow its format
 (see Piper's `data/svgs/README.md`).
+
+To update: `python3 tools/mice/update_from_piper.py <piper checkout> <commit> <date>`.
+The *Mouse drawings from Piper* workflow (`.github/workflows/mice.yml`) does
+this every Monday and opens a pull request when Piper has new drawings.
