@@ -342,3 +342,31 @@ a.device-card:hover, a.device-card:focus-visible { border-color: var(--accent); 
 button.github-link { width: 100%; font: inherit; font-size: 14px; font-weight: 600; text-align: left; cursor: pointer; }
 .github-link.report-link svg:first-child { color: var(--text-soft); flex-shrink: 0; }
 .github-link.report-link:hover { border-color: var(--line-strong); color: #fff; }
+
+/* The mouse's drawing (assets/mice, from Piper) with a label at the end of
+   each button's line. The drawing's own colours are replaced by the app's. */
+.mouse-art { position: relative; width: 100%; min-height: 260px; }
+.mouse-art svg { position: absolute; top: 4px; overflow: visible; }
+.mouse-art svg * { stroke: #E7EAF0 !important; }
+.mouse-art svg #Device * { fill: #151A24 !important; }
+.mouse-art svg #Device [id^="button"] { cursor: pointer; }
+.mouse-art svg #Device [id^="button"]:hover { fill: #232B3B !important; }
+.mouse-art svg #LEDs, .mouse-art svg [id^="led"] { display: none !important; }
+.mouse-art svg [id$="-path"] * { fill: none !important; stroke: #3A4356 !important; }
+.mouse-art svg [id$="-path"] rect { fill: #3A4356 !important; }
+.mouse-art svg .is-set, .mouse-art svg .is-set * { stroke: #7C9A2A !important; }
+.mouse-art svg [id$="-path"].is-set rect { fill: #7C9A2A !important; }
+.mouse-art svg #Device .is-picked, .mouse-art svg #Device .is-picked * { fill: var(--accent) !important; stroke: var(--accent) !important; }
+.mouse-art svg [id$="-path"].is-picked * { stroke: var(--accent) !important; }
+.mouse-art svg [id$="-path"].is-picked rect { fill: var(--accent) !important; }
+.mouse-art svg .is-missing { opacity: 0.35; }
+.mouse-label { position: absolute; transform: translateY(-50%); width: 184px; display: flex; flex-direction: column; gap: 0; padding: 4px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--inset); color: #fff; text-align: left; font: inherit; cursor: pointer; }
+.mouse-label.to-left { text-align: right; }
+.mouse-label .n { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mouse-label .v { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mouse-label:hover { border-color: var(--line-strong); }
+.mouse-label.set .v { color: var(--accent); }
+.mouse-label.fixed .v { color: var(--danger); font-weight: 500; font-size: 13px; }
+.mouse-label.picked { border-color: var(--accent); background: #1B2130; }
+.mouse-label.missing { cursor: default; opacity: 0.55; }
+.rows-2 { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }

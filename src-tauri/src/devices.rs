@@ -75,6 +75,9 @@ pub struct Device {
     /// Keys beyond the usual ones that type a key of their own, drawn in Map
     /// Keybinds (a Razer BlackWidow's M1–M5 type F13–F17).
     pub extra_keys: Vec<ExtraKey>,
+    /// USB vendor and product id, e.g. "046d:4087" (Map Keybinds picks the
+    /// mouse's drawing by it).
+    pub usb_id: Option<String>,
 }
 
 /// A key beyond the usual ones: what it types, and its name on the keyboard.
@@ -460,6 +463,7 @@ fn input_device(d: &inputs::InputDevice) -> Device {
         } else {
             Vec::new()
         },
+        usb_id: Some(format!("{:04x}:{:04x}", d.vendor_id, d.product_id)),
         recognized: d.known.map(|k| Recognized {
             protocol: k.protocol().into(),
             buttons: k.buttons,
@@ -516,6 +520,7 @@ fn logitech_device(f: &logitech::Found) -> Device {
         source: "logitech".into(),
         recognized: None,
         extra_keys: Vec::new(),
+        usb_id: Some(format!("{:04x}:{:04x}", logitech::VENDOR_ID, f.product_id)),
     }
 }
 
@@ -557,6 +562,7 @@ pub fn demo_mouse() -> Device {
         source: "demo".into(),
         recognized: None,
         extra_keys: Vec::new(),
+        usb_id: None,
     }
 }
 
@@ -581,6 +587,7 @@ pub fn demo_keyboard() -> Device {
         source: "demo".into(),
         recognized: None,
         extra_keys: Vec::new(),
+        usb_id: None,
     }
 }
 

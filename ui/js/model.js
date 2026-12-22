@@ -129,6 +129,7 @@
  * @property {{percent: number|null, charging: boolean, full: boolean, powered?: boolean} | null} [battery]  Last battery reading (wireless devices).
  * @property {boolean} simulated
  * @property {'logitech'|'hid'|'demo'} source  Where it was found: "hid" is any other keyboard or mouse.
+ * @property {string|null} [usbId]  USB vendor and product id, e.g. "046d:4087" (picks the mouse's drawing).
  * @property {Recognized|null} [recognized]  What libratbag's list says about a "hid" device.
  */
 

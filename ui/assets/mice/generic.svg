@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A general mouse, for mice without a drawing of their own. Made for
+     FreeTheInput in the format of Piper's drawings (buttonN, buttonN-path,
+     buttonN-leader; see README.md). GPL-3.0-or-later. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="440" viewBox="0 0 420 440">
+  <g id="Device">
+    <path id="body" d="M210 34 C 150 34 122 84 120 168 L 118 300 C 118 384 160 424 210 424 C 260 424 302 384 302 300 L 300 168 C 298 84 270 34 210 34 Z" style="fill:#151a24;stroke:#e7eaf0;stroke-width:4"/>
+    <path id="button0" d="M206 38 C 158 40 128 86 125 168 L 124 196 C 150 206 180 210 206 210 Z" style="fill:#151a24;stroke:#e7eaf0;stroke-width:3"/>
+    <path id="button1" d="M214 38 C 262 40 292 86 295 168 L 296 196 C 270 206 240 210 214 210 Z" style="fill:#151a24;stroke:#e7eaf0;stroke-width:3"/>
+    <rect id="button2" x="200" y="74" width="20" height="50" rx="10" style="fill:#151a24;stroke:#e7eaf0;stroke-width:3"/>
+    <rect id="button5" x="202" y="140" width="16" height="24" rx="5" style="fill:#151a24;stroke:#e7eaf0;stroke-width:3"/>
+    <rect id="button4" x="108" y="204" width="13" height="42" rx="5" style="fill:#151a24;stroke:#e7eaf0;stroke-width:3"/>
+    <rect id="button3" x="108" y="252" width="13" height="42" rx="5" style="fill:#151a24;stroke:#e7eaf0;stroke-width:3"/>
+  </g>
+  <g id="Buttons">
+    <g id="button0-path">
+      <rect x="156" y="116" width="7" height="7" style="fill:#3a4356"/>
+      <path d="M156 120 H 0" style="fill:none;stroke:#3a4356;stroke-width:1"/>
+      <rect id="button0-leader" x="0" y="119.5" width="1" height="1" style="fill:none;text-align:end"/>
+    </g>
+    <g id="button1-path">
+      <rect x="257" y="116" width="7" height="7" style="fill:#3a4356"/>
+      <path d="M264 120 H 420" style="fill:none;stroke:#3a4356;stroke-width:1"/>
+      <rect id="button1-leader" x="419" y="119.5" width="1" height="1" style="fill:none;text-align:start"/>
+    </g>
+    <g id="button2-path">
+      <rect x="206.5" y="92" width="7" height="7" style="fill:#3a4356"/>
+      <path d="M213.5 95 L 250 62 H 420" style="fill:none;stroke:#3a4356;stroke-width:1"/>
+      <rect id="button2-leader" x="419" y="61.5" width="1" height="1" style="fill:none;text-align:start"/>
+    </g>
+    <g id="button5-path">
+      <rect x="206.5" y="148" width="7" height="7" style="fill:#3a4356"/>
+      <path d="M213.5 152 L 240 178 H 420" style="fill:none;stroke:#3a4356;stroke-width:1"/>
+      <rect id="button5-leader" x="419" y="177.5" width="1" height="1" style="fill:none;text-align:start"/>
+    </g>
+    <g id="button4-path">
+      <rect x="111" y="221" width="7" height="7" style="fill:#3a4356"/>
+      <path d="M111 225 H 0" style="fill:none;stroke:#3a4356;stroke-width:1"/>
+      <rect id="button4-leader" x="0" y="224.5" width="1" height="1" style="fill:none;text-align:end"/>
+    </g>
+    <g id="button3-path">
+      <rect x="111" y="269" width="7" height="7" style="fill:#3a4356"/>
+      <path d="M111 273 H 0" style="fill:none;stroke:#3a4356;stroke-width:1"/>
+      <rect id="button3-leader" x="0" y="272.5" width="1" height="1" style="fill:none;text-align:end"/>
+    </g>
+  </g>
+</svg>
