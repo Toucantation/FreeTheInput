@@ -380,6 +380,9 @@ button.github-link { width: 100%; font: inherit; font-size: 14px; font-weight: 6
 
 /* Devices page: the same pictures as Map Keybinds, small. */
 .device-art .kb-preview { max-width: 100%; }
+.device-column .device-art { width: 100%; max-width: 540px; }
+.device-art .kb-preview { width: 100%; max-height: 170px; }
+.device-art .mouse-mini svg { max-height: 170px; }
 .kb-preview .kb-key { cursor: inherit; }
 .kb-preview .kb-key span { inset: 1px; border-radius: 3px; border-bottom-width: 2px; font-size: 7px; font-weight: 600; }
 .mouse-mini { display: flex; justify-content: center; }

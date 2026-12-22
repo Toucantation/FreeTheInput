@@ -36,7 +36,9 @@ function draw(shown) {
       // A button that switches between macros: each on its own row, the
       // one it runs now highlighted, the others dimmed.
       return i.list
-        .map((name, n) => `<li class="${n === i.picked ? 'picked' : 'other'}">${n === 0 ? `<span class="btn">${esc(i.button)}</span>` : '<span class="btn spacer"></span>'}<span class="name">${esc(name)}</span></li>`)
+        // Rows after the first get an invisible copy of the button's label,
+        // so every name starts at the same place.
+        .map((name, n) => `<li class="${n === i.picked ? 'picked' : 'other'}"><span class="btn${n === 0 ? '' : ' spacer'}">${esc(i.button)}</span><span class="name">${esc(name)}</span></li>`)
         .join('');
     })
     .join('') + (shown.more > 0 ? `<li class="more">+${shown.more} more</li>` : '');

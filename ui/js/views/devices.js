@@ -26,12 +26,13 @@ function deviceStatus(d) {
  * The picture on a mouse or keyboard card: the same one Map Keybinds shows.
  * A mouse: its drawing (or the general one); until the drawings have loaded,
  * the plain mouse icon. A keyboard: its saved layout, keys changed in the
- * active profile highlighted; until a layout is picked, the plain icon.
+ * profile highlighted; until a layout is picked, the plain icon. Used on
+ * the Devices page and each profile's page.
  * @param {import('../main.js').Ctx} ctx
  * @param {import('../model.js').Device} d
  * @param {import('../model.js').Profile} active
  */
-function deviceArt(ctx, d, active) {
+export function deviceArt(ctx, d, active) {
   if (d.kind === 'mouse') {
     const file = drawingFor(d);
     const svg = file ? drawingSvg(file) || (file !== FALLBACK ? drawingSvg(FALLBACK) : '') : '';
