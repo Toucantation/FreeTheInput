@@ -377,3 +377,13 @@ button.github-link { width: 100%; font: inherit; font-size: 14px; font-weight: 6
 .switch-list li { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 4px 8px 4px 6px; border-radius: var(--radius-sm); border: 1px solid var(--line); }
 .switch-n { display: inline-grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--line); font-size: 12px; font-weight: 700; }
 .switch-combos { display: grid; grid-template-columns: max-content 1fr; gap: 8px 12px; align-items: center; }
+
+/* Devices page: the same pictures as Map Keybinds, small. */
+.device-art .kb-preview { max-width: 100%; }
+.kb-preview .kb-key { cursor: inherit; }
+.kb-preview .kb-key span { inset: 1px; border-radius: 3px; border-bottom-width: 2px; font-size: 7px; font-weight: 600; }
+.mouse-mini { display: flex; justify-content: center; }
+.mouse-mini svg { width: auto; height: 190px; max-width: 100%; overflow: visible; }
+.mouse-mini svg * { stroke: #E7EAF0 !important; }
+.mouse-mini svg #Device * { fill: #151A24 !important; }
+.mouse-mini svg #Buttons, .mouse-mini svg [id$="-path"], .mouse-mini svg #LEDs, .mouse-mini svg [id^="led"] { display: none !important; }

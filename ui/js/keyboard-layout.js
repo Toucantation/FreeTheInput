@@ -158,3 +158,21 @@ export function keyboardMap(o) {
   }).join('');
   return `<div class="kb-map" style="aspect-ratio:${WIDTH} / ${HEIGHT}" role="group" aria-label="Keyboard: click a key to change it">${keys}</div>`;
 }
+
+/**
+ * A small picture of the keyboard for its card on the Devices page: the
+ * same layout as Map Keybinds, keys changed in the active profile
+ * highlighted, nothing to click (the whole card opens Map Keybinds).
+ * @param {{keys: LayoutKey[], changed: Set<string>, esc: (s: string) => string}} o
+ */
+export function keyboardPreview(o) {
+  const { w: WIDTH, h: HEIGHT } = layoutSize(o.keys);
+  const keys = o.keys
+    .filter((k) => k.code)
+    .map((k) => {
+      const cls = ['kb-key', k.shape === 'circle' ? 'circle' : '', o.changed.has(k.code) ? 'changed' : ''].filter(Boolean).join(' ');
+      return `<span class="${cls}" style="${keyStyle(k, WIDTH, HEIGHT)}"><span>${o.esc(k.label || '')}</span></span>`;
+    })
+    .join('');
+  return `<div class="kb-map kb-preview" style="aspect-ratio:${WIDTH} / ${HEIGHT}" aria-hidden="true">${keys}</div>`;
+}
