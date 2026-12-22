@@ -322,3 +322,13 @@ a.device-card:hover, a.device-card:focus-visible { border-color: var(--accent); 
 .patch-notes ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
 .patch-notes b { color: #fff; }
 .patch-notes code { font-size: 13px; padding: 1px 5px; border-radius: 4px; background: rgba(255, 255, 255, 0.06); }
+
+/* Habits by device: a column each. */
+.habit-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.habit-col { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--inset); border: 1px solid var(--line); min-width: 0; }
+.habit-col ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.habit-col li { display: flex; flex-direction: column; gap: 1px; color: #fff; font-size: 14px; overflow-wrap: anywhere; }
+.habit-col li b { color: var(--accent); font-weight: 600; }
+.habit-col li.same { opacity: 0.6; }
+.modal-scroll { overflow-y: auto; min-height: 0; }
+.modal-scroll .habit-cols { grid-template-columns: 1fr; }
