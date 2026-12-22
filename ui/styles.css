@@ -300,8 +300,8 @@ a.device-card:hover, a.device-card:focus-visible { border-color: var(--accent); 
 
 /* An (i) that explains something on hover or focus. */
 .info-tip { position: relative; display: inline-flex; }
-.info-tip > button { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted-2); cursor: help; }
-.info-tip > button:hover, .info-tip > button:focus-visible { color: var(--accent); }
+.info-tip > button:not(.btn) { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted-2); cursor: help; }
+.info-tip > button:not(.btn):hover, .info-tip > button:not(.btn):focus-visible { color: var(--accent); }
 /* Fixed, so a hidden one never makes the page wider (main.js places it). */
 .info-tip .tip-pop { position: fixed; z-index: 60; left: 0; top: 0; width: max-content; max-width: 320px; padding: 10px 12px; border-radius: var(--radius-sm); background: #1B2130; border: 1px solid var(--line-strong); color: var(--text-soft); font-size: 13px; font-weight: 400; line-height: 1.45; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 0.12s; }
 .info-tip:hover .tip-pop, .info-tip:focus-within .tip-pop { opacity: 1; visibility: visible; }
@@ -322,3 +322,51 @@ a.device-card:hover, a.device-card:focus-visible { border-color: var(--accent); 
 .patch-notes ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
 .patch-notes b { color: #fff; }
 .patch-notes code { font-size: 13px; padding: 1px 5px; border-radius: 4px; background: rgba(255, 255, 255, 0.06); }
+
+/* Habits by device: a column each. */
+.habit-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.habit-col { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--inset); border: 1px solid var(--line); min-width: 0; }
+.habit-col ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.habit-col li { display: flex; flex-direction: column; gap: 1px; color: #fff; font-size: 14px; overflow-wrap: anywhere; }
+.habit-col li b { color: var(--accent); font-weight: 600; }
+.habit-col li.same { opacity: 0.6; }
+.modal-scroll { overflow-y: auto; min-height: 0; }
+.modal-scroll .habit-cols { grid-template-columns: 1fr; }
+
+/* Windows over the whole app: wider ones (welcome, Report a bug). */
+.modal.wide { width: min(700px, 100%); }
+.modal .welcome { max-height: calc(100vh - 280px); }
+.welcome h3.hl { color: var(--accent); }
+.bug-cats { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; overflow-y: auto; min-height: 0; }
+.bug-cats .option { min-height: 52px; }
+button.github-link { width: 100%; font: inherit; font-size: 14px; font-weight: 600; text-align: left; cursor: pointer; }
+.github-link.report-link svg:first-child { color: var(--text-soft); flex-shrink: 0; }
+.github-link.report-link:hover { border-color: var(--line-strong); color: #fff; }
+
+/* The mouse's drawing (assets/mice, from Piper) with a label at the end of
+   each button's line. The drawing's own colours are replaced by the app's. */
+.mouse-art { position: relative; width: 100%; min-height: 260px; }
+.mouse-art svg { position: absolute; top: 4px; overflow: visible; }
+.mouse-art svg * { stroke: #E7EAF0 !important; }
+.mouse-art svg #Device * { fill: #151A24 !important; }
+.mouse-art svg #Device [id^="button"] { cursor: pointer; }
+.mouse-art svg #Device [id^="button"]:hover { fill: #232B3B !important; }
+.mouse-art svg #LEDs, .mouse-art svg [id^="led"] { display: none !important; }
+.mouse-art svg [id$="-path"] * { fill: none !important; stroke: #3A4356 !important; }
+.mouse-art svg [id$="-path"] rect { fill: #3A4356 !important; }
+.mouse-art svg .is-set, .mouse-art svg .is-set * { stroke: #7C9A2A !important; }
+.mouse-art svg [id$="-path"].is-set rect { fill: #7C9A2A !important; }
+.mouse-art svg #Device .is-picked, .mouse-art svg #Device .is-picked * { fill: var(--accent) !important; stroke: var(--accent) !important; }
+.mouse-art svg [id$="-path"].is-picked * { stroke: var(--accent) !important; }
+.mouse-art svg [id$="-path"].is-picked rect { fill: var(--accent) !important; }
+.mouse-art svg .is-missing { opacity: 0.35; }
+.mouse-label { position: absolute; transform: translateY(-50%); width: 184px; display: flex; flex-direction: column; gap: 0; padding: 4px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--inset); color: #fff; text-align: left; font: inherit; cursor: pointer; }
+.mouse-label.to-left { text-align: right; }
+.mouse-label .n { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mouse-label .v { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mouse-label:hover { border-color: var(--line-strong); }
+.mouse-label.set .v { color: var(--accent); }
+.mouse-label.fixed .v { color: var(--danger); font-weight: 500; font-size: 13px; }
+.mouse-label.picked { border-color: var(--accent); background: #1B2130; }
+.mouse-label.missing { cursor: default; opacity: 0.55; }
+.rows-2 { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }

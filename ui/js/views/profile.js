@@ -4,7 +4,7 @@
 import * as api from '../api.js';
 import {
   ROUTINIST_ID, TILE_COLORS, applyRoutinist, bindingsOf, canCopyAction, clone, describeAction, forgetProfileInMacros, getBinding,
-  inputName, profileArt, routinistKeys, shortName, shrinkPicture, uid, uniqueName,
+  dpiStagesText, inputName, profileArt, routinistKeys, shortName, shrinkPicture, uid, uniqueName,
 } from '../model.js';
 import { HABITS_TIP, controllerSvg, esc, hoverTip, icon, infoTip, keyboardSvg, mouseSvg, toast, toggle } from '../ui.js';
 import { colorWheelHtml, hexToHsv, hsvToHex, mountColorWheel, showColor } from '../colorwheel.js';
@@ -133,17 +133,50 @@ function routineChanges(ctx, p) {
   const r = ctx.store.routinist;
   const mouse = ctx.devices.find((d) => d.kind === 'mouse');
   const names = mouse ? mouse.buttons : [];
-  return routinistKeys(ctx.store).map(({ kind, binding }) => {
+  const dpi = [];
+  if (r && ctx.store.routinistDpi) {
+    const same = JSON.stringify(p.mouse.dpiStages) === JSON.stringify(r.mouse.dpiStages) && p.mouse.activeDpiStage === r.mouse.activeDpiStage;
+    dpi.push({ kind: /** @type {'mouse'} */ ('mouse'), name: 'DPI stages', short: 'DPI stages', from: dpiStagesText(p.mouse), to: dpiStagesText(r.mouse), same, ok: true });
+  }
+  return [...dpi, ...routinistKeys(ctx.store).map(({ kind, binding }) => {
     const there = getBinding(bindingsOf(p, kind), binding.input);
     const same = !!there && JSON.stringify(there.action) === JSON.stringify(binding.action) && (there.label || null) === (binding.label || null);
     return {
+      kind,
       name: inputName(kind, binding.input, names),
+      // Under its device's heading: "G8", "F24", "A" (no "Key"/"Controller").
+      short: inputName(kind, binding.input, names).replace(/^(Key|Controller) /, ''),
       from: there ? describeAction(there.action, ctx.store, p) : 'Default',
       to: r ? describeAction(binding.action, ctx.store, r) : '',
       same,
       ok: !!r && canCopyAction(ctx.store, r, p, binding.action),
     };
-  });
+  })];
+}
+
+/** Headings for each kind of device, in the order they're shown. */
+const KIND_NAMES = /** @type {const} */ ({ mouse: 'Mouse', keyboard: 'Keyboard', controller: 'Controller' });
+
+/**
+ * Habits in a column per device: "Mouse · G502 HERO" over "G8 → Key: F24"
+ * rows. With `withFrom`, each row also says what it does now.
+ * @param {import('../main.js').Ctx} ctx
+ * @param {ReturnType<typeof routineChanges>} changes
+ * @param {boolean} [withFrom]
+ */
+function habitColumns(ctx, changes, withFrom = false) {
+  const cols = /** @type {const} */ (['mouse', 'keyboard', 'controller'])
+    .map((kind) => {
+      const mine = changes.filter((c) => c.kind === kind);
+      if (!mine.length) return '';
+      const dev = ctx.devices.find((d) => d.kind === kind && !d.simulated) || ctx.devices.find((d) => d.kind === kind);
+      const rows = mine
+        .map((c) => `<li class="${c.same ? 'same' : ''}"><b>${esc(c.short)}</b> → ${esc(c.to)}${withFrom ? `<span class="muted small">Now: ${esc(c.from)}</span>` : c.same ? '<span class="muted small">Already set here</span>' : ''}</li>`)
+        .join('');
+      return `<div class="habit-col"><span class="eyebrow">${KIND_NAMES[kind]}${dev ? ` · ${esc(shortName(dev.name))}` : ''}</span><ul>${rows}</ul></div>`;
+    })
+    .join('');
+  return `<div class="habit-cols">${cols}</div>`;
 }
 
 /**
@@ -165,18 +198,18 @@ function routineCard(ctx, p) {
       </section>`;
   }
   const todo = changes.filter((c) => !c.same && c.ok);
-  const list = changes.map((c) => `${c.name} → ${c.to}`);
-  const shown = list.length > 3 ? `${list.slice(0, 3).join(' · ')} · and ${list.length - 3} more` : list.join(' · ');
-  return `<section class="card routine-card" aria-labelledby="routine-h">
-      <div class="stack gap-4 grow">
-        <span class="row gap-8" style="align-items:center"><h2 id="routine-h" style="font-size:18px;margin:0">Apply your ‘Habits’?</h2>${infoTip('routine-tip', ROUTINE_TIP)}</span>
-        <span class="muted small">${esc(shown)}</span>
-        ${todo.length ? '' : '<span class="small" style="color:var(--accent)">This profile already has your ‘Habits’.</span>'}
+  return `<section class="card" aria-labelledby="routine-h" style="gap:16px">
+      <div class="routine-card">
+        <div class="stack gap-4 grow">
+          <span class="row gap-8" style="align-items:center"><h2 id="routine-h" style="font-size:18px;margin:0">Apply your ‘Habits’?</h2>${infoTip('routine-tip', ROUTINE_TIP)}</span>
+          ${todo.length ? `<span class="muted small">${changes.length === 1 ? 'Your habit' : `Your ${changes.length} habits`}, by device:</span>` : '<span class="small" style="color:var(--accent)">This profile already has your ‘Habits’.</span>'}
+        </div>
+        <span class="row gap-8 wrap">
+          ${hoverTip(`<a class="btn" href="${edit}">Edit ‘Habits’</a>`, 'habits-btn-tip', HABITS_TIP)}
+          <button type="button" class="btn primary" data-action="routine-ask" ${todo.length ? '' : 'disabled'}>Apply</button>
+        </span>
       </div>
-      <span class="row gap-8 wrap">
-        ${hoverTip(`<a class="btn" href="${edit}">Edit ‘Habits’</a>`, 'habits-btn-tip', HABITS_TIP)}
-        <button type="button" class="btn primary" data-action="routine-ask" ${todo.length ? '' : 'disabled'}>Apply</button>
-      </span>
+      ${habitColumns(ctx, changes)}
     </section>`;
 }
 
@@ -190,16 +223,14 @@ function routineConfirm(ctx, p) {
   const changes = routineChanges(ctx, p);
   const todo = changes.filter((c) => !c.same && c.ok);
   const skipped = changes.filter((c) => !c.ok);
-  const rows = todo
-    .map((c) => `<li><b>${esc(c.name)}</b><span class="muted small">${esc(c.from)} → <span style="color:#fff">${esc(c.to)}</span></span></li>`)
-    .join('');
+
   return `<div class="modal-backdrop" data-action="routine-no">
       <div class="modal card" role="dialog" aria-modal="true" aria-labelledby="routine-ask-h" data-modal data-action="inside-modal">
         <div class="stack gap-4">
           <h2 id="routine-ask-h">Overwrite and apply ‘Habits’ for this profile?</h2>
           <span class="muted small">${todo.length === 1 ? 'This changes in' : `These ${todo.length} change in`} ${esc(p.name)}. Every other button and key stays as it is.</span>
         </div>
-        <ul class="change-list" data-keep-scroll>${rows}</ul>
+        <div class="modal-scroll" data-keep-scroll>${habitColumns(ctx, todo, true)}</div>
         ${skipped.length ? `<span class="muted small">Left out: ${esc(skipped.map((c) => c.name).join(', '))} (its macro isn't shared with every profile any more).</span>` : ''}
         <div class="row gap-12" style="justify-content:flex-end">
           <button type="button" class="btn" data-action="routine-no">No</button>

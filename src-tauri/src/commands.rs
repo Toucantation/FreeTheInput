@@ -193,6 +193,23 @@ pub fn third_party_notices() -> &'static str {
     include_str!("../../THIRD-PARTY-NOTICES.md")
 }
 
+/// Saves a bug report (bugreport.rs) and shows it in its folder, so it can be
+/// dragged onto the GitHub issue. Returns the file's name.
+#[tauri::command]
+pub fn save_bug_report(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    report: crate::bugreport::ReportInput,
+) -> Result<String, String> {
+    let version = app.package_info().version.to_string();
+    let path = crate::bugreport::save(&report, &state.path, &version, state.portable)?;
+    let _ = tauri_plugin_opener::reveal_item_in_dir(&path);
+    Ok(path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default())
+}
+
 #[tauri::command]
 pub fn app_info(app: tauri::AppHandle, state: State<'_, AppState>) -> AppInfo {
     AppInfo {

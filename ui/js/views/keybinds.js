@@ -4,7 +4,7 @@
 
 import {
   CONTROLLER_BUTTONS, DEFAULT_MOUSE_BUTTONS, MEDIA_FUNCTIONS, MOUSE_FUNCTIONS, ROUTINIST_ID, controllerBindings,
-  allMacros, bindingsOf, canCopyAction, codeLabel, copyBinding, describeAction, ensureRoutinist, getBinding, keyName,
+  allMacros, bindingsOf, canCopyAction, codeLabel, copyBinding, describeAction, dpiStagesText, ensureRoutinist, getBinding, keyName,
   recognizedSummary, setBinding, shortName,
 } from '../model.js';
 import { gkeyLearnHeard, gkeyLearnStart, gkeyLearnStop, onMouseButton } from '../api.js';
@@ -14,6 +14,7 @@ import {
   addKeyToLayout, editing, editorActions, editorCard, editorChanges, editorGkey, editorKey, leaveEditor, mountEditor, openEditor, savedLayout,
   sizePrompt, useKeyboard,
 } from './layout-editor.js';
+import { FALLBACK, drawingButtons, drawingFor, drawingSvg, markButtons, placeLabels, slotId, whenLoaded } from '../mouseart.js';
 import { controllerSvg, esc, icon, infoTip, pageHeader, profileNav, rememberDevice, takeoverCard, toast } from '../ui.js';
 
 /** @typedef {import('../model.js').Profile} Profile */
@@ -305,9 +306,23 @@ function gkeyNote(ctx) {
             ? (fkeys
               ? `G1–G${total} on your keyboard: press one, or click it here, to change it. They type F13–F${12 + total}, which FreeTheInput reads as G1–G${total}, and it keeps the keyboard that way, so they stay right after a restart.`
               : `G1–G${total} on your keyboard: press one, or click it here, to change it. Out of the box they type F13–F${12 + total}, which FreeTheInput leaves alone unless Settings → Read F13–F21 as G-keys is on. With key customization on (Fn+1 or G HUB), they send numbers instead, which can change after a restart: ${saved.length ? `set up here (G1–G${saved.length}). If a G-key picks the wrong one, turn on Read F13–F21 as G-keys in Settings, which fixes it for good.` : 'click Set up G-keys so FreeTheInput knows which is which, or turn on Read F13–F21 as G-keys in Settings, which needs no setup.'}`)
-            : 'G1–G5 work on Logitech keyboards that have them (like the G915): press one, or click it here, to change it. On older keyboards, G-keys only report presses once one is changed, and then FreeTheInput handles all of them, so set the others too.'}</p>
+            : 'G1–G5 work on Logitech keyboards that have them: press one, or click it here, to change it. On older keyboards, G-keys only report presses once one is changed, and then FreeTheInput handles all of them, so set the others too.'}</p>
           ${total && !fkeys ? `<button type="button" class="btn" data-action="gkeys-setup">${saved.length ? 'Set up G-keys again' : 'Set up G-keys'}</button>` : ''}
         </div>`;
+}
+
+/**
+ * The mouse's drawing and its file, once loaded (null until then, and the
+ * old outline is drawn meanwhile).
+ * @param {import('../main.js').Ctx} _ctx
+ * @param {import('../model.js').Device | undefined} mouse
+ * @returns {{file: string, svg: string} | null}
+ */
+function mouseDrawing(_ctx, mouse) {
+  const file = drawingFor(mouse || { name: '', usbId: null });
+  if (!file) return null;
+  const svg = drawingSvg(file);
+  return svg ? { file, svg } : null;
 }
 
 /**
@@ -489,6 +504,35 @@ export const keybindsView = {
           <div class="device-art" style="margin:8px 0">${controllerSvg({ width: 200 })}</div>
           <div class="stack gap-8" role="radiogroup" aria-labelledby="pad-h">${rows}</div>
         </section>`;
+    } else if (device === 'mouse' && mouseDrawing(ctx, mouse)) {
+      // The mouse's own drawing, each button labelled at the end of its line.
+      const art = /** @type {{file: string, svg: string}} */ (mouseDrawing(ctx, mouse));
+      const fixedLeft = !!(logitech || (mouse && mouse.source === 'hid'));
+      const nums = drawingButtons(art.svg);
+      const ids = buttons.map((b) => b.id);
+      const onDrawing = new Set(nums.map((n) => slotId(n, ids)));
+      const labels = nums
+        .map((n) => {
+          const id = slotId(n, ids);
+          const b = buttons.find((x) => x.id === id);
+          if (!b) return `<span class="mouse-label missing" data-n="${n}" hidden><span class="n">Button ${n + 1}</span><span class="v">Not supported yet</span></span>`;
+          const binding = getBinding(list, id);
+          const value = fixedLeft && id === 'left' ? "Can't be reassigned" : bindingText(ctx, p, binding);
+          return `<button type="button" class="mouse-label${binding && binding.action.type !== 'default' ? ' set' : ''}${id === input ? ' picked' : ''}${fixedLeft && id === 'left' ? ' fixed' : ''}" data-n="${n}" data-action="select" data-input="${esc(id)}" role="radio" aria-checked="${id === input}" hidden><span class="n">${esc(b.label)}</span><span class="v">${esc(value)}</span></button>`;
+        })
+        .join('');
+      const more = buttons.filter((b) => !onDrawing.has(b.id));
+      const moreRows = more
+        .map((b) => `<button type="button" class="option" role="radio" aria-checked="${b.id === input}" data-action="select" data-input="${esc(b.id)}"><span class="grow"><span class="sub">${esc(b.label)}</span><span class="title">${esc(bindingText(ctx, p, getBinding(list, b.id)))}</span></span></button>`)
+        .join('');
+      left = `
+        <section class="card" aria-labelledby="btns-h">
+          <div class="card-head"><h2 id="btns-h">Buttons</h2><span class="row wrap gap-12" style="align-items:center">${devicePicker(ctx, 'mouse')}<span class="muted small">Click a button or its label, or press it on your mouse</span></span></div>
+          ${mouse && mouse.source === 'hid' ? `<div class="notice">Your ${esc(shortName(mouse.name))}${recognizedSummary(mouse) ? ` (${esc(recognizedSummary(mouse))})` : ''}: its right button, wheel click and side buttons can be changed, like on any mouse (Windows). The left button always clicks. Extra buttons beyond these need FreeTheInput to support this mouse.</div>` : ''}
+          <div class="mouse-art" role="radiogroup" aria-labelledby="btns-h">${art.svg}${labels}</div>
+          ${art.file === FALLBACK && mouse && !mouse.simulated ? '<p class="muted small" style="margin:0;text-align:center">There\'s no drawing of this mouse yet, so this is a general one.</p>' : ''}
+          ${more.length ? `<div class="stack gap-8"><span class="eyebrow">More buttons</span><div class="rows-2">${moreRows}</div></div>` : ''}
+        </section>`;
     } else if (device === 'mouse') {
       const markers = buttons
         .map((b, i) => {
@@ -497,18 +541,21 @@ export const keybindsView = {
           return `<button type="button" class="marker ${b.id === input ? 'selected' : ''}" style="left:${pos[0]}px;top:${pos[1]}px" aria-label="${esc(b.label)}" data-action="select" data-input="${esc(b.id)}">${i + 1}</button>`;
         })
         .join('');
+      // The left button always clicks on mice FreeTheInput handles.
+      const fixedLeft = !!(logitech || (mouse && mouse.source === 'hid'));
       const rows = buttons
         .map(
           (b, i) => `
           <button type="button" class="option" role="radio" aria-checked="${b.id === input}" data-action="select" data-input="${esc(b.id)}">
             <span class="num">${i + 1}</span>
             <span class="grow"><span class="sub">${esc(b.label)}</span><span class="title">${esc(bindingText(ctx, p, getBinding(list, b.id)))}</span></span>
+            ${fixedLeft && b.id === 'left' ? '<span class="small" style="color:var(--danger);text-align:right">This button can\'t be reassigned</span>' : ''}
           </button>`,
         )
         .join('');
       left = `
         <section class="card" aria-labelledby="btns-h">
-          <div class="card-head"><h2 id="btns-h">Buttons</h2><span class="row wrap gap-12" style="align-items:center">${devicePicker(ctx, 'mouse')}<span class="muted small">${logitech && takeover ? 'Pick a button, or press it on your mouse' : 'Pick a button to change it'}</span></span></div>
+          <div class="card-head"><h2 id="btns-h">Buttons</h2><span class="row wrap gap-12" style="align-items:center">${devicePicker(ctx, 'mouse')}<span class="muted small">${logitech && takeover ? 'Pick a button, or press it on your mouse' : 'Pick a button, or press it on your mouse (left: click an empty spot)'}</span></span></div>
           ${mouse && mouse.source === 'hid' ? `<div class="notice">Your ${esc(shortName(mouse.name))}${recognizedSummary(mouse) ? ` (${esc(recognizedSummary(mouse))})` : ''}: its right button, wheel click and side buttons can be changed, like on any mouse (Windows). The left button always clicks. Extra buttons beyond these need FreeTheInput to support this mouse.</div>` : ''}
           <div class="row wrap gap-24">
             <div class="mouse-map">
@@ -558,7 +605,7 @@ export const keybindsView = {
     // Right side: what the selected input does.
     let right;
     if ((logitech || (mouse && mouse.source === 'hid')) && input === 'left') {
-      right = `<section class="card"><span class="eyebrow">Assign</span><h2>Left button</h2><p class="muted">The left button always clicks, so you can never lose it. Pick another button to change it.</p></section>`;
+      right = `<section class="card"><span class="eyebrow">Assign</span><h2>Left button</h2><p style="color:var(--danger);margin:0">This button can't be reassigned.</p><p class="muted">The left button always clicks, so you can never lose it. Pick another button to change it.</p></section>`;
     } else if (!input) {
       right = `<section class="card"><h2>Assign</h2><p class="muted">Click a key on the keyboard above, or use “Change a key” and press it.</p></section>`;
     } else {
@@ -664,9 +711,10 @@ export const keybindsView = {
           ${device === 'controller' || ctx.devices.some((d) => d.kind === 'controller') || controllerBindings(p).length ? `<a role="radio" aria-checked="${device === 'controller'}" href="${base}/keybinds?device=controller" style="display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:9px;text-decoration:none;font-weight:600;font-size:14px;color:${device === 'controller' ? '#fff' : 'var(--muted-2)'};background:${device === 'controller' ? '#232B3B' : 'transparent'}">Controller</a>` : ''}
         </div>`,
       })}
+      ${routine ? `<section class="card" style="gap:10px"><div class="row between wrap gap-12"><div class="stack gap-4"><h2 style="font-size:18px;margin:0">DPI stages</h2><span class="muted small">${ctx.store.routinistDpi && ctx.store.routinist ? `In your ‘Habits’: <b style="color:#fff">${esc(dpiStagesText(ctx.store.routinist.mouse))}</b>. Applying them sets a profile's DPI stages too.` : 'Not in your ‘Habits’. To add them, use <b>Copy to ‘Habits’</b> on any profile\'s Manage DPI page.'}</span></div>${ctx.store.routinistDpi ? '<button type="button" class="btn small" data-action="dpi-out">Take out of ‘Habits’</button>' : ''}</div></section>` : ''}
       ${routine ? `<div class="notice"><b style="color:#fff">Your ‘Habits’</b> are the buttons and keys you set the same way in every game. Set only those here: anything left at Default isn't one of them. On a profile's page, <b>Apply</b> copies these into that profile and leaves the rest of it alone. Nothing here does anything by itself.</div>` : ''}
       ${device === 'keyboard' ? keyboardCard(ctx, p, list, input) : ''}
-      <div class="grid-2">${left}${right}</div>
+      <div class="${device === 'mouse' && mouseDrawing(ctx, mouse) ? 'stack gap-24' : 'grid-2'}">${left}${right}</div>
       <div class="footer-bar">
         <span class="status"><span class="dot"></span>${routine ? 'Changes to your ‘Habits’ save as you make them. They reach a profile when you apply them there.' : `Changes to ${esc(deviceName)} save as you make them`}</span>
       </div>
@@ -686,6 +734,10 @@ export const keybindsView = {
     'key-add-dismiss'(_el, ctx) {
       state.unplaced = '';
       ctx.rerender();
+    },
+    async 'dpi-out'(_el, ctx) {
+      ctx.store.routinistDpi = false;
+      await ctx.commit();
     },
     'copy-open'(_el, ctx) {
       const { list, input } = context(ctx);
@@ -948,8 +1000,59 @@ export const keybindsView = {
       state.cat = '';
       ctx.rerender();
     };
+    // The left button can't be pressed "on the mouse" like the others (it's
+    // how you click around), so clicking an empty spot of the page selects it.
+    /** @param {MouseEvent} e */
+    const onLeft = (e) => {
+      if (e.button !== 0 || state.capturing || state.copyPick || editing()) return;
+      const t = e.target;
+      if (!(t instanceof Element) || t.closest('button, a, input, select, textarea, label, summary, [data-action], [contenteditable], .mouse-art')) return;
+      const { device, buttons } = context(ctx);
+      if (device !== 'mouse' || !buttons.some((b) => b.id === 'left') || state.mouseSel === 'left') return;
+      state.mouseSel = 'left';
+      state.cat = '';
+      ctx.rerender();
+    };
+    root.addEventListener('mousedown', onLeft);
+    // The mouse drawing: labels at the ends of their lines, the picked and
+    // changed buttons marked, and clicking a button on it picks it.
+    whenLoaded(() => ctx.rerender());
+    const drawn = () => {
+      const { device, buttons, list, input } = context(ctx);
+      if (device !== 'mouse') return;
+      placeLabels(root);
+      const svg = root.querySelector('.mouse-art svg');
+      if (!svg) return;
+      const nums = drawingButtons(svg.outerHTML);
+      const ids = buttons.map((b) => b.id);
+      const picked = nums.find((n) => slotId(n, ids) === input);
+      markButtons(
+        root,
+        picked === undefined ? null : picked,
+        nums.filter((n) => { const b = getBinding(list, slotId(n, ids)); return !!b && b.action.type !== 'default'; }),
+        nums.filter((n) => !ids.includes(slotId(n, ids))),
+      );
+    };
+    drawn();
+    /** @param {MouseEvent} e */
+    const onArt = (e) => {
+      const t = e.target instanceof Element ? e.target.closest('.mouse-art svg [id^="button"]') : null;
+      const m = t ? /^button(\d+)(-path)?$/.exec(t.id) : null;
+      if (!m) return;
+      const { buttons } = context(ctx);
+      const id = slotId(Number(m[1]), buttons.map((b) => b.id));
+      if (!buttons.some((b) => b.id === id) || state.mouseSel === id) return;
+      state.mouseSel = id;
+      state.cat = '';
+      ctx.rerender();
+    };
+    root.addEventListener('click', onArt);
+    window.addEventListener('resize', drawn);
     const stopEditor = mountEditor(root, ctx);
     return () => {
+      root.removeEventListener('click', onArt);
+      window.removeEventListener('resize', drawn);
+      root.removeEventListener('mousedown', onLeft);
       window.removeEventListener('keydown', onKey, true);
       onPress = null;
       stopEditor();

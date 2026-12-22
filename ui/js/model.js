@@ -84,13 +84,14 @@
  * @property {boolean} notifyProfileChange  Show a notification when the active profile changes.
  * @property {{x: number, y: number} | null} [overlayPosition]  Where the overlay sits, as a share (0–1) of the room on the screen; null: top-right corner.
  * @property {boolean} [gameOverlay]  While a game is played, show its profile's macro buttons and names in a corner of the screen.
- * @property {boolean} gkeysAsFkeys  Read F13–F21 as G1–G9 while a G915 X is connected.
+ * @property {boolean} gkeysAsFkeys  Read F13–F21 as G1–G9 while a Logitech keyboard with G-keys is connected.
  * @property {boolean} [alwaysDpi]  Always use alwaysDpiValue on mice, in every profile (DPI stages and DPI buttons are left out; sniper still works).
  * @property {number} [alwaysDpiValue]  The DPI used while alwaysDpi is on.
  * @property {boolean} [checkUpdates]  Look for a newer version at start and once a day (builds that can update).
  * @property {boolean} [installUpdates]  Install a newer version as soon as it's found (installed copies).
  * @property {boolean} [tester]  Unlocked with the tester code: Settings shows Test builds.
  * @property {string|null} [testChannel]  The test builds followed: "test-<branch>", or "latest-build" for main.
+ * @property {boolean} [welcomeSeen]  The welcome window (first start) has been closed.
  * @property {{version: string, notes: string}|null} [updateNotes]  The patch notes of the update just installed, shown once ("What's new") and then cleared.
  * @property {{size: string, keys: import('./keyboard-layout.js').LayoutKey[] | null} | null} [keyboardLayout]  The layout earlier versions saved; still used for Logitech keyboards without their own.
  * @property {Record<string, {size: string, keys: import('./keyboard-layout.js').LayoutKey[] | null}>} [keyboardLayouts]  Each keyboard's drawing in Map Keybinds, by device id.
@@ -105,6 +106,7 @@
  * @property {Macro[]} sharedMacros
  * @property {AppSettings} settings
  * @property {Profile|null} [routinist]  Keys set the same way in most profiles: kept like a profile, never in the list or active. Applying it to a profile copies only what's set in it.
+ * @property {boolean} [routinistDpi]  The Habits' DPI stages (routinist.mouse) are part of them: applying Habits sets a profile's DPI stages too.
  */
 
 /**
@@ -127,6 +129,7 @@
  * @property {{percent: number|null, charging: boolean, full: boolean, powered?: boolean} | null} [battery]  Last battery reading (wireless devices).
  * @property {boolean} simulated
  * @property {'logitech'|'hid'|'demo'} source  Where it was found: "hid" is any other keyboard or mouse.
+ * @property {string|null} [usbId]  USB vendor and product id, e.g. "046d:4087" (picks the mouse's drawing).
  * @property {Recognized|null} [recognized]  What libratbag's list says about a "hid" device.
  */
 
@@ -231,7 +234,8 @@ export function uid(prefix) {
 export function defaultMouse() {
   return {
     dpiStages: [400, 800, 1600, 3200, 6400],
-    activeDpiStage: 1,
+    // 1600: fast enough to get around a big screen before you've set anything up.
+    activeDpiStage: 2,
     sniper: { enabled: false, button: 'dpi', dpi: 400 },
     pollingRateHz: 1000,
     liftOff: 'low',
@@ -276,7 +280,7 @@ export function newMacro(name) {
 
 /** @returns {AppSettings} */
 export function defaultSettings() {
-  return { demoDevices: true, logitechEnabled: true, logitechDpiTakeover: true, autoAddGames: true, closeToTray: true, startWithComputer: false, notifyProfileChange: true, gameOverlay: false, overlayPosition: null, gkeyIds: [], gkeysAsFkeys: false, alwaysDpi: false, alwaysDpiValue: 800, checkUpdates: true, installUpdates: false, tester: false, testChannel: null, keyboardLayout: null, keyboardLayouts: {} };
+  return { demoDevices: true, logitechEnabled: true, logitechDpiTakeover: true, autoAddGames: true, closeToTray: true, startWithComputer: false, notifyProfileChange: true, gameOverlay: false, overlayPosition: null, gkeyIds: [], gkeysAsFkeys: false, alwaysDpi: false, alwaysDpiValue: 800, checkUpdates: true, installUpdates: false, tester: false, testChannel: null, welcomeSeen: false, keyboardLayout: null, keyboardLayouts: {} };
 }
 
 /** @returns {Store} */
@@ -802,9 +806,35 @@ export function applyRoutinist(store, profile) {
   let copied = 0;
   let skipped = 0;
   if (!r) return { copied, skipped };
+  if (store.routinistDpi) {
+    profile.mouse.dpiStages = [...r.mouse.dpiStages];
+    profile.mouse.activeDpiStage = Math.min(r.mouse.activeDpiStage, r.mouse.dpiStages.length - 1);
+    copied++;
+  }
   for (const { kind, binding } of routinistKeys(store)) {
     if (copyBinding(store, r, profile, kind, binding)) copied++;
     else skipped++;
   }
   return { copied, skipped };
+}
+
+/**
+ * DPI stages in a few words: "400 · 800 · 1600 · 3200 · 6400 (starts at 1600)".
+ * @param {MouseSettings} m
+ */
+export function dpiStagesText(m) {
+  const at = m.dpiStages[m.activeDpiStage];
+  return `${m.dpiStages.join(' · ')}${at ? ` (starts at ${at})` : ''}`;
+}
+
+/**
+ * Puts a profile's DPI stages in Habits, so applying Habits sets them too.
+ * @param {Store} store
+ * @param {Profile} p
+ */
+export function dpiToHabits(store, p) {
+  const r = ensureRoutinist(store);
+  r.mouse.dpiStages = [...p.mouse.dpiStages];
+  r.mouse.activeDpiStage = p.mouse.activeDpiStage;
+  store.routinistDpi = true;
 }

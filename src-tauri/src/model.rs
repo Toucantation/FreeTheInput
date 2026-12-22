@@ -37,6 +37,10 @@ pub struct Store {
     /// there (on the profile's page); nothing else is changed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub routinist: Option<Profile>,
+    /// The Habits' DPI stages (`routinist.mouse`) are part of them: applying
+    /// Habits sets a profile's DPI stages too.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub routinist_dpi: bool,
 }
 
 /// App-wide settings, edited on the Settings screen.
@@ -92,6 +96,8 @@ pub struct AppSettings {
     /// The patch notes of the update being installed, kept so the new
     /// version can show them once ("What's new"); cleared when read.
     pub update_notes: Option<UpdateNotes>,
+    /// The welcome window (first start) has been closed.
+    pub welcome_seen: bool,
     /// How the keyboard is drawn in Map Keybinds; None until its size has
     /// been picked. Now only used for Logitech keyboards without their own
     /// entry in `keyboard_layouts` (it's what earlier versions saved).
@@ -181,6 +187,7 @@ impl Default for AppSettings {
             tester: false,
             test_channel: None,
             update_notes: None,
+            welcome_seen: false,
             keyboard_layout: None,
             keyboard_layouts: std::collections::BTreeMap::new(),
         }
@@ -260,6 +267,7 @@ impl Store {
             shared_macros: Vec::new(),
             settings: AppSettings::default(),
             routinist: None,
+            routinist_dpi: false,
         }
     }
 
@@ -312,6 +320,8 @@ impl Store {
             r.art = None;
             r.macros.clear();
             r.overlay_position = None;
+        } else {
+            self.routinist_dpi = false;
         }
     }
 
@@ -455,7 +465,9 @@ impl Default for MouseSettings {
     fn default() -> Self {
         MouseSettings {
             dpi_stages: vec![400, 800, 1600, 3200, 6400],
-            active_dpi_stage: 1,
+            // 1600: fast enough to get around a big screen before you've
+            // set anything up.
+            active_dpi_stage: 2,
             sniper: Sniper::default(),
             polling_rate_hz: 1000,
             lift_off: LiftOff::Low,
@@ -877,6 +889,7 @@ mod tests {
             shared_macros: vec![],
             settings: AppSettings::default(),
             routinist: None,
+            routinist_dpi: false,
         };
         store.profiles[0].mouse.dpi_stages = vec![5, 90_000, 801, 1, 2, 3, 4];
         store.profiles[0].mouse.active_dpi_stage = 9;

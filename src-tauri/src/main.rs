@@ -3,6 +3,7 @@
 
 mod actions;
 mod autostart;
+mod bugreport;
 mod commands;
 mod crashlog;
 mod devices;
@@ -160,6 +161,7 @@ fn main() {
             commands::scan_devices,
             commands::apply_profile,
             commands::app_info,
+            commands::save_bug_report,
             commands::third_party_notices,
             commands::logitech_diagnostics,
             commands::logitech_listen,

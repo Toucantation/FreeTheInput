@@ -15,6 +15,10 @@ programs FreeTheInput works with, and are their owners' trademarks.
 - **USB ID Repository** (`usb.ids`, via hwdata, https://github.com/vcrhonek/hwdata):
   names of USB devices. GNU General Public License, version 2 or later, or
   XFree86 1.0 license; used under GPL-2.0-or-later.
+- **Piper** (https://github.com/libratbag/piper, `data/svgs`): the drawings
+  of mice in Map Keybinds (`assets/mice`). Copyright the Piper contributors.
+  GNU General Public License, version 2 or (at your option) any later
+  version; used under GPL-3.0-or-later.
 - **libratbag** (https://github.com/libratbag/libratbag): which gaming mice
   exist and what they have. MIT license:
 
