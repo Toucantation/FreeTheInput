@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Razer Deathadder: drawn for FreeTheInput in the format of Piper's drawings
+     (tools/mice/make_drawings.py). GPL-3.0-or-later. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="440" viewBox="0 0 420 440">
+  <g id="Device">
+    <path id="body" d="M206 36 C 150 36 128 82 126 160 C 124 200 112 236 116 300 C 120 382 164 424 214 424 C 270 424 312 386 314 304 C 316 240 304 196 300 160 C 296 82 262 36 206 36 Z" style="fill:#151a24;stroke:#e7eaf0;stroke-width:4"/>
+    <path id="button0" d="M206 44 C 160 48 134 94 130 170 L 130 200 C 158 210 170 214 206 214 Z" style="fill:#151a24;stroke:#e7eaf0;stroke-width:3"/>
+    <path id="button1" d="M214 44 C 260 48 294 94 298 170 L 298 200 C 270 210 250 214 214 214 Z" style="fill:#151a24;stroke:#e7eaf0;stroke-width:3"/>
+    <rect id="button2" x="199" y="80" width="18" height="46" rx="9" style="fill:#151a24;stroke:#e7eaf0;stroke-width:3"/>
+    <rect id="dpi" x="201" y="140" width="14" height="18" rx="4" style="fill:#151a24;stroke:#e7eaf0;stroke-width:3"/>
+    <path id="button4" d="M114 212 C 110 228 110 244 112 256 L 120 255 C 119 243 119 229 122 213 Z" style="fill:#151a24;stroke:#e7eaf0;stroke-width:3"/>
+    <path id="button3" d="M112 264 C 112 282 113 298 116 312 L 124 310 C 121 296 120 281 121 263 Z" style="fill:#151a24;stroke:#e7eaf0;stroke-width:3"/>
+    
+  </g>
+  <g id="Buttons">
+    <g id="button0-path">
+      <rect x="161.5" y="116.5" width="7" height="7" style="fill:#3a4356"/>
+      <path d="M165 120 H 0" style="fill:none;stroke:#3a4356;stroke-width:1"/>
+      <rect id="button0-leader" x="0" y="119.5" width="1" height="1" style="fill:none;text-align:end"/>
+    </g>
+    <g id="button4-path">
+      <rect x="112.5" y="230.5" width="7" height="7" style="fill:#3a4356"/>
+      <path d="M116 234 H 0" style="fill:none;stroke:#3a4356;stroke-width:1"/>
+      <rect id="button4-leader" x="0" y="233.5" width="1" height="1" style="fill:none;text-align:end"/>
+    </g>
+    <g id="button3-path">
+      <rect x="113.5" y="283.5" width="7" height="7" style="fill:#3a4356"/>
+      <path d="M117 287 H 0" style="fill:none;stroke:#3a4356;stroke-width:1"/>
+      <rect id="button3-leader" x="0" y="286.5" width="1" height="1" style="fill:none;text-align:end"/>
+    </g>
+    <g id="button2-path">
+      <rect x="204.5" y="92.5" width="7" height="7" style="fill:#3a4356"/>
+      <path d="M208 96 H 420" style="fill:none;stroke:#3a4356;stroke-width:1"/>
+      <rect id="button2-leader" x="419" y="95.5" width="1" height="1" style="fill:none;text-align:start"/>
+    </g>
+    <g id="button1-path">
+      <rect x="254.5" y="116.5" width="7" height="7" style="fill:#3a4356"/>
+      <path d="M258 120 L 288 140 H 420" style="fill:none;stroke:#3a4356;stroke-width:1"/>
+      <rect id="button1-leader" x="419" y="139.5" width="1" height="1" style="fill:none;text-align:start"/>
+    </g>
+  </g>
+</svg>
