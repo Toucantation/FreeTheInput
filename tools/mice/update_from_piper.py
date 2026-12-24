@@ -44,9 +44,10 @@ def main():
 
     # Drawings that aren't Piper's (own.json) stay as they are.
     with open(os.path.join(MICE, "own.json"), encoding="utf-8") as fh:
-        ours = OURS | set(json.load(fh)["byUsbId"].values())
+        ours = OURS | {m["file"] for m in json.load(fh)["mice"]}
 
     by_usb, by_name, wanted = {}, {}, set()
+    mice = []  # for the list of mice (Browse mice)
     for name in lookup.sections():
         svg = lookup[name].get("Svg", "").strip()
         if not svg or svg in SKIP or "/" in svg or "\\" in svg or not svg.endswith(".svg"):
@@ -55,10 +56,13 @@ def main():
             continue
         wanted.add(svg)
         by_name[name.strip().lower()] = svg
+        ids = []
         for m in lookup[name].get("DeviceMatch", "").split(";"):
             parts = m.strip().lower().split(":")
             if len(parts) == 3 and parts[0] in ("usb", "bluetooth"):
-                by_usb[f"{parts[1]}:{parts[2]}"] = svg
+                ids.append(f"{parts[1]}:{parts[2]}")
+                by_usb[ids[-1]] = svg
+        mice.append({"name": name.strip(), "file": svg, "usbIds": sorted(set(ids))})
 
     # Every drawing in Piper's folder, used by the lookup or not, as before.
     wanted |= {f for f in os.listdir(src) if f.endswith(".svg") and f not in SKIP}
@@ -84,6 +88,7 @@ def main():
         "source": old.get("source", "Piper (https://github.com/libratbag/piper), data/svgs, GPL-2.0-or-later"),
         "byUsbId": dict(sorted(by_usb.items())),
         "byName": dict(sorted(by_name.items())),
+        "mice": sorted(mice, key=lambda m: m["name"].lower()),
     }
     with open(index_path, "w", encoding="utf-8", newline="\n") as fh:
         json.dump(index, fh, indent=1)

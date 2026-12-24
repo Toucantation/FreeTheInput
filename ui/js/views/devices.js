@@ -34,7 +34,7 @@ function deviceStatus(d) {
  */
 export function deviceArt(ctx, d, active) {
   if (d.kind === 'mouse') {
-    const file = drawingFor(d);
+    const file = drawingFor(d, ctx.store.settings.mouseModels);
     const svg = file ? drawingSvg(file) || (file !== FALLBACK ? drawingSvg(FALLBACK) : '') : '';
     return svg ? `<div class="mouse-mini" aria-hidden="true">${svg}</div>` : mouseSvg();
   }
@@ -113,6 +113,7 @@ export const devicesView = {
         <div class="row wrap gap-16">
           <h1 id="devices-h">Connected Devices</h1>
           <button type="button" class="btn small" data-action="rescan">Refresh</button>
+          <a class="btn small" href="#/mice">Browse mice</a>
           <span class="muted">${devices.length} ${devices.length === 1 ? 'device' : 'devices'} detected</span>
         </div>
         <div class="device-grid">${cards}</div>

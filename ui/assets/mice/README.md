@@ -16,6 +16,8 @@ included.
 `index.json` (made from Piper's `svg-lookup.ini`) says which drawing goes
 with which mouse, by USB id (`vendor:product`) and by name.
 
+Its `mice` list (name, drawing, USB ids) is what **Browse mice** shows.
+
 `own.json` does the same for mice Piper doesn't have (Razer and Corsair).
 The Piper update leaves it, and the drawings it lists, alone. A mouse in both
 gets Piper's drawing. Those drawings are:

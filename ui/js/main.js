@@ -6,6 +6,7 @@ import { esc, notesHtml, toast } from './ui.js';
 import { bugIcon, openBugReport, openWelcome } from './dialogs.js';
 import { ROUTINIST_ID, ensureRoutinist } from './model.js';
 import { devicesView } from './views/devices.js';
+import { catalogView } from './views/catalog.js';
 import { profileView } from './views/profile.js';
 import { dpiView } from './views/dpi.js';
 import { keybindsView } from './views/keybinds.js';
@@ -46,6 +47,7 @@ import { aboutView } from './views/about.js';
 /** @type {{pattern: RegExp, keys: string[], view: View}[]} */
 const ROUTES = [
   { pattern: /^\/devices$/, keys: [], view: devicesView },
+  { pattern: /^\/mice$/, keys: [], view: catalogView },
   { pattern: /^\/profile\/([^/]+)$/, keys: ['id'], view: profileView },
   { pattern: /^\/profile\/([^/]+)\/dpi$/, keys: ['id'], view: dpiView },
   { pattern: /^\/profile\/([^/]+)\/keybinds$/, keys: ['id'], view: keybindsView },

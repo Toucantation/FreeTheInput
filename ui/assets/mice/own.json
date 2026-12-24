@@ -1,41 +1,191 @@
 {
  "source": "FreeTheInput's own list, kept when Piper's drawings are updated. See README.md for where each drawing comes from.",
- "byUsbId": {
-  "1532:0044": "razer-mamba.svg",
-  "1532:0045": "razer-mamba.svg",
-  "1532:006c": "razer-mamba-elite.svg",
-  "1532:0094": "generic-even-1.svg",
-  "1532:0099": "razer-basilisk-v3.svg",
-  "1532:00a7": "generic-12-side.svg",
-  "1532:00a8": "generic-12-side.svg",
-  "1532:00af": "generic-even-2.svg",
-  "1532:00b0": "generic-even-2.svg",
-  "1532:00b2": "generic-right.svg",
-  "1532:00c0": "generic-even.svg",
-  "1532:00c1": "generic-even.svg",
-  "1b1c:1b06": "generic-9-side.svg",
-  "1b1c:1b12": "corsair-m65.svg",
-  "1b1c:1b14": "corsair-sabre.svg",
-  "1b1c:1b19": "corsair-sabre.svg",
-  "1b1c:1b22": "corsair-katar.svg",
-  "1b1c:1b2f": "corsair-sabre.svg",
-  "1b1c:1b32": "corsair-sabre.svg",
-  "1b1c:1b34": "generic-right-1.svg",
-  "1b1c:1b35": "generic-thumb-rest-sniper.svg",
-  "1b1c:1b3c": "generic-right-1.svg",
-  "1b1c:1b5c": "generic-thumb-rest-profiles.svg",
-  "1b1c:1b5d": "generic-right-2.svg",
-  "1b1c:1b64": "generic-thumb-rest-sniper.svg",
-  "1b1c:1b70": "generic-both-sides-1.svg",
-  "1b1c:1b74": "generic-right-2.svg",
-  "1b1c:1b80": "generic-thumb-rest.svg",
-  "1b1c:1b81": "generic-thumb-rest.svg",
-  "1b1c:1b8b": "generic-12-side.svg",
-  "1b1c:1b93": "generic-even-1.svg",
-  "1b1c:1be3": "generic-12-side.svg",
-  "1b1c:1bf0": "generic-both-sides.svg",
-  "1b1c:2b1c": "generic-thumb-rest-sniper.svg",
-  "1b1c:2b28": "generic-even.svg",
-  "1b1c:2b2a": "generic-even.svg"
- }
+ "mice": [
+  {
+   "name": "Corsair Dark Core RGB",
+   "file": "generic-thumb-rest-sniper.svg",
+   "usbIds": [
+    "1b1c:1b35",
+    "1b1c:1b64"
+   ]
+  },
+  {
+   "name": "Corsair Dark Core RGB Pro",
+   "file": "generic-thumb-rest.svg",
+   "usbIds": [
+    "1b1c:1b80",
+    "1b1c:1b81"
+   ]
+  },
+  {
+   "name": "Corsair Glaive RGB",
+   "file": "generic-right-1.svg",
+   "usbIds": [
+    "1b1c:1b34"
+   ]
+  },
+  {
+   "name": "Corsair Glaive RGB Pro",
+   "file": "generic-right-2.svg",
+   "usbIds": [
+    "1b1c:1b74"
+   ]
+  },
+  {
+   "name": "Corsair Harpoon RGB",
+   "file": "generic-right-1.svg",
+   "usbIds": [
+    "1b1c:1b3c"
+   ]
+  },
+  {
+   "name": "Corsair Ironclaw RGB",
+   "file": "generic-right-2.svg",
+   "usbIds": [
+    "1b1c:1b5d"
+   ]
+  },
+  {
+   "name": "Corsair Katar",
+   "file": "corsair-katar.svg",
+   "usbIds": [
+    "1b1c:1b22"
+   ]
+  },
+  {
+   "name": "Corsair Katar Pro",
+   "file": "generic-even-1.svg",
+   "usbIds": [
+    "1b1c:1b93"
+   ]
+  },
+  {
+   "name": "Corsair M55 RGB Pro",
+   "file": "generic-both-sides-1.svg",
+   "usbIds": [
+    "1b1c:1b70"
+   ]
+  },
+  {
+   "name": "Corsair M65",
+   "file": "corsair-m65.svg",
+   "usbIds": [
+    "1b1c:1b12"
+   ]
+  },
+  {
+   "name": "Corsair M75",
+   "file": "generic-both-sides.svg",
+   "usbIds": [
+    "1b1c:1bf0"
+   ]
+  },
+  {
+   "name": "Corsair Nightsword RGB",
+   "file": "generic-thumb-rest-profiles.svg",
+   "usbIds": [
+    "1b1c:1b5c"
+   ]
+  },
+  {
+   "name": "Corsair Nightsword v2",
+   "file": "generic-thumb-rest-sniper.svg",
+   "usbIds": [
+    "1b1c:2b1c"
+   ]
+  },
+  {
+   "name": "Corsair Sabre RGB",
+   "file": "corsair-sabre.svg",
+   "usbIds": [
+    "1b1c:1b14",
+    "1b1c:1b19",
+    "1b1c:1b2f",
+    "1b1c:1b32"
+   ]
+  },
+  {
+   "name": "Corsair Sabre v2 Pro",
+   "file": "generic-even.svg",
+   "usbIds": [
+    "1b1c:2b28",
+    "1b1c:2b2a"
+   ]
+  },
+  {
+   "name": "Corsair Scimitar RGB Elite",
+   "file": "generic-12-side.svg",
+   "usbIds": [
+    "1b1c:1b8b",
+    "1b1c:1be3"
+   ]
+  },
+  {
+   "name": "Corsair Vengeance M95",
+   "file": "generic-9-side.svg",
+   "usbIds": [
+    "1b1c:1b06"
+   ]
+  },
+  {
+   "name": "Razer Basilisk V3",
+   "file": "razer-basilisk-v3.svg",
+   "usbIds": [
+    "1532:0099"
+   ]
+  },
+  {
+   "name": "Razer Cobra Pro",
+   "file": "generic-even-2.svg",
+   "usbIds": [
+    "1532:00af",
+    "1532:00b0"
+   ]
+  },
+  {
+   "name": "Razer DeathAdder V3",
+   "file": "generic-right.svg",
+   "usbIds": [
+    "1532:00b2"
+   ]
+  },
+  {
+   "name": "Razer Mamba Chroma",
+   "file": "razer-mamba.svg",
+   "usbIds": [
+    "1532:0044",
+    "1532:0045"
+   ]
+  },
+  {
+   "name": "Razer Mamba Elite",
+   "file": "razer-mamba-elite.svg",
+   "usbIds": [
+    "1532:006c"
+   ]
+  },
+  {
+   "name": "Razer Naga V2 Pro",
+   "file": "generic-12-side.svg",
+   "usbIds": [
+    "1532:00a7",
+    "1532:00a8"
+   ]
+  },
+  {
+   "name": "Razer Orochi V2",
+   "file": "generic-even-1.svg",
+   "usbIds": [
+    "1532:0094"
+   ]
+  },
+  {
+   "name": "Razer Viper V3 Pro",
+   "file": "generic-even.svg",
+   "usbIds": [
+    "1532:00c0",
+    "1532:00c1"
+   ]
+  }
+ ]
 }
