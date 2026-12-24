@@ -29,8 +29,9 @@ gets Piper's drawing. Those drawings are:
   (https://github.com/polychromatic/polychromatic), GPL-3.0.
 - Traced drawings (FreeTheInput's own, GPL-3.0-or-later): `logitech-g-pro-x-superlight-2.svg`,
   `razer-viper-v3-pro.svg`, `razer-viper-v4-pro.svg`,
-  `razer-deathadder-v4-pro.svg`, `razer-basilisk-v3-pro.svg`,
-  `corsair-dark-core-rgb-pro.svg`, `corsair-m75-wireless.svg`,
+  `razer-deathadder-v4-pro.svg`, `razer-basilisk-v3-pro.svg`, `razer-naga-v2-pro.svg`,
+  `corsair-scimitar-elite-wireless.svg` (its thumb keys, which a top view can't show, in a panel beside it),
+  `corsair-dark-core-rgb-pro.svg`, `corsair-m75-wireless.svg`, `corsair-sabre-v2-pro.svg`,
   `corsair-harpoon.svg`, `steelseries-rival-3-gen-2.svg`,
   `steelseries-aerox-3.svg`, `steelseries-rival-5.svg`. Made by
   `tools/mice/trace.py` from the mouse's outline in a top-down reference photo

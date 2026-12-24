@@ -1,0 +1,138 @@
+{
+ "name": "Corsair Sabre V2 Pro",
+ "photo": "sabre",
+ "grabcut": [
+  175,
+  40,
+  935,
+  1475
+ ],
+ "seam": [
+  548,
+  556
+ ],
+ "split": [
+  [
+   0,
+   460
+  ],
+  [
+   220,
+   460
+  ],
+  [
+   330,
+   640
+  ],
+  [
+   550,
+   690
+  ],
+  [
+   770,
+   640
+  ],
+  [
+   880,
+   460
+  ],
+  [
+   1105,
+   460
+  ]
+ ],
+ "clip_left": [
+  [
+   215,
+   0
+  ],
+  [
+   215,
+   200
+  ],
+  [
+   220,
+   460
+  ]
+ ],
+ "clip_right": [
+  [
+   895,
+   0
+  ],
+  [
+   895,
+   200
+  ],
+  [
+   880,
+   460
+  ]
+ ],
+ "parts": [
+  {
+   "rect": [
+    500,
+    95,
+    612,
+    440
+   ],
+   "rx": 16
+  }
+ ],
+ "buttons": [
+  {
+   "n": 0,
+   "label": "Left button",
+   "auto": true,
+   "anchor": [
+    370,
+    330
+   ]
+  },
+  {
+   "n": 1,
+   "label": "Right button",
+   "auto": true,
+   "anchor": [
+    730,
+    330
+   ]
+  },
+  {
+   "n": 2,
+   "label": "Wheel click",
+   "rect": [
+    508,
+    205,
+    600,
+    435
+   ],
+   "rx": 30,
+   "side": "r"
+  },
+  {
+   "n": 4,
+   "label": "Side button – front",
+   "rect": [
+    197,
+    505,
+    222,
+    690
+   ],
+   "rx": 6
+  },
+  {
+   "n": 3,
+   "label": "Side button – back",
+   "rect": [
+    200,
+    728,
+    245,
+    925
+   ],
+   "rx": 6
+  }
+ ],
+ "file": "ui/assets/mice/corsair-sabre-v2-pro.svg"
+}

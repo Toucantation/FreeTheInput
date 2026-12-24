@@ -111,15 +111,20 @@
   },
   {
    "name": "Corsair Sabre v2 Pro",
-   "file": "generic-even.svg",
+   "file": "corsair-sabre-v2-pro.svg",
    "usbIds": [
     "1b1c:2b28",
     "1b1c:2b2a"
    ]
   },
   {
+   "name": "Corsair Scimitar Elite Wireless",
+   "file": "corsair-scimitar-elite-wireless.svg",
+   "usbIds": []
+  },
+  {
    "name": "Corsair Scimitar RGB Elite",
-   "file": "generic-12-side.svg",
+   "file": "corsair-scimitar-elite-wireless.svg",
    "usbIds": [
     "1b1c:1b8b",
     "1b1c:1be3"
@@ -196,7 +201,7 @@
   },
   {
    "name": "Razer Naga V2 Pro",
-   "file": "generic-12-side.svg",
+   "file": "razer-naga-v2-pro.svg",
    "usbIds": [
     "1532:00a7",
     "1532:00a8"

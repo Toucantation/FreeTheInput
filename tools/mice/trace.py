@@ -15,6 +15,8 @@ A spec:
   ignore              optional rectangles left out of the outline (a cable)
   fill                optional polygons that are mouse though the photo shows
                       them nearly white (a bright reflection)
+  grabcut             optional [x0, y0, x1, y1]: for a dark mouse on a dark
+                      background, find it inside this box instead
   dark, close         optional: only pixels darker than "dark" are mouse (for
                       RGB glow around it), holes up to "close" px are closed
   seam                optional: the line between the left/right buttons
@@ -24,6 +26,8 @@ A spec:
   clip_left           optional polyline: the left button stays right of it
                       (e.g. where a thumb grid or the side panel starts)
   clip_right          the same for the right button (it stays left of it)
+  room_left           optional: photo pixels of room left of the mouse, for
+                      shapes beside it (side keys a top view can't show)
   parts               shapes drawn but not buttons: {"rect": [x0,y0,x1,y1],
                       "rx": r} or {"poly": [[x,y],...]} or {"line": [...]}
   buttons             {"n": N, "label": "...", "rect"/"poly": ...}; the left
@@ -51,6 +55,23 @@ def silhouette(img, spec=None):
     least that dark count (a black mouse with RGB glow around it); with
     "ignore", those rectangles (a cable, say) are left out."""
     spec = spec or {}
+    if "grabcut" in spec:
+        # A dark mouse on a dark background: let GrabCut find it inside the
+        # given box, then fill it in as below.
+        m = np.zeros(img.shape[:2], np.uint8)
+        bg, fg = np.zeros((1, 65), np.float64), np.zeros((1, 65), np.float64)
+        x0, y0, x1, y1 = spec["grabcut"]
+        cv2.grabCut(img, m, (x0, y0, x1 - x0, y1 - y0), bg, fg, 6, cv2.GC_INIT_WITH_RECT)
+        mask = np.where((m == cv2.GC_FGD) | (m == cv2.GC_PR_FGD), 255, 0).astype(np.uint8)
+        mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8))
+        mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((9, 9), np.uint8))
+        n, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
+        biggest = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+        mask = (labels == biggest).astype(np.uint8) * 255
+        flood = cv2.copyMakeBorder(mask, 1, 1, 1, 1, cv2.BORDER_CONSTANT, value=0)
+        h, w = flood.shape
+        cv2.floodFill(flood, np.zeros((h + 2, w + 2), np.uint8), (0, 0), 255)
+        return mask | cv2.bitwise_not(flood)[1:-1, 1:-1]
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     # Not white (with a little room for compression and soft shadows).
     mask = (gray < spec.get("dark", 236)).astype(np.uint8) * 255
@@ -111,10 +132,13 @@ def main():
     ys, xs = np.nonzero(sil)
     bx0, bx1, by0, by1 = xs.min(), xs.max(), ys.min(), ys.max()
     s = BODY_H / (by1 - by0)
-    cw = (bx1 - bx0) * s + 2 * SIDE
+    # Room on the left for shapes beside the mouse (a thumb-key panel), in
+    # the photo's pixels: such shapes have x below the mouse's left edge.
+    extra = spec.get("room_left", 0)
+    cw = (bx1 - bx0 + extra) * s + 2 * SIDE
 
     def tf(x, y):
-        return (SIDE + (x - bx0) * s, 20 + (y - by0) * s)
+        return (SIDE + (x - bx0 + extra) * s, 20 + (y - by0) * s)
 
     shapes, leaders = [], []
     body = outline(sil, 1.6)
@@ -135,13 +159,15 @@ def main():
         top = [[0, 0], [W, 0]] + [[W, split[-1][1]]] + split[::-1].tolist() + [[0, split[0][1]]]
         above = poly_mask(sil.shape, top) & sil
         left = above & poly_mask(sil.shape, [[0, 0], [xl, 0], [xl, H], [0, H]])
+        # The limits run on straight down to the bottom (the split line
+        # decides where the buttons end).
         if "clip_left" in spec:
-            cl = spec["clip_left"]
-            left &= poly_mask(sil.shape, cl + [[W, cl[-1][1]], [W, cl[0][1]]])
+            cl = [[spec["clip_left"][0][0], 0]] + spec["clip_left"]
+            left &= poly_mask(sil.shape, cl + [[cl[-1][0], H], [W, H], [W, 0]])
         right = above & poly_mask(sil.shape, [[xr, 0], [W, 0], [W, H], [xr, H]])
         if "clip_right" in spec:
-            cr = spec["clip_right"]
-            right &= poly_mask(sil.shape, cr + [[0, cr[-1][1]], [0, cr[0][1]]])
+            cr = [[spec["clip_right"][0][0], 0]] + spec["clip_right"]
+            right &= poly_mask(sil.shape, cr + [[cr[-1][0], H], [0, H], [0, 0]])
         auto = {0: region_d(left), 1: region_d(right)}
 
     def shape_svg(item, ident=None):
@@ -185,14 +211,21 @@ def main():
     # Label lines: each side sorted top to bottom, at least SPACING apart.
     bottom = 20 + BODY_H
     for side in "lr":
-        mine = sorted((a for a in anchors if a[3] == side), key=lambda a: a[2])
+        mine = [a for a in anchors if a[3] == side]
         if not mine:
             continue
-        need = (len(mine) - 1) * SPACING
-        first = min(mine[0][2], max(20.0, (20 + bottom) / 2 - need / 2))
+        # Crowded (a thumb grid): spread evenly from the top, in the spec's
+        # order (key 1, 2, 3...), so the lines don't pile up below the mouse
+        # and the keys read in order. The app scales a wide drawing down
+        # more, so the gap grows with the width. Otherwise each label sits
+        # beside its button, top to bottom.
+        crowded = (len(mine) - 1) * SPACING > 0.75 * (bottom - 20)
+        gap = max(SPACING, SPACING * cw / 470)
+        if not crowded:
+            mine.sort(key=lambda a: a[2])
         last = -1e9
         for i, (n, ax, ay, _, label) in enumerate(mine):
-            ly = max(ay, last + SPACING, first if i == 0 else -1e9)
+            ly = 20 + i * gap if crowded else max(ay, last + gap)
             last = ly
             edge = 0 if side == "l" else cw
             bend = SIDE - 18 if side == "l" else cw - SIDE + 18
