@@ -13,6 +13,7 @@ import { FALLBACK, drawingFor, drawingSvg, whenLoaded } from '../mouseart.js';
  */
 function deviceStatus(d) {
   if (d.simulated) return 'Simulated device';
+  if (d.asleep) return 'Asleep · move it to wake it';
   if (d.source === 'logitech') {
     const can = [d.supportsDpi && 'DPI', d.supportsButtons && 'buttons', d.gkeys && 'G-keys'].filter(Boolean).join(', ') || 'found';
     return `Connected directly${d.connection === 'wireless receiver' ? ' (wireless)' : ''} · ${can}`;
@@ -71,7 +72,7 @@ export const devicesView = {
             ${batteryBadge(d.battery)}
           </div>
           <div class="device-art">${controllerSvg({ width: 190 })}</div>
-          <span class="status"><span class="dot"></span>${deviceStatus(d)}</span>
+          <span class="status"><span class="dot${d.asleep ? ' asleep' : ''}"></span>${deviceStatus(d)}</span>
         </a>`;
 
     const cards = devices.length
@@ -88,7 +89,7 @@ export const devicesView = {
             ${batteryBadge(d.battery)}
           </div>
           <div class="device-art">${deviceArt(ctx, d, active)}</div>
-          <span class="status"><span class="dot"></span>${deviceStatus(d)}</span>
+          <span class="status"><span class="dot${d.asleep ? ' asleep' : ''}"></span>${deviceStatus(d)}</span>
         </a>`,
           )
           .join('')

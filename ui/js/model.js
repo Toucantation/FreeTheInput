@@ -135,6 +135,7 @@
  * @property {boolean} simulated
  * @property {'logitech'|'hid'|'demo'} source  Where it was found: "hid" is any other keyboard or mouse.
  * @property {string|null} [usbId]  USB vendor and product id, e.g. "046d:4087" (picks the mouse's drawing).
+ * @property {boolean} [asleep]  A wireless device that's asleep: shown as it was; moving it wakes it.
  * @property {Recognized|null} [recognized]  What libratbag's list says about a "hid" device.
  */
 

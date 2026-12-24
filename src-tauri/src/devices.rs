@@ -78,6 +78,10 @@ pub struct Device {
     /// USB vendor and product id, e.g. "046d:4087" (Map Keybinds picks the
     /// mouse's drawing by it).
     pub usb_id: Option<String>,
+    /// A wireless device that's asleep: shown as it was, nothing sent to it
+    /// until it wakes (moving it wakes it).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub asleep: bool,
 }
 
 /// A key beyond the usual ones: what it types, and its name on the keyboard.
@@ -168,8 +172,10 @@ pub fn scan(settings: &AppSettings, state: &SourceState, force: bool) -> DeviceS
     if settings.logitech_enabled {
         let (found, detail) = logitech::scan(&state.logitech, force);
         direct_ids.extend(found.iter().map(|f| f.product_id));
+        let mut sleeping = Vec::new();
         if let Ok(c) = state.logitech.lock() {
             asleep_ids = c.asleep();
+            sleeping = c.sleeping();
         }
         // Listed when there's something to change on it here (DPI, buttons,
         // G-keys); the others get an ordinary card below.
@@ -181,10 +187,22 @@ pub fn scan(settings: &AppSettings, state: &SourceState, force: bool) -> DeviceS
             listed_ids.push(f.product_id);
             devices.push(logitech_device(f));
         }
+        // A wireless mouse or keyboard that fell asleep keeps its card.
+        for f in sleeping
+            .iter()
+            .filter(|f| f.is_mouse() || f.is_keyboard())
+            .filter(|f| f.dpi.is_some() || f.buttons.is_some() || f.gkeys.is_some())
+        {
+            listed_ids.push(f.product_id);
+            devices.push(Device {
+                asleep: true,
+                ..logitech_device(f)
+            });
+        }
         sources.push(status(
             "logitech",
             "Logitech (direct)",
-            !found.is_empty(),
+            !found.is_empty() || !sleeping.is_empty(),
             detail,
         ));
     } else {
@@ -464,6 +482,7 @@ fn input_device(d: &inputs::InputDevice) -> Device {
             Vec::new()
         },
         usb_id: Some(format!("{:04x}:{:04x}", d.vendor_id, d.product_id)),
+        asleep: false,
         recognized: d.known.map(|k| Recognized {
             protocol: k.protocol().into(),
             buttons: k.buttons,
@@ -521,6 +540,7 @@ fn logitech_device(f: &logitech::Found) -> Device {
         recognized: None,
         extra_keys: Vec::new(),
         usb_id: Some(format!("{:04x}:{:04x}", logitech::VENDOR_ID, f.product_id)),
+        asleep: false,
     }
 }
 
@@ -563,6 +583,7 @@ pub fn demo_mouse() -> Device {
         recognized: None,
         extra_keys: Vec::new(),
         usb_id: None,
+        asleep: false,
     }
 }
 
@@ -588,6 +609,7 @@ pub fn demo_keyboard() -> Device {
         recognized: None,
         extra_keys: Vec::new(),
         usb_id: None,
+        asleep: false,
     }
 }
 

@@ -269,6 +269,10 @@ pub struct Cache {
     /// Receivers (by product id) with a paired device that didn't answer
     /// the last check.
     asleep: Vec<u16>,
+    /// Devices behind a receiver that answered before but not the last
+    /// check: asleep (a wireless mouse sleeps after a few idle minutes).
+    /// Kept so their cards stay, marked asleep; nothing is sent to them.
+    sleeping: Vec<Found>,
 }
 
 impl Cache {
@@ -282,6 +286,25 @@ impl Cache {
     pub fn asleep(&self) -> Vec<u16> {
         self.asleep.clone()
     }
+
+    /// Devices that answered before but are asleep now (see `sleeping`).
+    pub fn sleeping(&self) -> Vec<Found> {
+        self.sleeping.clone()
+    }
+}
+
+/// The devices from before that are asleep now: behind a receiver that had
+/// a device not answering this time, and not among the ones that answered.
+fn still_asleep(before: Vec<Found>, now: &[Found], asleep: &[u16]) -> Vec<Found> {
+    let mut out: Vec<Found> = Vec::new();
+    for f in before {
+        let answered = now.iter().any(|n| n.key() == f.key());
+        let kept = out.iter().any(|o| o.key() == f.key());
+        if f.via_receiver && asleep.contains(&f.product_id) && !answered && !kept {
+            out.push(f);
+        }
+    }
+    out
 }
 
 /// Finds Logitech devices FreeTheInput can change something on.
@@ -299,6 +322,9 @@ pub fn scan(cache: &Mutex<Cache>, force: bool) -> (Vec<Found>, String) {
         .unwrap_or(true);
     if force || stale || paths != c.paths {
         let (found, status, asleep) = probe();
+        let mut before = std::mem::take(&mut c.found);
+        before.append(&mut c.sleeping);
+        c.sleeping = still_asleep(before, &found, &asleep);
         c.found = found;
         c.status = status;
         c.sleeping_slots = !asleep.is_empty();
@@ -2600,6 +2626,44 @@ fn describe_slot(out: &mut String, t: &mut HidTransport, slot: u8) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn plain(name: &str, product_id: u16, slot: u8, via_receiver: bool) -> Found {
+        Found {
+            path: CString::new(format!("test-{product_id:04x}")).unwrap(),
+            product_id,
+            slot,
+            name: name.into(),
+            kind: 3,
+            via_receiver,
+            dpi: None,
+            buttons: None,
+            status_index: None,
+            gkeys: None,
+            battery: None,
+        }
+    }
+
+    #[test]
+    fn a_wireless_mouse_that_falls_asleep_is_kept() {
+        let g903 = plain("G903", 0xC539, 1, true);
+        let g502 = plain("G502", 0xC08B, 0, false);
+        // Asleep behind its receiver: kept.
+        let kept = still_asleep(
+            vec![g903.clone(), g502.clone()],
+            std::slice::from_ref(&g502),
+            &[0xC539],
+        );
+        assert_eq!(
+            kept.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
+            vec!["G903"]
+        );
+        // Awake again: not kept (it's found).
+        assert!(still_asleep(vec![g903.clone()], std::slice::from_ref(&g903), &[]).is_empty());
+        // Its receiver unplugged (no sleeping device there): gone.
+        assert!(still_asleep(vec![g903.clone()], &[], &[]).is_empty());
+        // A wired mouse that stops answering isn't kept.
+        assert!(still_asleep(vec![g502], &[], &[0xC08B]).is_empty());
+    }
 
     #[test]
     fn recipes_are_read() {

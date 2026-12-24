@@ -30,15 +30,15 @@ fn key(profile: &str, input: &str) -> String {
 
 /// Reads the saved picks from `path` (missing or unreadable: none yet).
 pub fn load(path: PathBuf) {
-    let by_key = fs::read_to_string(&path)
+    let by_key: HashMap<String, usize> = fs::read_to_string(&path)
         .ok()
         .and_then(|text| serde_json::from_str(&text).ok())
         .unwrap_or_default();
     if let Ok(mut p) = picks().lock() {
-        *p = Picks {
-            path: Some(path),
-            by_key,
-        };
+        // Added to what's there (nothing, at startup), so tests running
+        // side by side don't wipe each other's picks.
+        p.path = Some(path);
+        p.by_key.extend(by_key);
     }
 }
 
