@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="452" height="450" viewBox="0 0 452.5 450.0">
+ <!-- Logitech PRO X2 SUPERSTRIKE: traced for FreeTheInput from a top-down photo (outline only, no logos), in the format of Piper's drawings (tools/mice/trace.py). GPL-3.0-or-later. -->
+ <g id="Device">
+  <path id="body" d="M222.5 20.0 L208.8 21.5 L190.0 26.2 L174.4 32.1 L157.5 40.7 L140.3 55.6 L127.3 75.6 L123.9 93.1 L122.5 118.8 L121.9 175.6 L125.6 246.9 L120.0 321.9 L122.9 351.2 L127.5 368.8 L136.6 388.1 L151.5 407.5 L167.5 421.2 L186.9 431.9 L208.8 438.5 L227.5 440.0 L249.4 437.3 L271.2 429.6 L291.2 416.6 L308.0 400.0 L319.7 381.9 L327.2 362.5 L331.6 339.4 L332.5 311.9 L326.9 243.8 L330.0 108.8 L328.0 86.2 L325.0 73.8 L311.0 52.5 L301.2 44.0 L288.1 36.1 L273.1 29.3 L253.1 23.1 L235.6 20.3Z" style="fill:#151a24;stroke:#e7eaf0;stroke-width:3.2;stroke-linejoin:round"/>
+  <path id="button1" d="M231.3 20.7 L229.4 22.6 L228.8 25.6 L229.2 208.3 L230.9 210.3 L234.4 211.0 L312.6 207.1 L314.7 205.3 L315.5 203.0 L317.7 65.6 L316.0 59.4 L311.6 53.1 L303.1 45.4 L295.6 40.2 L281.9 33.0 L268.1 27.5 L253.1 23.1 L238.8 20.6Z" style="fill:#151a24;stroke:#e7eaf0;stroke-width:2.4;stroke-linejoin:round"/>
+  <path id="button0" d="M222.0 20.5 L214.4 20.6 L195.6 24.5 L178.8 30.3 L156.2 41.5 L148.8 47.1 L139.8 56.2 L135.2 64.0 L133.1 72.5 L135.7 203.0 L136.5 205.3 L138.6 207.0 L219.4 211.0 L222.8 210.3 L224.5 208.3 L225.0 25.6 L224.1 22.2Z" style="fill:#151a24;stroke:#e7eaf0;stroke-width:2.4;stroke-linejoin:round"/>
+  <rect id="button2" x="210.6" y="71.2" width="34.4" height="81.2" rx="15.0" style="fill:#151a24;stroke:#e7eaf0;stroke-width:2.4;stroke-linejoin:round"/>
+  <rect id="button4" x="118.1" y="153.8" width="8.1" height="58.1" rx="3.1" style="fill:#151a24;stroke:#e7eaf0;stroke-width:2.4;stroke-linejoin:round"/>
+  <rect id="button3" x="118.1" y="216.2" width="8.1" height="58.1" rx="3.1" style="fill:#151a24;stroke:#e7eaf0;stroke-width:2.4;stroke-linejoin:round"/>
+ </g>
+ <g id="Buttons">
+  <g id="button0-path"><rect x="169.6" y="111.5" width="7" height="7" style="fill:#3a4356"/><path d="M173.1 115.0L102.0 115.0H0.0" style="fill:none;stroke:#3a4356;stroke-width:1"/><rect id="button0-leader" x="0.0" y="114.5" width="1" height="1" style="fill:none;text-align:end" data-label="Left button"/></g>
+  <g id="button4-path"><rect x="118.7" y="179.3" width="7" height="7" style="fill:#3a4356"/><path d="M122.2 182.8L102.0 182.8H0.0" style="fill:none;stroke:#3a4356;stroke-width:1"/><rect id="button4-leader" x="0.0" y="182.3" width="1" height="1" style="fill:none;text-align:end" data-label="Side button – front"/></g>
+  <g id="button3-path"><rect x="118.7" y="241.8" width="7" height="7" style="fill:#3a4356"/><path d="M122.2 245.3L102.0 245.3H0.0" style="fill:none;stroke:#3a4356;stroke-width:1"/><rect id="button3-leader" x="0.0" y="244.8" width="1" height="1" style="fill:none;text-align:end" data-label="Side button – back"/></g>
+  <g id="button2-path"><rect x="224.3" y="108.4" width="7" height="7" style="fill:#3a4356"/><path d="M227.8 111.9L350.5 111.9H452.5" style="fill:none;stroke:#3a4356;stroke-width:1"/><rect id="button2-leader" x="451.5" y="111.4" width="1" height="1" style="fill:none;text-align:start" data-label="Wheel click"/></g>
+  <g id="button1-path"><rect x="275.9" y="111.5" width="7" height="7" style="fill:#3a4356"/><path d="M279.4 115.0L350.5 151.9H452.5" style="fill:none;stroke:#3a4356;stroke-width:1"/><rect id="button1-leader" x="451.5" y="151.4" width="1" height="1" style="fill:none;text-align:start" data-label="Right button"/></g>
+ </g>
+</svg>

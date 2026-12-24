@@ -1,0 +1,137 @@
+{
+ "name": "SteelSeries Aerox 5",
+ "photo": "aerox5",
+ "dark": 215,
+ "ignore": [
+  [
+   195,
+   0,
+   275,
+   28
+  ],
+  [
+   0,
+   870,
+   45,
+   917
+  ],
+  [
+   427,
+   870,
+   472,
+   917
+  ]
+ ],
+ "seam": [
+  233,
+  238
+ ],
+ "split": [
+  [
+   0,
+   330
+  ],
+  [
+   60,
+   350
+  ],
+  [
+   195,
+   398
+  ],
+  [
+   235,
+   405
+  ],
+  [
+   275,
+   398
+  ],
+  [
+   400,
+   360
+  ],
+  [
+   472,
+   330
+  ]
+ ],
+ "parts": [
+  {
+   "rect": [
+    198,
+    128,
+    272,
+    300
+   ],
+   "rx": 18
+  }
+ ],
+ "buttons": [
+  {
+   "n": 0,
+   "label": "Left button",
+   "auto": true,
+   "anchor": [
+    120,
+    200
+   ]
+  },
+  {
+   "n": 1,
+   "label": "Right button",
+   "auto": true,
+   "anchor": [
+    350,
+    200
+   ]
+  },
+  {
+   "n": 2,
+   "label": "Wheel click",
+   "rect": [
+    205,
+    140,
+    262,
+    290
+   ],
+   "rx": 22,
+   "side": "r"
+  },
+  {
+   "n": 5,
+   "label": "DPI button",
+   "rect": [
+    218,
+    348,
+    250,
+    450
+   ],
+   "rx": 12,
+   "side": "r"
+  },
+  {
+   "n": 4,
+   "label": "Side button – front",
+   "rect": [
+    10,
+    312,
+    30,
+    420
+   ],
+   "rx": 6
+  },
+  {
+   "n": 3,
+   "label": "Side button – back",
+   "rect": [
+    10,
+    430,
+    30,
+    530
+   ],
+   "rx": 6
+  }
+ ],
+ "file": "ui/assets/mice/steelseries-aerox-5.svg"
+}

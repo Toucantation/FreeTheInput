@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="471" height="450" viewBox="0 0 471.3 450.0">
+ <!-- SteelSeries Rival 3 Gen 2: traced for FreeTheInput from a top-down photo (outline only, no logos), in the format of Piper's drawings (tools/mice/trace.py). GPL-3.0-or-later. -->
+ <g id="Device">
+  <path id="body" d="M228.5 20.2 L216.9 22.0 L157.5 46.1 L146.8 54.7 L140.8 65.0 L137.5 80.0 L135.0 124.4 L129.0 175.2 L126.9 215.0 L127.2 260.0 L120.5 336.2 L123.9 358.1 L132.3 380.6 L144.2 399.6 L158.1 414.1 L176.5 426.8 L195.6 434.5 L218.7 439.2 L241.2 440.0 L265.4 437.0 L286.7 430.2 L305.2 419.6 L321.1 405.4 L335.2 385.8 L343.8 366.2 L348.6 347.7 L351.3 318.8 L345.9 255.4 L336.5 99.6 L331.4 63.3 L327.0 55.8 L321.1 49.8 L300.0 39.4 L255.0 21.6 L243.6 20.2 L236.5 23.7Z" style="fill:#151a24;stroke:#e7eaf0;stroke-width:3.2;stroke-linejoin:round"/>
+  <path id="button1" d="M253.8 22.5 L252.1 26.3 L252.1 178.7 L253.0 181.9 L254.5 183.5 L257.3 184.4 L273.5 185.2 L339.2 176.3 L340.9 174.6 L341.3 171.7 L336.5 99.6 L333.1 70.2 L330.1 60.4 L322.9 51.5 L314.4 45.6 L259.0 23.1Z" style="fill:#151a24;stroke:#e7eaf0;stroke-width:2.4;stroke-linejoin:round"/>
+  <path id="button0" d="M217.9 22.9 L214.0 23.1 L158.1 45.9 L150.1 51.4 L143.2 59.8 L138.8 71.9 L137.1 83.5 L135.0 124.4 L129.5 170.0 L129.7 174.2 L131.6 176.3 L202.5 185.2 L215.1 184.6 L218.6 182.1 L219.2 179.2 L219.2 26.3Z" style="fill:#151a24;stroke:#e7eaf0;stroke-width:2.4;stroke-linejoin:round"/>
+  <rect x="219.2" y="32.7" width="32.9" height="148.8" rx="8.1" style="fill:#151a24;stroke:#e7eaf0;stroke-width:2.4;stroke-linejoin:round"/>
+  <rect id="button2" x="221.5" y="50.0" width="28.8" height="57.7" rx="8.1" style="fill:#151a24;stroke:#e7eaf0;stroke-width:2.4;stroke-linejoin:round"/>
+  <rect id="button5" x="231.9" y="141.2" width="10.4" height="35.8" rx="4.6" style="fill:#151a24;stroke:#e7eaf0;stroke-width:2.4;stroke-linejoin:round"/>
+  <rect id="button4" x="126.9" y="133.7" width="6.9" height="60.6" rx="2.3" style="fill:#151a24;stroke:#e7eaf0;stroke-width:2.4;stroke-linejoin:round"/>
+  <rect id="button3" x="126.9" y="197.1" width="6.9" height="63.5" rx="2.3" style="fill:#151a24;stroke:#e7eaf0;stroke-width:2.4;stroke-linejoin:round"/>
+ </g>
+ <g id="Buttons">
+  <g id="button0-path"><rect x="175.3" y="110.0" width="7" height="7" style="fill:#3a4356"/><path d="M178.8 113.5L102.0 113.5H0.0" style="fill:none;stroke:#3a4356;stroke-width:1"/><rect id="button0-leader" x="0.0" y="113.0" width="1" height="1" style="fill:none;text-align:end" data-label="Left button"/></g>
+  <g id="button4-path"><rect x="126.9" y="160.4" width="7" height="7" style="fill:#3a4356"/><path d="M130.4 163.9L102.0 163.9H0.0" style="fill:none;stroke:#3a4356;stroke-width:1"/><rect id="button4-leader" x="0.0" y="163.4" width="1" height="1" style="fill:none;text-align:end" data-label="Side button – front"/></g>
+  <g id="button3-path"><rect x="126.9" y="225.3" width="7" height="7" style="fill:#3a4356"/><path d="M130.4 228.8L102.0 228.8H0.0" style="fill:none;stroke:#3a4356;stroke-width:1"/><rect id="button3-leader" x="0.0" y="228.3" width="1" height="1" style="fill:none;text-align:end" data-label="Side button – back"/></g>
+  <g id="button2-path"><rect x="232.5" y="75.3" width="7" height="7" style="fill:#3a4356"/><path d="M236.0 78.8L369.3 78.8H471.3" style="fill:none;stroke:#3a4356;stroke-width:1"/><rect id="button2-leader" x="470.3" y="78.3" width="1" height="1" style="fill:none;text-align:start" data-label="Wheel click"/></g>
+  <g id="button1-path"><rect x="290.7" y="110.0" width="7" height="7" style="fill:#3a4356"/><path d="M294.2 113.5L369.3 119.0H471.3" style="fill:none;stroke:#3a4356;stroke-width:1"/><rect id="button1-leader" x="470.3" y="118.5" width="1" height="1" style="fill:none;text-align:start" data-label="Right button"/></g>
+  <g id="button5-path"><rect x="233.6" y="155.5" width="7" height="7" style="fill:#3a4356"/><path d="M237.1 159.0L369.3 159.1H471.3" style="fill:none;stroke:#3a4356;stroke-width:1"/><rect id="button5-leader" x="470.3" y="158.6" width="1" height="1" style="fill:none;text-align:start" data-label="DPI button"/></g>
+ </g>
+</svg>

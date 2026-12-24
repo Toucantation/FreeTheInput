@@ -1,0 +1,116 @@
+{
+ "name": "SteelSeries Rival 3 Gen 2",
+ "photo": "16_55_06",
+ "seam": [
+  320,
+  377
+ ],
+ "split": [
+  [
+   0,
+   290
+  ],
+  [
+   185,
+   290
+  ],
+  [
+   295,
+   305
+  ],
+  [
+   352,
+   300
+  ],
+  [
+   410,
+   305
+  ],
+  [
+   515,
+   290
+  ],
+  [
+   714,
+   290
+  ]
+ ],
+ "parts": [
+  {
+   "rect": [
+    320,
+    40,
+    377,
+    298
+   ],
+   "rx": 14
+  }
+ ],
+ "buttons": [
+  {
+   "n": 0,
+   "label": "Left button",
+   "auto": true,
+   "anchor": [
+    250,
+    180
+   ]
+  },
+  {
+   "n": 1,
+   "label": "Right button",
+   "auto": true,
+   "anchor": [
+    450,
+    180
+   ]
+  },
+  {
+   "n": 2,
+   "label": "Wheel click",
+   "rect": [
+    324,
+    70,
+    374,
+    170
+   ],
+   "rx": 14,
+   "side": "r"
+  },
+  {
+   "n": 5,
+   "label": "DPI button",
+   "rect": [
+    342,
+    228,
+    360,
+    290
+   ],
+   "rx": 8,
+   "side": "r"
+  },
+  {
+   "n": 4,
+   "label": "Side button – front",
+   "rect": [
+    160,
+    215,
+    172,
+    320
+   ],
+   "rx": 4
+  },
+  {
+   "n": 3,
+   "label": "Side button – back",
+   "rect": [
+    160,
+    325,
+    172,
+    435
+   ],
+   "rx": 4
+  }
+ ],
+ "file": "ui/assets/mice/steelseries-rival-3-gen-2.svg"
+}

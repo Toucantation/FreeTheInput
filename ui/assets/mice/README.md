@@ -18,7 +18,7 @@ with which mouse, by USB id (`vendor:product`) and by name.
 
 Its `mice` list (name, drawing, USB ids) is what **Browse mice** shows.
 
-`own.json` does the same for mice Piper doesn't have (Razer and Corsair).
+`own.json` does the same for mice Piper doesn't have (Razer, Corsair, newer Logitech and SteelSeries). Its mice are matched by USB id, then by name.
 The Piper update leaves it, and the drawings it lists, alone. A mouse in both
 gets Piper's drawing. Those drawings are:
 
@@ -27,6 +27,16 @@ gets Piper's drawing. Those drawings are:
 - `razer-basilisk-v3.svg`, `razer-mamba.svg`, `razer-mamba-elite.svg`:
   converted from Polychromatic
   (https://github.com/polychromatic/polychromatic), GPL-3.0.
+- Traced drawings (FreeTheInput's own, GPL-3.0-or-later): `logitech-g-pro-x-superlight-2.svg`, `logitech-pro-x2-superstrike.svg`,
+  `razer-viper-v3-pro.svg`, `razer-viper-v4-pro.svg`,
+  `razer-deathadder-v4-pro.svg`, `razer-basilisk-v3-pro.svg`, `razer-naga-v2-pro.svg`,
+  `corsair-scimitar-elite-wireless.svg` (its thumb keys, which a top view can't show, in a panel beside it),
+  `corsair-dark-core-rgb-pro.svg`, `corsair-m75-wireless.svg`, `corsair-sabre-v2-pro.svg`,
+  `corsair-harpoon.svg`, `steelseries-rival-3-gen-2.svg`,
+  `steelseries-aerox-3.svg`, `steelseries-aerox-5.svg`, `steelseries-rival-5.svg`. Made by
+  `tools/mice/trace.py` from the mouse's outline in a top-down reference photo
+  (outline only: no logos, lighting or surface detail; the photos aren't part
+  of FreeTheInput). Where the buttons are is in `tools/mice/specs/`.
 - `generic-*.svg`: FreeTheInput's own (GPL-3.0-or-later). General layouts with
   the right buttons, shared by several mice; not drawings of one model.
 

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="463" height="450" viewBox="0 0 462.8 450.0">
+ <!-- Razer DeathAdder V4 Pro: traced for FreeTheInput from a top-down photo (outline only, no logos), in the format of Piper's drawings (tools/mice/trace.py). GPL-3.0-or-later. -->
+ <g id="Device">
+  <path id="body" d="M253.8 20.6 L250.0 21.5 L246.3 26.8 L242.7 28.1 L217.2 28.0 L211.1 22.0 L207.3 21.0 L175.3 29.1 L139.8 41.8 L128.8 52.5 L126.9 57.8 L131.6 143.3 L129.3 159.6 L129.9 193.4 L132.6 212.0 L130.5 224.2 L129.0 258.5 L120.4 328.9 L120.4 347.5 L123.0 365.0 L127.3 378.3 L133.7 391.1 L143.8 405.1 L154.9 415.9 L168.3 425.2 L182.8 432.3 L196.2 436.6 L214.8 439.7 L235.8 438.8 L260.2 432.6 L280.6 422.0 L299.2 406.8 L316.0 385.9 L328.2 363.2 L336.5 339.4 L341.9 307.4 L341.8 266.6 L335.0 200.9 L332.9 166.6 L335.2 87.5 L334.3 64.2 L322.7 49.2 L315.5 44.4 L280.0 28.5Z" style="fill:#151a24;stroke:#e7eaf0;stroke-width:3.2;stroke-linejoin:round"/>
+  <path id="button1" d="M251.2 20.9 L249.4 22.1 L245.6 27.3 L242.7 28.1 L233.9 28.1 L232.0 29.6 L231.1 32.2 L231.4 226.8 L233.1 229.1 L235.8 229.8 L310.0 227.1 L312.9 225.1 L313.8 221.9 L325.5 60.7 L325.2 53.2 L323.5 50.1 L320.1 47.1 L300.3 37.0 L267.8 24.1 L255.0 20.8Z" style="fill:#151a24;stroke:#e7eaf0;stroke-width:2.4;stroke-linejoin:round"/>
+  <path id="button0" d="M209.4 21.2 L198.0 23.0 L160.7 33.6 L147.4 38.4 L145.0 40.3 L143.6 42.9 L143.3 54.3 L147.8 139.8 L153.7 222.4 L154.8 226.0 L157.4 227.5 L223.5 229.8 L226.5 228.9 L228.0 226.3 L228.2 32.2 L226.2 28.5 L215.9 27.5 L211.4 22.3Z" style="fill:#151a24;stroke:#e7eaf0;stroke-width:2.4;stroke-linejoin:round"/>
+  <path class="line" d="M129.3 51.4 L135.1 112.5 L130.5 217.2 L132.2 281.2" style="fill:none;stroke:#e7eaf0;stroke-width:2"/>
+  <path class="line" d="M331.2 60.1 L328.3 141.6 L323.6 225.9" style="fill:none;stroke:#e7eaf0;stroke-width:2"/>
+  <rect x="210.7" y="24.1" width="37.2" height="111.7" rx="7.0" style="fill:#151a24;stroke:#e7eaf0;stroke-width:2.4;stroke-linejoin:round"/>
+  <rect id="button2" x="217.7" y="59.0" width="24.4" height="72.1" rx="8.1" style="fill:#151a24;stroke:#e7eaf0;stroke-width:2.4;stroke-linejoin:round"/>
+  <rect id="button4" x="128.1" y="148.6" width="11.1" height="59.9" rx="2.9" style="fill:#151a24;stroke:#e7eaf0;stroke-width:2.4;stroke-linejoin:round"/>
+  <rect id="button3" x="129.3" y="214.3" width="11.1" height="64.0" rx="2.9" style="fill:#151a24;stroke:#e7eaf0;stroke-width:2.4;stroke-linejoin:round"/>
+ </g>
+ <g id="Buttons">
+  <g id="button0-path"><rect x="176.4" y="126.4" width="7" height="7" style="fill:#3a4356"/><path d="M179.9 129.9L102.0 129.9H0.0" style="fill:none;stroke:#3a4356;stroke-width:1"/><rect id="button0-leader" x="0.0" y="129.4" width="1" height="1" style="fill:none;text-align:end" data-label="Left button"/></g>
+  <g id="button4-path"><rect x="130.2" y="175.0" width="7" height="7" style="fill:#3a4356"/><path d="M133.7 178.5L102.0 178.5H0.0" style="fill:none;stroke:#3a4356;stroke-width:1"/><rect id="button4-leader" x="0.0" y="178.0" width="1" height="1" style="fill:none;text-align:end" data-label="Side button – front"/></g>
+  <g id="button3-path"><rect x="131.3" y="242.8" width="7" height="7" style="fill:#3a4356"/><path d="M134.8 246.3L102.0 246.3H0.0" style="fill:none;stroke:#3a4356;stroke-width:1"/><rect id="button3-leader" x="0.0" y="245.8" width="1" height="1" style="fill:none;text-align:end" data-label="Side button – back"/></g>
+  <g id="button2-path"><rect x="226.4" y="91.5" width="7" height="7" style="fill:#3a4356"/><path d="M229.9 95.0L360.8 95.0H462.8" style="fill:none;stroke:#3a4356;stroke-width:1"/><rect id="button2-leader" x="461.8" y="94.5" width="1" height="1" style="fill:none;text-align:start" data-label="Wheel click"/></g>
+  <g id="button1-path"><rect x="278.2" y="126.4" width="7" height="7" style="fill:#3a4356"/><path d="M281.7 129.9L360.8 135.0H462.8" style="fill:none;stroke:#3a4356;stroke-width:1"/><rect id="button1-leader" x="461.8" y="134.5" width="1" height="1" style="fill:none;text-align:start" data-label="Right button"/></g>
+ </g>
+</svg>

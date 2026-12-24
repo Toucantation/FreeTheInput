@@ -1,0 +1,147 @@
+{
+ "name": "Logitech G Pro X Superlight 2",
+ "photo": "16_40_04",
+ "seam": [
+  322,
+  327
+ ],
+ "split": [
+  [
+   0,
+   330
+  ],
+  [
+   205,
+   333
+  ],
+  [
+   325,
+   335
+  ],
+  [
+   445,
+   333
+  ],
+  [
+   647,
+   330
+  ]
+ ],
+ "clip_left": [
+  [
+   195,
+   0
+  ],
+  [
+   195,
+   120
+  ],
+  [
+   205,
+   330
+  ]
+ ],
+ "clip_right": [
+  [
+   455,
+   0
+  ],
+  [
+   455,
+   120
+  ],
+  [
+   447,
+   330
+  ]
+ ],
+ "parts": [
+  {
+   "line": [
+    [
+     193,
+     128
+    ],
+    [
+     195,
+     250
+    ],
+    [
+     205,
+     332
+    ]
+   ]
+  },
+  {
+   "line": [
+    [
+     455,
+     128
+    ],
+    [
+     452,
+     250
+    ],
+    [
+     445,
+     332
+    ]
+   ]
+  }
+ ],
+ "buttons": [
+  {
+   "n": 0,
+   "label": "Left button",
+   "auto": true,
+   "anchor": [
+    250,
+    220
+   ]
+  },
+  {
+   "n": 1,
+   "label": "Right button",
+   "auto": true,
+   "anchor": [
+    400,
+    220
+   ]
+  },
+  {
+   "n": 2,
+   "label": "Wheel click",
+   "rect": [
+    305,
+    140,
+    345,
+    232
+   ],
+   "rx": 14,
+   "side": "r"
+  },
+  {
+   "n": 4,
+   "label": "Side button – front",
+   "rect": [
+    180,
+    238,
+    192,
+    322
+   ],
+   "rx": 4
+  },
+  {
+   "n": 3,
+   "label": "Side button – back",
+   "rect": [
+    183,
+    335,
+    195,
+    415
+   ],
+   "rx": 4
+  }
+ ],
+ "file": "ui/assets/mice/logitech-g-pro-x-superlight-2.svg"
+}
