@@ -244,6 +244,19 @@
    ]
   },
   {
+   "name": "SteelSeries Aerox 5",
+   "file": "steelseries-aerox-5.svg",
+   "usbIds": [
+    "1038:1850",
+    "1038:1854",
+    "1038:185e",
+    "1038:1862",
+    "1038:1852",
+    "1038:185c",
+    "1038:1860"
+   ]
+  },
+  {
    "name": "SteelSeries Rival 3 Gen 2",
    "file": "steelseries-rival-3-gen-2.svg",
    "usbIds": [
