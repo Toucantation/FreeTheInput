@@ -209,5 +209,618 @@
   "steelseries sensei raw": "steelseries-senseiraw.svg",
   "steelseries sensei ten": "steelseries-senseiten.svg",
   "t-dagger lieutenant t-tgm301": "t-dagger-t-tgm301.svg"
- }
+ },
+ "mice": [
+  {
+   "name": "ASUS ROG Chakram X",
+   "file": "asus-rog-chakram-x.svg",
+   "usbIds": [
+    "0b05:1a18",
+    "0b05:1a1a"
+   ]
+  },
+  {
+   "name": "ASUS ROG Gladius II Origin",
+   "file": "asus-rog-gladius2-origin.svg",
+   "usbIds": [
+    "0b05:1877"
+   ]
+  },
+  {
+   "name": "ASUS ROG Gladius II Origin PNK LTD",
+   "file": "asus-rog-gladius2-origin-pink.svg",
+   "usbIds": [
+    "0b05:18cd"
+   ]
+  },
+  {
+   "name": "ASUS ROG Harpe Wireless",
+   "file": "asus-rog-harpe-wireless.svg",
+   "usbIds": [
+    "0b05:1a92"
+   ]
+  },
+  {
+   "name": "ASUS ROG Keris",
+   "file": "asus-rog-keris.svg",
+   "usbIds": [
+    "0b05:195c"
+   ]
+  },
+  {
+   "name": "ASUS ROG Keris Wireless",
+   "file": "asus-rog-keris-wireless.svg",
+   "usbIds": [
+    "0b05:195e",
+    "0b05:1960"
+   ]
+  },
+  {
+   "name": "ASUS ROG Keris Wireless AimPoint",
+   "file": "asus-rog-keris-wireless-aimpoint.svg",
+   "usbIds": [
+    "0b05:1a68"
+   ]
+  },
+  {
+   "name": "ASUS ROG Strix Carry",
+   "file": "asus-rog-strix-carry.svg",
+   "usbIds": [
+    "0b05:18b4"
+   ]
+  },
+  {
+   "name": "ASUS ROG Strix Impact II",
+   "file": "asus-rog-strix-impact2.svg",
+   "usbIds": [
+    "0b05:18e1"
+   ]
+  },
+  {
+   "name": "ASUS ROG Strix Impact II Wireless",
+   "file": "asus-rog-strix-impact2-wireless.svg",
+   "usbIds": [
+    "0b05:1947",
+    "0b05:1949"
+   ]
+  },
+  {
+   "name": "ASUS TUF GAMING M4 AIR",
+   "file": "asus-tuf-gaming-m4-air.svg",
+   "usbIds": [
+    "0b05:1a03"
+   ]
+  },
+  {
+   "name": "ASUS TUF GAMING MINI WL MOUSE MIKU",
+   "file": "asus-tuf-gaming-mini-wl-miku.svg",
+   "usbIds": [
+    "0b05:1c56",
+    "0b05:1c57"
+   ]
+  },
+  {
+   "name": "Glorious Model D",
+   "file": "glorious-model-d.svg",
+   "usbIds": [
+    "258a:0033"
+   ]
+  },
+  {
+   "name": "Glorious Model O/O-",
+   "file": "glorious-model-o.svg",
+   "usbIds": [
+    "258a:0036"
+   ]
+  },
+  {
+   "name": "Logitech G Pro",
+   "file": "logitech-g-pro.svg",
+   "usbIds": [
+    "046d:c085",
+    "046d:c08c"
+   ]
+  },
+  {
+   "name": "Logitech G Pro Keyboard",
+   "file": "logitech-g-pro-keyboard.svg",
+   "usbIds": [
+    "046d:c339"
+   ]
+  },
+  {
+   "name": "Logitech G Pro Wireless",
+   "file": "logitech-g-pro-wireless.svg",
+   "usbIds": [
+    "046d:4079",
+    "046d:c088"
+   ]
+  },
+  {
+   "name": "Logitech G Pro X Wireless Superlight",
+   "file": "logitech-g-pro-x-wireless-superlight.svg",
+   "usbIds": [
+    "046d:4093",
+    "046d:c094"
+   ]
+  },
+  {
+   "name": "Logitech G102/G103",
+   "file": "logitech-g102-g203.svg",
+   "usbIds": [
+    "046d:c084",
+    "046d:c092",
+    "046d:c09d"
+   ]
+  },
+  {
+   "name": "Logitech G300",
+   "file": "logitech-g300.svg",
+   "usbIds": [
+    "046d:c246"
+   ]
+  },
+  {
+   "name": "Logitech G302",
+   "file": "logitech-g303.svg",
+   "usbIds": [
+    "046d:c07f"
+   ]
+  },
+  {
+   "name": "Logitech G303",
+   "file": "logitech-g303.svg",
+   "usbIds": [
+    "046d:c080"
+   ]
+  },
+  {
+   "name": "Logitech G303 Shroud Edition",
+   "file": "logitech-g303-se.svg",
+   "usbIds": [
+    "046d:c097"
+   ]
+  },
+  {
+   "name": "Logitech G305",
+   "file": "logitech-g-pro.svg",
+   "usbIds": [
+    "046d:4074"
+   ]
+  },
+  {
+   "name": "Logitech G402",
+   "file": "logitech-g402.svg",
+   "usbIds": [
+    "046d:c07e"
+   ]
+  },
+  {
+   "name": "Logitech G403",
+   "file": "logitech-g403.svg",
+   "usbIds": [
+    "046d:c083"
+   ]
+  },
+  {
+   "name": "Logitech G403 Hero",
+   "file": "logitech-g403.svg",
+   "usbIds": [
+    "046d:c08f"
+   ]
+  },
+  {
+   "name": "Logitech G403 Wireless",
+   "file": "logitech-g403.svg",
+   "usbIds": [
+    "046d:405d",
+    "046d:c082"
+   ]
+  },
+  {
+   "name": "Logitech G500",
+   "file": "logitech-g500.svg",
+   "usbIds": [
+    "046d:c068"
+   ]
+  },
+  {
+   "name": "Logitech G500s",
+   "file": "logitech-g500s.svg",
+   "usbIds": [
+    "046d:c24e"
+   ]
+  },
+  {
+   "name": "Logitech G502 Hero",
+   "file": "logitech-g502.svg",
+   "usbIds": [
+    "046d:c08b"
+   ]
+  },
+  {
+   "name": "Logitech G502 Hero Wireless",
+   "file": "logitech-g502.svg",
+   "usbIds": [
+    "046d:407f",
+    "046d:c08d"
+   ]
+  },
+  {
+   "name": "Logitech G502 Proteus Core",
+   "file": "logitech-g502.svg",
+   "usbIds": [
+    "046d:c07d"
+   ]
+  },
+  {
+   "name": "Logitech G502 Proteus Spectrum",
+   "file": "logitech-g502.svg",
+   "usbIds": [
+    "046d:c332"
+   ]
+  },
+  {
+   "name": "Logitech G502 X",
+   "file": "logitech-g502-x.svg",
+   "usbIds": [
+    "046d:c099"
+   ]
+  },
+  {
+   "name": "Logitech G502 X PLUS",
+   "file": "logitech-g502-x-plus.svg",
+   "usbIds": [
+    "046d:4099",
+    "046d:c095"
+   ]
+  },
+  {
+   "name": "Logitech G502 X Wireless",
+   "file": "logitech-g502-x.svg",
+   "usbIds": [
+    "046d:409f",
+    "046d:c098"
+   ]
+  },
+  {
+   "name": "Logitech G513 Carbon",
+   "file": "logitech-g513.svg",
+   "usbIds": [
+    "046d:c33c"
+   ]
+  },
+  {
+   "name": "Logitech G600",
+   "file": "logitech-g600.svg",
+   "usbIds": [
+    "046d:c24a"
+   ]
+  },
+  {
+   "name": "Logitech G602",
+   "file": "logitech-g602.svg",
+   "usbIds": [
+    "046d:402c"
+   ]
+  },
+  {
+   "name": "Logitech G603",
+   "file": "logitech-g603.svg",
+   "usbIds": [
+    "046d:406c",
+    "046d:b01c"
+   ]
+  },
+  {
+   "name": "Logitech G604",
+   "file": "logitech-g604.svg",
+   "usbIds": [
+    "046d:4085",
+    "046d:b024"
+   ]
+  },
+  {
+   "name": "Logitech G700",
+   "file": "logitech-g700.svg",
+   "usbIds": [
+    "046d:c06b",
+    "046d:c07c"
+   ]
+  },
+  {
+   "name": "Logitech G700s",
+   "file": "logitech-g700.svg",
+   "usbIds": [
+    "046d:c531"
+   ]
+  },
+  {
+   "name": "Logitech G703",
+   "file": "logitech-g703.svg",
+   "usbIds": [
+    "046d:4070",
+    "046d:c087"
+   ]
+  },
+  {
+   "name": "Logitech G703 Hero",
+   "file": "logitech-g703.svg",
+   "usbIds": [
+    "046d:4086",
+    "046d:c090"
+   ]
+  },
+  {
+   "name": "Logitech G705",
+   "file": "logitech-g705.svg",
+   "usbIds": [
+    "046d:409d",
+    "046d:b02e",
+    "046d:c096"
+   ]
+  },
+  {
+   "name": "Logitech G815",
+   "file": "logitech-g815.svg",
+   "usbIds": [
+    "046d:c33f"
+   ]
+  },
+  {
+   "name": "Logitech G9",
+   "file": "logitech-g9.svg",
+   "usbIds": [
+    "046d:c048"
+   ]
+  },
+  {
+   "name": "Logitech G900",
+   "file": "logitech-g900.svg",
+   "usbIds": [
+    "046d:4053",
+    "046d:c081"
+   ]
+  },
+  {
+   "name": "Logitech G903",
+   "file": "logitech-g900.svg",
+   "usbIds": [
+    "046d:4067",
+    "046d:c086"
+   ]
+  },
+  {
+   "name": "Logitech G903 Hero",
+   "file": "logitech-g900.svg",
+   "usbIds": [
+    "046d:4087",
+    "046d:c091"
+   ]
+  },
+  {
+   "name": "Logitech G915",
+   "file": "logitech-g815.svg",
+   "usbIds": [
+    "046d:c33e",
+    "046d:c541"
+   ]
+  },
+  {
+   "name": "Logitech G9x",
+   "file": "logitech-g9.svg",
+   "usbIds": [
+    "046d:c066",
+    "046d:c249"
+   ]
+  },
+  {
+   "name": "Logitech M500s",
+   "file": "logitech-m500s.svg",
+   "usbIds": [
+    "046d:c093"
+   ]
+  },
+  {
+   "name": "Logitech M720",
+   "file": "logitech-m720.svg",
+   "usbIds": [
+    "046d:405e",
+    "046d:b015"
+   ]
+  },
+  {
+   "name": "Logitech MX Anywhere 2",
+   "file": "logitech-mx-anywhere2.svg",
+   "usbIds": [
+    "046d:404a",
+    "046d:4063",
+    "046d:4072",
+    "046d:b013",
+    "046d:b018",
+    "046d:b01f"
+   ]
+  },
+  {
+   "name": "Logitech MX Anywhere 2S",
+   "file": "logitech-mx-anywhere2.svg",
+   "usbIds": [
+    "046d:406a",
+    "046d:b01a"
+   ]
+  },
+  {
+   "name": "Logitech MX Anywhere 3",
+   "file": "logitech-mx-anywhere3.svg",
+   "usbIds": [
+    "046d:b025",
+    "046d:c52b"
+   ]
+  },
+  {
+   "name": "Logitech MX Anywhere 3B",
+   "file": "logitech-mx-anywhere3.svg",
+   "usbIds": [
+    "046d:b02d"
+   ]
+  },
+  {
+   "name": "Logitech MX Anywhere 3S",
+   "file": "logitech-mx-anywhere3.svg",
+   "usbIds": [
+    "046d:b037"
+   ]
+  },
+  {
+   "name": "Logitech MX Ergo",
+   "file": "logitech-mx-ergo.svg",
+   "usbIds": [
+    "046d:406f",
+    "046d:b01d"
+   ]
+  },
+  {
+   "name": "Logitech MX Master",
+   "file": "logitech-mx-master.svg",
+   "usbIds": [
+    "046d:4041",
+    "046d:4060",
+    "046d:4071",
+    "046d:b012",
+    "046d:b017",
+    "046d:b01e"
+   ]
+  },
+  {
+   "name": "Logitech MX Master 2S",
+   "file": "logitech-mx-master-2s.svg",
+   "usbIds": [
+    "046d:4069",
+    "046d:b019"
+   ]
+  },
+  {
+   "name": "Logitech MX Master 3",
+   "file": "logitech-mx-master-3.svg",
+   "usbIds": [
+    "046d:4082",
+    "046d:b023"
+   ]
+  },
+  {
+   "name": "Logitech MX Master 3S",
+   "file": "logitech-mx-master-3s.svg",
+   "usbIds": [
+    "046d:b034"
+   ]
+  },
+  {
+   "name": "Logitech MX Vertical",
+   "file": "logitech-mx-vertical.svg",
+   "usbIds": [
+    "046d:407b",
+    "046d:b020",
+    "046d:c08a"
+   ]
+  },
+  {
+   "name": "Logitech MX518",
+   "file": "logitech-mx518.svg",
+   "usbIds": [
+    "046d:c08e"
+   ]
+  },
+  {
+   "name": "Mars Gaming MM4",
+   "file": "marsgaming-mm4.svg",
+   "usbIds": [
+    "04d9:fa58"
+   ]
+  },
+  {
+   "name": "Roccat Kone Pure",
+   "file": "roccat-kone-pure.svg",
+   "usbIds": [
+    "1e7d:2dbe",
+    "1e7d:2dc2"
+   ]
+  },
+  {
+   "name": "Roccat Kone XTD",
+   "file": "roccat-kone-xtd.svg",
+   "usbIds": [
+    "1e7d:2e22"
+   ]
+  },
+  {
+   "name": "SN Tech T3",
+   "file": "sn-tech-t3.svg",
+   "usbIds": [
+    "258a:0012"
+   ]
+  },
+  {
+   "name": "SteelSeries Kinzu V2",
+   "file": "steelseries-kinzu-v2.svg",
+   "usbIds": [
+    "1038:1378"
+   ]
+  },
+  {
+   "name": "SteelSeries Kinzu V3",
+   "file": "steelseries-kinzu-v3.svg",
+   "usbIds": [
+    "1038:1388"
+   ]
+  },
+  {
+   "name": "SteelSeries Rival",
+   "file": "steelseries-rival.svg",
+   "usbIds": [
+    "1038:1384"
+   ]
+  },
+  {
+   "name": "SteelSeries Rival 310",
+   "file": "steelseries-rival310.svg",
+   "usbIds": [
+    "1038:1720"
+   ]
+  },
+  {
+   "name": "SteelSeries Rival 600",
+   "file": "steelseries-rival600.svg",
+   "usbIds": [
+    "1038:1724"
+   ]
+  },
+  {
+   "name": "SteelSeries Sensei 310",
+   "file": "steelseries-sensei310.svg",
+   "usbIds": [
+    "1038:1722"
+   ]
+  },
+  {
+   "name": "SteelSeries Sensei Raw",
+   "file": "steelseries-senseiraw.svg",
+   "usbIds": [
+    "1038:1369"
+   ]
+  },
+  {
+   "name": "SteelSeries Sensei Ten",
+   "file": "steelseries-senseiten.svg",
+   "usbIds": [
+    "1038:1832"
+   ]
+  },
+  {
+   "name": "T-Dagger Lieutenant T-TGM301",
+   "file": "t-dagger-t-tgm301.svg",
+   "usbIds": [
+    "258a:1007"
+   ]
+  }
+ ]
 }

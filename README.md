@@ -12,6 +12,7 @@
 
 - **Devices & Profiles**: see connected devices, create, duplicate, delete and switch profiles, link a profile to a game
 - **Manage DPI**: up to 5 DPI stages, sniper mode, polling rate, lift-off distance, angle snapping, and a test area
+- **Browse mice** (on Connected Devices): every mouse FreeTheInput has a drawing for, what can be changed on each, and which are connected. If yours isn't recognized, **This is my mouse** gives it the right drawing
 - **Map Keybinds**: remap any mouse button or keyboard key to a keystroke (with Ctrl/Shift/Alt), mouse function, macro, media control or program launch, or disable it. **Copy to other profiles…** puts what a button or key does into the profiles you tick (its macro comes along)
 - **Habits** (Devices & Profiles → **Edit ‘Habits’**; hover it for what it's for): the buttons and keys you set the same way in every game, e.g. Mouse 8 → F24. Only what you set there counts. On a profile's page, **Apply your ‘Habits’?** copies just those into that profile after a Yes/No check that lists each change; every other button and key there stays as it is. They can use macros shared with every profile
 - **Manage Macros**: record keys and clicks live, edit steps, set delay and what a press does (**Play once**, **Repeat while held**, **Repeat on/off**, or **Hold on/off**: the first press holds the macro's keys and mouse buttons down without repeating, the next press lets them go, e.g. to keep walking), and **Share to profile** to pick which profiles a macro is in

@@ -4,7 +4,7 @@
 import * as api from './api.js';
 import { esc, toast } from './ui.js';
 
-const REPO = 'https://github.com/Toucantation/FreeTheInput';
+export const REPO = 'https://github.com/Toucantation/FreeTheInput';
 
 /**
  * The bug icon with a line through it (Report a bug).

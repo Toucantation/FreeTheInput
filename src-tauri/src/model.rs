@@ -104,6 +104,10 @@ pub struct AppSettings {
     pub keyboard_layout: Option<KeyboardLayout>,
     /// Each keyboard's drawing, by its device id.
     pub keyboard_layouts: std::collections::BTreeMap<String, KeyboardLayout>,
+    /// Mice picked by hand in Browse mice, for ones the app doesn't
+    /// recognize: a mouse's USB id ("046d:4087") to the model's name, which
+    /// picks its drawing. Only used by the UI.
+    pub mouse_models: std::collections::BTreeMap<String, String>,
 }
 
 /// The keyboard drawing in Map Keybinds: its size, and the keys once the
@@ -135,6 +139,8 @@ pub struct LayoutKey {
 
 /// Most keyboards whose layouts are kept.
 pub const MAX_KEYBOARD_LAYOUTS: usize = 32;
+/// Mice picked by hand (Browse mice) that are remembered.
+const MAX_MOUSE_MODELS: usize = 50;
 
 /// Most keys an edited layout may have.
 pub const MAX_LAYOUT_KEYS: usize = 300;
@@ -190,6 +196,7 @@ impl Default for AppSettings {
             welcome_seen: false,
             keyboard_layout: None,
             keyboard_layouts: std::collections::BTreeMap::new(),
+            mouse_models: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -205,6 +212,11 @@ impl AppSettings {
             .filter(|t| self.tester && is_test_tag(t));
         self.always_dpi_value = clamp_dpi(self.always_dpi_value);
         self.overlay_position = self.overlay_position.and_then(OverlayPosition::checked);
+        self.mouse_models
+            .retain(|k, v| (1..=200).contains(&k.len()) && (1..=100).contains(&v.len()));
+        while self.mouse_models.len() > MAX_MOUSE_MODELS {
+            self.mouse_models.pop_last();
+        }
     }
 
     /// The DPI every profile uses, if "Always use one DPI" is on.
@@ -937,6 +949,24 @@ mod tests {
             s.normalize();
             assert_eq!(s.test_channel.is_some(), ok, "{tag}");
         }
+    }
+
+    #[test]
+    fn picked_mouse_models_are_kept_sensible() {
+        let mut s: AppSettings =
+            serde_json::from_str(r#"{"mouseModels":{"1532:0095":"Razer Orochi V2","x":""}}"#)
+                .unwrap();
+        s.normalize();
+        assert_eq!(s.mouse_models.len(), 1);
+        assert_eq!(s.mouse_models["1532:0095"], "Razer Orochi V2");
+        for i in 0..200 {
+            s.mouse_models.insert(format!("{i:04x}"), "Mouse".into());
+        }
+        s.normalize();
+        assert_eq!(s.mouse_models.len(), MAX_MOUSE_MODELS);
+        // Settings saved before this was added.
+        let old: AppSettings = serde_json::from_str("{}").unwrap();
+        assert!(old.mouse_models.is_empty());
     }
 
     #[test]

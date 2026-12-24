@@ -6,7 +6,9 @@
 // Piper doesn't have; some of them share a general layout (generic-….svg)
 // with the right number of buttons.
 
-/** @typedef {{byUsbId: Record<string, string>, byName: Record<string, string>}} MouseIndex */
+/** @typedef {{name: string, file: string, usbIds: string[]}} MouseModel  A mouse in the list: its name, drawing and USB ids. */
+/** @typedef {{byUsbId: Record<string, string>, byName: Record<string, string>, mice: MouseModel[]}} MouseIndex */
+/** @typedef {Record<string, string>} MousePicks  Models picked by hand (settings.mouseModels): a mouse's key (pickKey) to a model's name. */
 
 /** @type {MouseIndex | null} */
 let index = null;
@@ -37,15 +39,23 @@ export function whenLoaded(fn) {
 
 function loadIndex() {
   if (!indexLoading) {
-    const own = fetch('assets/mice/own.json').then((r) => r.json()).catch(() => ({ byUsbId: {} }));
+    const own = fetch('assets/mice/own.json').then((r) => r.json()).catch(() => ({ mice: [] }));
     indexLoading = Promise.all([fetch('assets/mice/index.json').then((r) => r.json()), own])
       .then(([piper, ours]) => {
         // A mouse in both gets Piper's drawing.
-        index = { byUsbId: { ...ours.byUsbId, ...piper.byUsbId }, byName: piper.byName };
+        /** @type {Record<string, string>} */
+        const byUsbId = {};
+        for (const m of ours.mice) for (const id of m.usbIds) byUsbId[id] = m.file;
+        const names = new Set(piper.mice.map((/** @type {MouseModel} */ m) => m.name.toLowerCase()));
+        index = {
+          byUsbId: { ...byUsbId, ...piper.byUsbId },
+          byName: piper.byName,
+          mice: [...piper.mice, ...ours.mice.filter((/** @type {MouseModel} */ m) => !names.has(m.name.toLowerCase()))],
+        };
         onReady();
       })
       .catch(() => {
-        index = { byUsbId: {}, byName: {} };
+        index = { byUsbId: {}, byName: {}, mice: [] };
         onReady();
       });
   }
@@ -60,30 +70,83 @@ function words(s) {
 }
 
 /**
- * The drawing for a mouse: by its USB id, else by its name (every word of a
- * known model's name in the mouse's name, the longest such model), else the
- * generic one. Undefined while the list is loading.
- * @param {{usbId?: string|null, name: string}} mouse
- * @returns {string | undefined}
+ * What a mouse's picked model is kept under: its USB id (the same however
+ * many are plugged in), else its device id.
+ * @param {{usbId?: string|null, id: string}} mouse
  */
-export function drawingFor(mouse) {
+export function pickKey(mouse) {
+  return (mouse.usbId || mouse.id).toLowerCase();
+}
+
+/** Every mouse in the list, or undefined while it loads (onReady is called then). */
+export function allModels() {
   if (!index) {
     loadIndex();
     return undefined;
   }
-  const byId = mouse.usbId && index.byUsbId[mouse.usbId.toLowerCase()];
-  if (byId) return byId;
-  const have = new Set(words(mouse.name));
+  return index.mice;
+}
+
+/**
+ * Which mouse in the list this is: picked by hand, else by its USB id, else
+ * by its name. Null when it isn't in the list (or that's still loading).
+ * @param {{id: string, usbId?: string|null, name: string}} mouse
+ * @param {MousePicks} [picks]
+ * @returns {{model: MouseModel, picked: boolean} | null}
+ */
+export function modelFor(mouse, picks) {
+  const list = allModels();
+  if (!list) return null;
+  const name = picks && picks[pickKey(mouse)];
+  const picked = name && list.find((m) => m.name === name);
+  if (picked) return { model: picked, picked: true };
+  const id = mouse.usbId && mouse.usbId.toLowerCase();
+  const byId = id && list.find((m) => m.usbIds.includes(id));
+  if (byId) return { model: byId, picked: false };
+  const known = nameMatch(mouse.name);
+  const byName = known && list.find((m) => m.name.toLowerCase() === known);
+  return byName ? { model: byName, picked: false } : null;
+}
+
+/**
+ * The known model a mouse's name stands for: the longest one whose every
+ * word is in it. Empty when there's none.
+ * @param {string} name
+ */
+function nameMatch(name) {
+  const have = new Set(words(name));
   let best = '';
   let bestLen = 0;
-  for (const [name, file] of Object.entries(index.byName)) {
-    const w = words(name);
+  for (const known of Object.keys(index ? index.byName : {})) {
+    const w = words(known);
     if (w.length > bestLen && w.every((x) => have.has(x))) {
-      best = file;
+      best = known;
       bestLen = w.length;
     }
   }
-  return best || FALLBACK;
+  return best;
+}
+
+/**
+ * The drawing for a mouse: the model picked by hand, else by its USB id, else by its name (every word of a
+ * known model's name in the mouse's name, the longest such model), else the
+ * generic one. Undefined while the list is loading.
+ * @param {{id?: string, usbId?: string|null, name: string}} mouse
+ * @param {MousePicks} [picks]
+ * @returns {string | undefined}
+ */
+export function drawingFor(mouse, picks) {
+  if (!index) {
+    loadIndex();
+    return undefined;
+  }
+  const name = picks && picks[pickKey({ id: '', ...mouse })];
+  const picked = name && index.mice.find((m) => m.name === name);
+  if (picked) return picked.file;
+  const byId = mouse.usbId && index.byUsbId[mouse.usbId.toLowerCase()];
+  if (byId) return byId;
+  const known = nameMatch(mouse.name);
+  return (known && index.byName[known]) || FALLBACK;
 }
 
 /**
@@ -152,8 +215,9 @@ const LABEL_ROOM = 196;
  * leader line (left or right of the mouse, as the drawing says). Call after
  * the drawing is on the page.
  * @param {HTMLElement} root
+ * @param {number} [labelRoom]  Room for a label on each side, in pixels.
  */
-export function placeLabels(root) {
+export function placeLabels(root, labelRoom = LABEL_ROOM) {
   const art = root.querySelector('.mouse-art');
   if (!(art instanceof HTMLElement)) return;
   const svg = art.querySelector('svg');
@@ -163,7 +227,7 @@ export function placeLabels(root) {
     : { width: Number(svg.getAttribute('width')) || 450, height: Number(svg.getAttribute('height')) || 450 };
   // Big enough that labels 40 drawing units apart don't touch, small enough
   // to leave room for labels on both sides.
-  const room = art.clientWidth - 2 * LABEL_ROOM;
+  const room = art.clientWidth - 2 * labelRoom;
   const w = Math.max(240, Math.min(vb.width * 1.15, room, 560));
   const h = (w * vb.height) / vb.width;
   svg.setAttribute('width', String(Math.round(w)));

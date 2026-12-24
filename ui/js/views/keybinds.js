@@ -373,12 +373,12 @@ function gkeyNote(ctx) {
 /**
  * The mouse's drawing and its file, once loaded (null until then, and the
  * old outline is drawn meanwhile).
- * @param {import('../main.js').Ctx} _ctx
+ * @param {import('../main.js').Ctx} ctx
  * @param {import('../model.js').Device | undefined} mouse
  * @returns {{file: string, svg: string} | null}
  */
-function mouseDrawing(_ctx, mouse) {
-  const file = drawingFor(mouse || { name: '', usbId: null });
+function mouseDrawing(ctx, mouse) {
+  const file = drawingFor(mouse || { name: '', usbId: null }, ctx.store.settings.mouseModels);
   if (!file) return null;
   const svg = drawingSvg(file);
   return svg ? { file, svg } : null;
@@ -589,7 +589,7 @@ export const keybindsView = {
           <div class="card-head"><h2 id="btns-h">Buttons</h2><span class="row wrap gap-12" style="align-items:center">${devicePicker(ctx, 'mouse')}<span class="muted small">Click a button or its label, or press it on your mouse</span></span></div>
           ${mouse && mouse.source === 'hid' ? `<div class="notice">Your ${esc(shortName(mouse.name))}${recognizedSummary(mouse) ? ` (${esc(recognizedSummary(mouse))})` : ''}: its right button, wheel click and side buttons can be changed, like on any mouse (Windows). The left button always clicks. Extra buttons beyond these need FreeTheInput to support this mouse.</div>` : ''}
           <div class="mouse-art" role="radiogroup" aria-labelledby="btns-h">${art.svg}${labels}</div>
-          ${isGeneral(art.file) && mouse && !mouse.simulated ? '<p class="muted small" style="margin:0;text-align:center">There\'s no drawing of this mouse yet, so this is a general one.</p>' : ''}
+          ${isGeneral(art.file) && mouse && !mouse.simulated ? '<p class="muted small" style="margin:0;text-align:center">There\'s no drawing of this mouse yet, so this is a general one. <a href="#/mice">Browse mice</a></p>' : ''}
           ${more.length ? `<div class="stack gap-8"><span class="eyebrow">More buttons</span><div class="rows-2">${moreRows}</div></div>` : ''}
         </section>`;
     } else if (device === 'mouse') {
