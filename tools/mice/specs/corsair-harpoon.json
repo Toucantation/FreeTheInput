@@ -1,0 +1,108 @@
+{
+ "name": "Corsair Harpoon RGB",
+ "photo": "16_53_10",
+ "seam": [
+  373,
+  440
+ ],
+ "split": [
+  [
+   0,
+   395
+  ],
+  [
+   210,
+   400
+  ],
+  [
+   405,
+   405
+  ],
+  [
+   600,
+   400
+  ],
+  [
+   817,
+   395
+  ]
+ ],
+ "parts": [
+  {
+   "rect": [
+    373,
+    95,
+    440,
+    402
+   ],
+   "rx": 12
+  }
+ ],
+ "buttons": [
+  {
+   "n": 0,
+   "label": "Left button",
+   "auto": true,
+   "anchor": [
+    290,
+    250
+   ]
+  },
+  {
+   "n": 1,
+   "label": "Right button",
+   "auto": true,
+   "anchor": [
+    510,
+    250
+   ]
+  },
+  {
+   "n": 2,
+   "label": "Wheel click",
+   "rect": [
+    380,
+    115,
+    435,
+    262
+   ],
+   "rx": 14,
+   "side": "r"
+  },
+  {
+   "n": 5,
+   "label": "DPI button",
+   "rect": [
+    390,
+    275,
+    432,
+    396
+   ],
+   "rx": 10,
+   "side": "r"
+  },
+  {
+   "n": 4,
+   "label": "Side button – front",
+   "rect": [
+    205,
+    300,
+    220,
+    380
+   ],
+   "rx": 4
+  },
+  {
+   "n": 3,
+   "label": "Side button – back",
+   "rect": [
+    200,
+    390,
+    215,
+    470
+   ],
+   "rx": 4
+  }
+ ],
+ "file": "ui/assets/mice/corsair-harpoon.svg"
+}

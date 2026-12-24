@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="451" height="450" viewBox="0 0 450.7 450.0">
+ <!-- Corsair M75 Wireless: traced for FreeTheInput from a top-down photo (outline only, no logos), in the format of Piper's drawings (tools/mice/trace.py). GPL-3.0-or-later. -->
+ <g id="Device">
+  <path id="body" d="M229.9 20.0 L200.4 21.6 L174.4 27.3 L150.0 37.1 L143.2 42.4 L139.5 48.5 L136.8 59.0 L132.7 87.9 L128.7 147.3 L125.8 170.8 L124.5 197.8 L126.0 219.3 L120.2 306.2 L122.2 338.6 L126.5 361.6 L133.5 381.6 L144.5 400.0 L161.0 416.8 L180.4 429.2 L201.9 437.1 L224.4 440.0 L247.3 437.5 L268.8 430.0 L286.3 419.6 L302.3 405.0 L314.2 388.1 L323.0 366.6 L328.2 342.6 L330.7 314.1 L329.9 283.7 L324.8 216.3 L326.3 192.3 L324.3 158.8 L322.2 147.3 L317.7 82.9 L311.9 49.5 L308.4 43.2 L304.6 39.5 L286.3 30.5 L258.3 22.8Z" style="fill:#151a24;stroke:#e7eaf0;stroke-width:3.2;stroke-linejoin:round"/>
+  <path id="button1" d="M227.9 20.6 L226.4 22.1 L225.9 24.5 L225.9 197.8 L226.4 200.2 L229.0 202.1 L320.8 200.8 L323.9 200.2 L326.0 197.6 L326.3 192.3 L324.3 158.8 L322.2 147.3 L319.9 104.9 L314.8 63.4 L312.9 53.0 L310.6 46.5 L306.4 41.0 L300.8 36.9 L289.3 31.7 L276.3 27.2 L264.8 24.2 L250.8 21.6 L230.4 20.0Z" style="fill:#151a24;stroke:#e7eaf0;stroke-width:2.4;stroke-linejoin:round"/>
+  <path id="button0" d="M221.1 20.8 L212.9 20.5 L197.4 22.0 L184.4 24.6 L171.9 28.1 L159.0 32.8 L150.0 37.1 L144.0 41.6 L140.4 46.5 L138.6 51.0 L136.4 61.5 L131.3 101.9 L128.7 147.3 L125.8 170.8 L124.7 197.1 L126.9 200.1 L132.0 200.8 L220.1 202.0 L222.3 200.2 L222.9 197.8 L222.9 24.5 L222.3 22.1Z" style="fill:#151a24;stroke:#e7eaf0;stroke-width:2.4;stroke-linejoin:round"/>
+  <rect x="210.4" y="53.5" width="30.0" height="93.9" rx="6.0" style="fill:#151a24;stroke:#e7eaf0;stroke-width:2.4;stroke-linejoin:round"/>
+  <rect id="button2" x="212.9" y="56.0" width="25.0" height="62.4" rx="7.0" style="fill:#151a24;stroke:#e7eaf0;stroke-width:2.4;stroke-linejoin:round"/>
+  <rect id="button5" x="215.4" y="120.9" width="20.0" height="23.5" rx="5.0" style="fill:#151a24;stroke:#e7eaf0;stroke-width:2.4;stroke-linejoin:round"/>
+  <rect id="button4" x="123.0" y="155.8" width="6.0" height="27.5" rx="2.0" style="fill:#151a24;stroke:#e7eaf0;stroke-width:2.4;stroke-linejoin:round"/>
+  <rect id="button3" x="123.0" y="185.8" width="6.0" height="27.5" rx="2.0" style="fill:#151a24;stroke:#e7eaf0;stroke-width:2.4;stroke-linejoin:round"/>
+ </g>
+ <g id="Buttons">
+  <g id="button0-path"><rect x="169.4" y="129.9" width="7" height="7" style="fill:#3a4356"/><path d="M172.9 133.4L102.0 133.4H0.0" style="fill:none;stroke:#3a4356;stroke-width:1"/><rect id="button0-leader" x="0.0" y="132.9" width="1" height="1" style="fill:none;text-align:end" data-label="Left button"/></g>
+  <g id="button4-path"><rect x="122.5" y="166.1" width="7" height="7" style="fill:#3a4356"/><path d="M126.0 169.6L102.0 173.4H0.0" style="fill:none;stroke:#3a4356;stroke-width:1"/><rect id="button4-leader" x="0.0" y="172.9" width="1" height="1" style="fill:none;text-align:end" data-label="Side button – front"/></g>
+  <g id="button3-path"><rect x="122.5" y="196.0" width="7" height="7" style="fill:#3a4356"/><path d="M126.0 199.5L102.0 213.4H0.0" style="fill:none;stroke:#3a4356;stroke-width:1"/><rect id="button3-leader" x="0.0" y="212.9" width="1" height="1" style="fill:none;text-align:end" data-label="Side button – back"/></g>
+  <g id="button2-path"><rect x="221.9" y="83.7" width="7" height="7" style="fill:#3a4356"/><path d="M225.4 87.2L348.7 87.2H450.7" style="fill:none;stroke:#3a4356;stroke-width:1"/><rect id="button2-leader" x="449.7" y="86.7" width="1" height="1" style="fill:none;text-align:start" data-label="Wheel click"/></g>
+  <g id="button5-path"><rect x="221.9" y="129.1" width="7" height="7" style="fill:#3a4356"/><path d="M225.4 132.6L348.7 132.6H450.7" style="fill:none;stroke:#3a4356;stroke-width:1"/><rect id="button5-leader" x="449.7" y="132.1" width="1" height="1" style="fill:none;text-align:start" data-label="DPI button"/></g>
+  <g id="button1-path"><rect x="274.3" y="129.9" width="7" height="7" style="fill:#3a4356"/><path d="M277.8 133.4L348.7 172.6H450.7" style="fill:none;stroke:#3a4356;stroke-width:1"/><rect id="button1-leader" x="449.7" y="172.1" width="1" height="1" style="fill:none;text-align:start" data-label="Right button"/></g>
+ </g>
+</svg>

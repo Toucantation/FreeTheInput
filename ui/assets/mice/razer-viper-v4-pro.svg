@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="451" height="450" viewBox="0 0 450.7 450.0">
+ <!-- Razer Viper V4 Pro: traced for FreeTheInput from a top-down photo (outline only, no logos), in the format of Piper's drawings (tools/mice/trace.py). GPL-3.0-or-later. -->
+ <g id="Device">
+  <path id="body" d="M204.4 20.7 L174.5 29.9 L140.5 43.3 L128.1 50.2 L124.1 56.8 L122.8 73.6 L122.8 102.5 L125.1 156.6 L122.9 171.5 L123.3 208.3 L126.3 219.0 L123.4 229.3 L122.0 262.9 L122.8 275.4 L120.0 319.3 L120.3 336.0 L123.8 360.3 L130.3 380.3 L140.7 398.5 L154.5 413.8 L173.1 426.9 L191.8 434.8 L213.2 439.4 L234.2 439.7 L250.5 437.1 L266.8 431.9 L281.8 424.3 L294.8 414.9 L304.7 405.0 L314.2 392.0 L321.6 377.1 L326.5 361.7 L329.1 347.2 L330.7 328.1 L324.2 215.8 L324.2 183.2 L327.9 102.0 L327.2 61.0 L325.5 54.0 L320.9 49.0 L303.2 40.3 L266.8 26.7 L245.4 20.7 L242.2 22.6 L240.8 29.5 L238.6 31.6 L225.3 30.7 L212.0 32.1 L209.4 30.0 L208.2 22.3Z" style="fill:#151a24;stroke:#e7eaf0;stroke-width:3.2;stroke-linejoin:round"/>
+  <path id="button1" d="M244.2 21.0 L242.0 23.0 L241.0 29.2 L239.8 31.0 L237.4 31.8 L228.9 31.1 L227.0 32.3 L226.3 34.5 L226.5 209.9 L227.9 211.8 L230.5 212.5 L309.5 212.3 L310.9 211.4 L311.9 209.6 L316.7 53.1 L315.9 48.2 L314.3 46.0 L310.6 43.6 L289.2 34.8 L255.6 23.1 L247.7 20.9Z" style="fill:#151a24;stroke:#e7eaf0;stroke-width:2.4;stroke-linejoin:round"/>
+  <path id="button0" d="M206.5 20.9 L203.0 20.9 L193.7 23.5 L161.5 34.7 L139.6 43.7 L135.8 46.3 L134.1 49.0 L133.5 53.1 L138.3 209.6 L139.3 211.4 L140.8 212.3 L219.8 212.5 L222.3 211.8 L223.7 209.9 L223.9 34.5 L223.3 32.4 L221.4 31.2 L212.8 32.1 L210.4 31.5 L209.2 29.2 L208.7 23.4Z" style="fill:#151a24;stroke:#e7eaf0;stroke-width:2.4;stroke-linejoin:round"/>
+  <path class="line" d="M128.9 49.4 L127.9 133.3 L133.5 217.2" style="fill:none;stroke:#e7eaf0;stroke-width:2"/>
+  <path class="line" d="M321.4 49.4 L322.8 133.3 L316.7 217.2" style="fill:none;stroke:#e7eaf0;stroke-width:2"/>
+  <rect x="211.8" y="29.8" width="27.0" height="110.5" rx="3.7" style="fill:#151a24;stroke:#e7eaf0;stroke-width:2.4;stroke-linejoin:round"/>
+  <rect id="button2" x="210.0" y="73.6" width="29.8" height="65.3" rx="6.5" style="fill:#151a24;stroke:#e7eaf0;stroke-width:2.4;stroke-linejoin:round"/>
+  <rect id="button4" x="123.3" y="158.9" width="5.6" height="53.6" rx="1.9" style="fill:#151a24;stroke:#e7eaf0;stroke-width:2.4;stroke-linejoin:round"/>
+  <rect id="button3" x="122.3" y="224.2" width="5.6" height="58.3" rx="1.9" style="fill:#151a24;stroke:#e7eaf0;stroke-width:2.4;stroke-linejoin:round"/>
+ </g>
+ <g id="Buttons">
+  <g id="button0-path"><rect x="166.4" y="134.4" width="7" height="7" style="fill:#3a4356"/><path d="M169.9 137.9L102.0 137.9H0.0" style="fill:none;stroke:#3a4356;stroke-width:1"/><rect id="button0-leader" x="0.0" y="137.4" width="1" height="1" style="fill:none;text-align:end" data-label="Left button"/></g>
+  <g id="button4-path"><rect x="122.6" y="182.2" width="7" height="7" style="fill:#3a4356"/><path d="M126.1 185.7L102.0 185.7H0.0" style="fill:none;stroke:#3a4356;stroke-width:1"/><rect id="button4-leader" x="0.0" y="185.2" width="1" height="1" style="fill:none;text-align:end" data-label="Side button – front"/></g>
+  <g id="button3-path"><rect x="121.6" y="249.8" width="7" height="7" style="fill:#3a4356"/><path d="M125.1 253.3L102.0 253.3H0.0" style="fill:none;stroke:#3a4356;stroke-width:1"/><rect id="button3-leader" x="0.0" y="252.8" width="1" height="1" style="fill:none;text-align:end" data-label="Side button – back"/></g>
+  <g id="button2-path"><rect x="221.4" y="102.7" width="7" height="7" style="fill:#3a4356"/><path d="M224.9 106.2L348.7 106.2H450.7" style="fill:none;stroke:#3a4356;stroke-width:1"/><rect id="button2-leader" x="449.7" y="105.7" width="1" height="1" style="fill:none;text-align:start" data-label="Wheel click"/></g>
+  <g id="button1-path"><rect x="273.6" y="134.4" width="7" height="7" style="fill:#3a4356"/><path d="M277.1 137.9L348.7 146.2H450.7" style="fill:none;stroke:#3a4356;stroke-width:1"/><rect id="button1-leader" x="449.7" y="145.7" width="1" height="1" style="fill:none;text-align:start" data-label="Right button"/></g>
+ </g>
+</svg>

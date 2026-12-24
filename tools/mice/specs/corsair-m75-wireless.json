@@ -1,0 +1,108 @@
+{
+ "name": "Corsair M75 Wireless",
+ "photo": "16_49_57",
+ "seam": [
+  300,
+  306
+ ],
+ "split": [
+  [
+   0,
+   372
+  ],
+  [
+   130,
+   375
+  ],
+  [
+   303,
+   378
+  ],
+  [
+   480,
+   375
+  ],
+  [
+   631,
+   372
+  ]
+ ],
+ "parts": [
+  {
+   "rect": [
+    275,
+    80,
+    335,
+    268
+   ],
+   "rx": 12
+  }
+ ],
+ "buttons": [
+  {
+   "n": 0,
+   "label": "Left button",
+   "auto": true,
+   "anchor": [
+    200,
+    240
+   ]
+  },
+  {
+   "n": 1,
+   "label": "Right button",
+   "auto": true,
+   "anchor": [
+    410,
+    240
+   ]
+  },
+  {
+   "n": 2,
+   "label": "Wheel click",
+   "rect": [
+    280,
+    85,
+    330,
+    210
+   ],
+   "rx": 14,
+   "side": "r"
+  },
+  {
+   "n": 5,
+   "label": "DPI button",
+   "rect": [
+    285,
+    215,
+    325,
+    262
+   ],
+   "rx": 10,
+   "side": "r"
+  },
+  {
+   "n": 4,
+   "label": "Side button – front",
+   "rect": [
+    100,
+    285,
+    112,
+    340
+   ],
+   "rx": 4
+  },
+  {
+   "n": 3,
+   "label": "Side button – back",
+   "rect": [
+    100,
+    345,
+    112,
+    400
+   ],
+   "rx": 4
+  }
+ ],
+ "file": "ui/assets/mice/corsair-m75-wireless.svg"
+}

@@ -47,9 +47,14 @@ function loadIndex() {
         const byUsbId = {};
         for (const m of ours.mice) for (const id of m.usbIds) byUsbId[id] = m.file;
         const names = new Set(piper.mice.map((/** @type {MouseModel} */ m) => m.name.toLowerCase()));
+        // FreeTheInput's own mice are matched by name too (Logitech mice show
+        // up with their receiver's id, and an id may be missing).
+        /** @type {Record<string, string>} */
+        const byName = {};
+        for (const m of ours.mice) byName[m.name.toLowerCase()] = m.file;
         index = {
           byUsbId: { ...byUsbId, ...piper.byUsbId },
-          byName: piper.byName,
+          byName: { ...byName, ...piper.byName },
           mice: [...piper.mice, ...ours.mice.filter((/** @type {MouseModel} */ m) => !names.has(m.name.toLowerCase()))],
         };
         onReady();
