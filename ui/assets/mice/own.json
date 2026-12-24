@@ -143,6 +143,11 @@
    "usbIds": []
   },
   {
+   "name": "Logitech PRO X2 SUPERSTRIKE",
+   "file": "logitech-pro-x2-superstrike.svg",
+   "usbIds": []
+  },
+  {
    "name": "Razer Basilisk V3",
    "file": "razer-basilisk-v3.svg",
    "usbIds": [

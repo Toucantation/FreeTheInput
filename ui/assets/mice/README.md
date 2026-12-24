@@ -27,7 +27,7 @@ gets Piper's drawing. Those drawings are:
 - `razer-basilisk-v3.svg`, `razer-mamba.svg`, `razer-mamba-elite.svg`:
   converted from Polychromatic
   (https://github.com/polychromatic/polychromatic), GPL-3.0.
-- Traced drawings (FreeTheInput's own, GPL-3.0-or-later): `logitech-g-pro-x-superlight-2.svg`,
+- Traced drawings (FreeTheInput's own, GPL-3.0-or-later): `logitech-g-pro-x-superlight-2.svg`, `logitech-pro-x2-superstrike.svg`,
   `razer-viper-v3-pro.svg`, `razer-viper-v4-pro.svg`,
   `razer-deathadder-v4-pro.svg`, `razer-basilisk-v3-pro.svg`, `razer-naga-v2-pro.svg`,
   `corsair-scimitar-elite-wireless.svg` (its thumb keys, which a top view can't show, in a panel beside it),

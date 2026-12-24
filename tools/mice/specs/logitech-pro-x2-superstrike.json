@@ -1,0 +1,119 @@
+{
+ "name": "Logitech PRO X2 SUPERSTRIKE",
+ "photo": "superstrike",
+ "grabcut": [
+  550,
+  80,
+  920,
+  790
+ ],
+ "seam": [
+  733,
+  739
+ ],
+ "split": [
+  [
+   0,
+   395
+  ],
+  [
+   590,
+   398
+  ],
+  [
+   736,
+   404
+  ],
+  [
+   880,
+   398
+  ],
+  [
+   1470,
+   395
+  ]
+ ],
+ "clip_left": [
+  [
+   585,
+   0
+  ],
+  [
+   585,
+   150
+  ],
+  [
+   590,
+   398
+  ]
+ ],
+ "clip_right": [
+  [
+   882,
+   0
+  ],
+  [
+   882,
+   150
+  ],
+  [
+   878,
+   398
+  ]
+ ],
+ "buttons": [
+  {
+   "n": 0,
+   "label": "Left button",
+   "auto": true,
+   "anchor": [
+    650,
+    250
+   ]
+  },
+  {
+   "n": 1,
+   "label": "Right button",
+   "auto": true,
+   "anchor": [
+    820,
+    250
+   ]
+  },
+  {
+   "n": 2,
+   "label": "Wheel click",
+   "rect": [
+    710,
+    180,
+    765,
+    310
+   ],
+   "rx": 24,
+   "side": "r"
+  },
+  {
+   "n": 4,
+   "label": "Side button – front",
+   "rect": [
+    562,
+    312,
+    575,
+    405
+   ],
+   "rx": 5
+  },
+  {
+   "n": 3,
+   "label": "Side button – back",
+   "rect": [
+    562,
+    412,
+    575,
+    505
+   ],
+   "rx": 5
+  }
+ ],
+ "file": "ui/assets/mice/logitech-pro-x2-superstrike.svg"
+}
