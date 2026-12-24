@@ -14,7 +14,7 @@ import {
   addKeyToLayout, editing, editorActions, editorCard, editorChanges, editorGkey, editorKey, leaveEditor, mountEditor, openEditor, savedLayout,
   sizePrompt, useKeyboard,
 } from './layout-editor.js';
-import { FALLBACK, drawingButtons, drawingFor, drawingSvg, markButtons, placeLabels, slotId, whenLoaded } from '../mouseart.js';
+import { drawingButtons, drawingFor, drawingLabel, drawingSvg, isGeneral, markButtons, placeLabels, slotId, whenLoaded } from '../mouseart.js';
 import { controllerSvg, esc, icon, infoTip, pageHeader, profileNav, rememberDevice, takeoverCard, toast, toggle } from '../ui.js';
 
 /** @typedef {import('../model.js').Profile} Profile */
@@ -574,7 +574,7 @@ export const keybindsView = {
         .map((n) => {
           const id = slotId(n, ids);
           const b = buttons.find((x) => x.id === id);
-          if (!b) return `<span class="mouse-label missing" data-n="${n}" hidden><span class="n">Button ${n + 1}</span><span class="v">Not supported yet</span></span>`;
+          if (!b) return `<span class="mouse-label missing" data-n="${n}" hidden><span class="n">${esc(drawingLabel(art.svg, n))}</span><span class="v">Not supported yet</span></span>`;
           const binding = getBinding(list, id);
           const value = fixedLeft && id === 'left' ? "Can't be reassigned" : bindingText(ctx, p, binding);
           return `<button type="button" class="mouse-label${binding && binding.action.type !== 'default' ? ' set' : ''}${id === input ? ' picked' : ''}${fixedLeft && id === 'left' ? ' fixed' : ''}" data-n="${n}" data-action="select" data-input="${esc(id)}" role="radio" aria-checked="${id === input}" hidden><span class="n">${esc(b.label)}</span><span class="v">${esc(value)}</span></button>`;
@@ -589,7 +589,7 @@ export const keybindsView = {
           <div class="card-head"><h2 id="btns-h">Buttons</h2><span class="row wrap gap-12" style="align-items:center">${devicePicker(ctx, 'mouse')}<span class="muted small">Click a button or its label, or press it on your mouse</span></span></div>
           ${mouse && mouse.source === 'hid' ? `<div class="notice">Your ${esc(shortName(mouse.name))}${recognizedSummary(mouse) ? ` (${esc(recognizedSummary(mouse))})` : ''}: its right button, wheel click and side buttons can be changed, like on any mouse (Windows). The left button always clicks. Extra buttons beyond these need FreeTheInput to support this mouse.</div>` : ''}
           <div class="mouse-art" role="radiogroup" aria-labelledby="btns-h">${art.svg}${labels}</div>
-          ${art.file === FALLBACK && mouse && !mouse.simulated ? '<p class="muted small" style="margin:0;text-align:center">There\'s no drawing of this mouse yet, so this is a general one.</p>' : ''}
+          ${isGeneral(art.file) && mouse && !mouse.simulated ? '<p class="muted small" style="margin:0;text-align:center">There\'s no drawing of this mouse yet, so this is a general one.</p>' : ''}
           ${more.length ? `<div class="stack gap-8"><span class="eyebrow">More buttons</span><div class="rows-2">${moreRows}</div></div>` : ''}
         </section>`;
     } else if (device === 'mouse') {

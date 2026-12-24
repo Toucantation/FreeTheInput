@@ -19,6 +19,31 @@ programs FreeTheInput works with, and are their owners' trademarks.
   of mice in Map Keybinds (`assets/mice`). Copyright the Piper contributors.
   GNU General Public License, version 2 or (at your option) any later
   version; used under GPL-3.0-or-later.
+- **Polychromatic** (https://github.com/polychromatic/polychromatic,
+  `data/devicemaps`): the drawings of the Razer Basilisk V3, Mamba and Mamba
+  Elite, changed. GNU General Public License, version 3.
+- **Project Aurora** (https://github.com/antonpup/Aurora): the drawings of the
+  Corsair M65, Sabre and Katar, changed. MIT license:
+
+  Copyright (c) 2016 Anton Pupkov
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
 - **libratbag** (https://github.com/libratbag/libratbag): which gaming mice
   exist and what they have. MIT license:
 

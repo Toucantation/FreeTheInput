@@ -349,6 +349,8 @@ button.github-link { width: 100%; font: inherit; font-size: 14px; font-weight: 6
 .mouse-art svg { position: absolute; top: 4px; overflow: visible; }
 .mouse-art svg * { stroke: #E7EAF0 !important; }
 .mouse-art svg #Device * { fill: #151A24 !important; }
+.mouse-art svg #Device .ink, .mouse-mini svg #Device .ink { fill: #E7EAF0 !important; pointer-events: none; }
+.mouse-art svg #Device .line, .mouse-mini svg #Device .line { fill: none !important; pointer-events: none; }
 .mouse-art svg #Device [id^="button"] { cursor: pointer; }
 .mouse-art svg #Device [id^="button"]:hover { fill: #232B3B !important; }
 .mouse-art svg #LEDs, .mouse-art svg [id^="led"] { display: none !important; }
