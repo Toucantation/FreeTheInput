@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="379" height="440" viewBox="0 0 379 440">
+ <!-- Made for FreeTheInput in the format of Piper's drawings (see README.md). A general layout, not a drawing of one model. GPL-3.0-or-later. -->
+ <g id="Device">
+  <g transform="translate(32.207 4.020) scale(0.74951)">
+   <g fill="#171A24" stroke="#E8EBF2" stroke-width="4" stroke-linejoin="round" stroke-linecap="round">
+    <path id="button4" d="M 90 136.80 L 65 143.10 C 61 144.90 60 148.50 60 153.00 L 62 192.60 L 90 196.20 Z" style="fill:#151a24;stroke:#e7eaf0"/>
+    <path id="button3" d="M 90 203.40 L 62 199.80 L 58 241.20 C 57 253.80 63 261.00 73 261.00 L 90 258.30 Z" style="fill:#151a24;stroke:#e7eaf0"/>
+    <path d="M194 61.20L194 30.60L184 23.40L122 34.20C96 39.60 82 55.80 80 81.00C76 135.00 82 189.00 80 243.00C78 297.00 64 333.00 62 392.40C60 493.20 128 552.60 214 552.60C300 552.60 358 493.20 362 396.00C364 342.00 350 306.00 350 252.00C350 198.00 356 153.00 352 104.40C350 79.20 336 61.20 312 54.00L248 34.20L238 39.60L238 61.20Z" style="fill:#151a24;stroke:#e7eaf0"/>
+    <path id="button0" d="M 194 30.60 L 184 23.40 L 122 34.20 C 96 39.60 82 55.80 80 81.00 C 76 135.00 82 189.00 80 243.00 C 106 270.00 150 286.20 194 289.80 Z" style="fill:#151a24;stroke:#e7eaf0"/>
+    <path id="button1" d="M 238 39.60 L 248 34.20 L 312 54.00 C 336 61.20 350 79.20 352 104.40 C 356 153.00 350 198.00 350 252.00 C 322 279.00 280 293.40 238 295.20 Z" style="fill:#151a24;stroke:#e7eaf0"/>
+    <path d="M 92.8 254.43 C 100 315.00 88 351.00 87 396.00 C 87 455.40 101 496.80 122.5 525.15" style="fill:none;stroke:#e7eaf0" class="line"/>
+    <path d="M 336.4 263.25 C 328 315.00 338 351.00 337 396.00 C 334 455.40 322 496.80 302.5 525.42" style="fill:none;stroke:#e7eaf0" class="line"/>
+    <path d="M194 61.20L238 61.20L238 293.40C238 315.00 228 324.00 216 324.00C204 324.00 194 315.00 194 293.40Z" style="fill:#151a24;stroke:#e7eaf0"/>
+    <rect id="button2" style="fill:#151a24;stroke:#e7eaf0" x="202" y="81.00" width="28" height="82.80" rx="12"/>
+   </g>
+  </g>
+ </g>
+ <g id="Buttons">
+  <g id="button0-path">
+   <rect x="130.1" y="77.8" width="7" height="7" style="fill:#3a4356"/>
+   <path d="M133.6 81.3L131.3 79.0L0.0 79.0" style="fill:none;stroke:#3a4356;stroke-width:1"/>
+   <rect id="button0-leader" x="0" y="78.5" width="1" height="1" style="fill:none;text-align:end" data-label="Left button"/>
+  </g>
+  <g id="button4-path">
+   <rect x="79.7" y="115.1" width="7" height="7" style="fill:#3a4356"/>
+   <path d="M83.2 118.6L80.9 121.0L0.0 121.0" style="fill:none;stroke:#3a4356;stroke-width:1"/>
+   <rect id="button4-leader" x="0" y="120.5" width="1" height="1" style="fill:none;text-align:end" data-label="Side button – front"/>
+  </g>
+  <g id="button3-path">
+   <rect x="79.7" y="174.7" width="7" height="7" style="fill:#3a4356"/>
+   <path d="M83.2 178.2L83.2 178.2L0.0 178.2" style="fill:none;stroke:#3a4356;stroke-width:1"/>
+   <rect id="button3-leader" x="0" y="177.7" width="1" height="1" style="fill:none;text-align:end" data-label="Side button – back"/>
+  </g>
+  <g id="button2-path">
+   <rect x="190.1" y="74.8" width="7" height="7" style="fill:#3a4356"/>
+   <path d="M193.6 78.3L222.8 49.2L379.3 49.2" style="fill:none;stroke:#3a4356;stroke-width:1"/>
+   <rect id="button2-leader" x="378" y="48.7" width="1" height="1" style="fill:none;text-align:start" data-label="Wheel click"/>
+  </g>
+  <g id="button1-path">
+   <rect x="250.6" y="84.5" width="7" height="7" style="fill:#3a4356"/>
+   <path d="M254.1 88.0L257.2 91.2L379.3 91.2" style="fill:none;stroke:#3a4356;stroke-width:1"/>
+   <rect id="button1-leader" x="378" y="90.7" width="1" height="1" style="fill:none;text-align:start" data-label="Right button"/>
+  </g>
+ </g>
+</svg>

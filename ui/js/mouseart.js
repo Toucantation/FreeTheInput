@@ -1,8 +1,10 @@
 // @ts-check
 // Mouse drawings for Map Keybinds: a line drawing of the connected mouse
-// (assets/mice, from Piper, GPL-2.0-or-later), with each button's name and
+// (assets/mice, most from Piper, GPL-2.0-or-later), with each button's name and
 // setting at the end of its leader line. Mice without a drawing of their own
-// get a general one (generic.svg, FreeTheInput's own).
+// get a general one (generic.svg, FreeTheInput's own). own.json lists mice
+// Piper doesn't have; some of them share a general layout (generic-….svg)
+// with the right number of buttons.
 
 /** @typedef {{byUsbId: Record<string, string>, byName: Record<string, string>}} MouseIndex */
 
@@ -20,6 +22,14 @@ let onReady = () => {};
 /** The drawing used when a mouse has none of its own. */
 export const FALLBACK = 'generic.svg';
 
+/**
+ * Whether a drawing is a general layout, not the mouse's own.
+ * @param {string} file
+ */
+export function isGeneral(file) {
+  return file.startsWith('generic');
+}
+
 /** @param {() => void} fn */
 export function whenLoaded(fn) {
   onReady = fn;
@@ -27,10 +37,11 @@ export function whenLoaded(fn) {
 
 function loadIndex() {
   if (!indexLoading) {
-    indexLoading = fetch('assets/mice/index.json')
-      .then((r) => r.json())
-      .then((j) => {
-        index = j;
+    const own = fetch('assets/mice/own.json').then((r) => r.json()).catch(() => ({ byUsbId: {} }));
+    indexLoading = Promise.all([fetch('assets/mice/index.json').then((r) => r.json()), own])
+      .then(([piper, ours]) => {
+        // A mouse in both gets Piper's drawing.
+        index = { byUsbId: { ...ours.byUsbId, ...piper.byUsbId }, byName: piper.byName };
         onReady();
       })
       .catch(() => {
@@ -107,6 +118,17 @@ export function drawingButtons(svg) {
   const found = new Set();
   for (const m of svg.matchAll(/id="button(\d+)-leader"/g)) found.add(Number(m[1]));
   return [...found].sort((a, b) => a - b);
+}
+
+/**
+ * What a drawing calls its buttonN (data-label on its leader), for buttons
+ * FreeTheInput can't change yet; "Button N" when it doesn't say.
+ * @param {string} svg
+ * @param {number} n
+ */
+export function drawingLabel(svg, n) {
+  const m = svg.match(new RegExp(`<rect[^>]*id="button${n}-leader"[^>]*data-label="([^"<>]*)"`));
+  return m ? m[1] : `Button ${n + 1}`;
 }
 
 /**

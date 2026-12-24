@@ -16,6 +16,21 @@ included.
 `index.json` (made from Piper's `svg-lookup.ini`) says which drawing goes
 with which mouse, by USB id (`vendor:product`) and by name.
 
+`own.json` does the same for mice Piper doesn't have (Razer and Corsair).
+The Piper update leaves it, and the drawings it lists, alone. A mouse in both
+gets Piper's drawing. Those drawings are:
+
+- `corsair-m65.svg`, `corsair-sabre.svg`, `corsair-katar.svg`: converted from
+  Project Aurora (https://github.com/antonpup/Aurora), MIT license.
+- `razer-basilisk-v3.svg`, `razer-mamba.svg`, `razer-mamba-elite.svg`:
+  converted from Polychromatic
+  (https://github.com/polychromatic/polychromatic), GPL-3.0.
+- `generic-*.svg`: FreeTheInput's own (GPL-3.0-or-later). General layouts with
+  the right buttons, shared by several mice; not drawings of one model.
+
+Side buttons that can't be seen from above are in a box beside the mouse. A
+leader's `data-label` names a button FreeTheInput can't change yet.
+
 Drawings for mice Piper doesn't have yet follow its format
 (see Piper's `data/svgs/README.md`).
 

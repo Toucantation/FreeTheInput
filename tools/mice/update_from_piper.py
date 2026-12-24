@@ -5,7 +5,7 @@ copy of Piper (https://github.com/libratbag/piper).
     python3 tools/mice/update_from_piper.py <piper checkout> [commit] [date]
 
 Copies Piper's drawings from data/svgs (all but fallback.svg; generic.svg is
-FreeTheInput's own and is kept), rebuilds index.json from svg-lookup.ini and
+FreeTheInput's own and is kept, like the drawings in own.json), rebuilds index.json from svg-lookup.ini and
 notes the Piper commit in README.md. A drawing with anything that could run
 or load from elsewhere (scripts, event attributes, outside links) is refused,
 and the script stops without changing anything.
@@ -42,6 +42,10 @@ def main():
     lookup.optionxform = str
     lookup.read(os.path.join(src, "svg-lookup.ini"), encoding="utf-8")
 
+    # Drawings that aren't Piper's (own.json) stay as they are.
+    with open(os.path.join(MICE, "own.json"), encoding="utf-8") as fh:
+        ours = OURS | set(json.load(fh)["byUsbId"].values())
+
     by_usb, by_name, wanted = {}, {}, set()
     for name in lookup.sections():
         svg = lookup[name].get("Svg", "").strip()
@@ -70,7 +74,7 @@ def main():
     old_names = set(old.get("byName", {}))
 
     for f in os.listdir(MICE):
-        if f.endswith(".svg") and f not in OURS and f not in files:
+        if f.endswith(".svg") and f not in ours and f not in files:
             os.remove(os.path.join(MICE, f))
     for svg, text in files.items():
         with open(os.path.join(MICE, svg), "w", encoding="utf-8", newline="\n") as fh:
