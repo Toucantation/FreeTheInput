@@ -181,6 +181,37 @@ function morph(m, w, h, r, grow) {
 }
 
 /**
+ * Each pixel becomes what most of the pixels within r of it are (a box),
+ * which rounds off spikes and fills notches along the edge without moving
+ * the edge itself.
+ * @param {Uint8Array} m
+ * @param {number} w
+ * @param {number} h
+ * @param {number} r
+ */
+function majority(m, w, h, r) {
+  if (r < 1) return m;
+  const s = new Int32Array((w + 1) * (h + 1));
+  for (let y = 0; y < h; y++) {
+    let row = 0;
+    for (let x = 0; x < w; x++) {
+      row += m[y * w + x];
+      s[(y + 1) * (w + 1) + x + 1] = s[y * (w + 1) + x + 1] + row;
+    }
+  }
+  const out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const ya = Math.max(0, y - r), yb = Math.min(h, y + r + 1);
+    for (let x = 0; x < w; x++) {
+      const xa = Math.max(0, x - r), xb = Math.min(w, x + r + 1);
+      const n = s[yb * (w + 1) + xb] - s[ya * (w + 1) + xb] - s[yb * (w + 1) + xa] + s[ya * (w + 1) + xa];
+      out[y * w + x] = 2 * n > (yb - ya) * (xb - xa) ? 1 : 0;
+    }
+  }
+  return out;
+}
+
+/**
  * Keeps the biggest connected piece of a mask.
  * @param {Uint8Array} m
  * @param {number} w
@@ -424,6 +455,12 @@ export function trace(photo, opts = {}) {
   m = morph(m, w, h, r, false);
   m = biggest(m, w, h);
   cutCable(m, w, h);
+  {
+    // Round off spikes and notches (glare, texture, a grainy background).
+    const r0 = Math.max(2, Math.round(Math.max(w, h) / 55));
+    m = majority(majority(m, w, h, r0), w, h, r0);
+    m = biggest(m, w, h);
+  }
   for (const s of opts.strokes || []) {
     const rr = s.r * s.r;
     for (let y = Math.max(0, Math.floor(s.y - s.r)); y <= Math.min(h - 1, Math.ceil(s.y + s.r)); y++) {
@@ -432,8 +469,8 @@ export function trace(photo, opts = {}) {
       }
     }
   }
-  // A light opening rounds off the pixel steps.
-  m = morph(morph(m, w, h, 1, false), w, h, 1, true);
+  // Smooth the brush's edges a little too.
+  if ((opts.strokes || []).length) m = majority(m, w, h, 2);
   m = biggest(m, w, h);
   let x0 = w, y0 = h, x1 = 0, y1 = 0;
   for (let i = 0; i < w * h; i++) {
@@ -444,7 +481,7 @@ export function trace(photo, opts = {}) {
     if (y < y0) y0 = y;
     if (y > y1) y1 = y;
   }
-  const outline = smoothLine(edge(m, w, h), Math.max(2, Math.round(Math.max(w, h) / 140)), 0.9);
+  const outline = smoothLine(edge(m, w, h), Math.max(3, Math.round(Math.max(w, h) / 70)), 0.8);
   return { w, h, mask: m, outline, bounds: [x0, y0, x1, y1] };
 }
 
@@ -464,7 +501,7 @@ const SIDE = 120;
 const SPACING = 40;
 
 /**
- * @typedef {{n: number, label: string, rect: [number, number, number, number]}} PlacedButton  A button placed on the photo (working pixels).
+ * @typedef {{n: number, label: string, rect: [number, number, number, number], shape?: 'box' | 'oval' | 'path', pts?: [number, number][]}} PlacedButton  A button placed on the photo (working pixels): a box, an oval in the box, or a shape drawn round it.
  * @typedef {{
  *   name: string,
  *   split: number,          // where the left and right buttons end, 0–1 down the mouse
@@ -548,8 +585,14 @@ export function buildDrawing(t, o) {
   for (const b of o.placed) {
     const [a, c] = tf(b.rect[0], b.rect[1]);
     const [e, f] = tf(b.rect[2], b.rect[3]);
-    const rx = Math.min(e - a, f - c) * 0.3;
-    shapes.push(`<rect id="button${b.n}" x="${a.toFixed(1)}" y="${c.toFixed(1)}" width="${(e - a).toFixed(1)}" height="${(f - c).toFixed(1)}" rx="${rx.toFixed(1)}" ${st}/>`);
+    if (b.shape === 'oval') {
+      shapes.push(`<ellipse id="button${b.n}" cx="${((a + e) / 2).toFixed(1)}" cy="${((c + f) / 2).toFixed(1)}" rx="${((e - a) / 2).toFixed(1)}" ry="${((f - c) / 2).toFixed(1)}" ${st}/>`);
+    } else if (b.shape === 'path' && b.pts && b.pts.length > 5) {
+      shapes.push(`<path id="button${b.n}" d="${pathD(smoothLine(b.pts, 2, 0.6))}" ${st}/>`);
+    } else {
+      const rx = Math.min(e - a, f - c) * 0.3;
+      shapes.push(`<rect id="button${b.n}" x="${a.toFixed(1)}" y="${c.toFixed(1)}" width="${(e - a).toFixed(1)}" height="${(f - c).toFixed(1)}" rx="${rx.toFixed(1)}" ${st}/>`);
+    }
     anchors.push([b.n, (a + e) / 2, (c + f) / 2, b.label]);
   }
 

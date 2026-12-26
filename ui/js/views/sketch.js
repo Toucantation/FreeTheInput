@@ -15,6 +15,8 @@ import { esc, icon, toast } from '../ui.js';
 /** @typedef {import('../main.js').Ctx} Ctx */
 /** @typedef {import('../model.js').Device} Device */
 /** @typedef {[number, number, number, number]} Rect */
+/** @typedef {'box' | 'oval' | 'path'} Shape */
+/** @typedef {{rect: Rect, shape: Shape, pts?: [number, number][]}} Placed  A button on the photo: its box, and its shape in it. */
 /** @typedef {{img: HTMLImageElement, thumb: string, score: number}} Candidate  A photo to choose from, scored (scorePhoto). */
 
 /** Most photos to choose from at once. */
@@ -42,8 +44,10 @@ const state = {
   brush: 12,
   /** Where the left and right buttons end, in % down the mouse. */
   split: 42,
-  /** @type {Record<string, Rect>} Buttons placed on the photo, by button id. */
+  /** @type {Record<string, Placed>} Buttons placed on the photo, by button id. */
   placed: {},
+  /** @type {'box' | 'oval' | 'draw'} How the next button is drawn on the photo. */
+  shape: 'oval',
   /** The button being placed (the next click or drag on the photo puts it there). */
   picking: '',
   /** The file the drawing was saved as, to send in. */
@@ -117,7 +121,7 @@ function drawing(ctx) {
     rightLabel: label('right', 'Right button'),
     placed: Object.entries(state.placed)
       .filter(([id]) => ids.includes(id))
-      .map(([id, rect]) => ({ n: slotOf(id, ids), label: label(id, id), rect })),
+      .map(([id, p]) => ({ n: slotOf(id, ids), label: label(id, id), rect: p.rect, shape: p.shape, pts: p.pts })),
   });
 }
 
@@ -262,6 +266,25 @@ async function takeIn(ctx, files, dt) {
   ctx.rerender();
 }
 
+/**
+ * Draws a placed button's outline on the photo.
+ * @param {CanvasRenderingContext2D} g
+ * @param {Placed} p
+ */
+function outlineShape(g, p) {
+  const [x0, y0, x1, y1] = p.rect;
+  g.beginPath();
+  if (p.shape === 'path' && p.pts) {
+    p.pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+    g.closePath();
+  } else if (p.shape === 'oval') {
+    g.ellipse((x0 + x1) / 2, (y0 + y1) / 2, Math.max(0.5, (x1 - x0) / 2), Math.max(0.5, (y1 - y0) / 2), 0, 0, Math.PI * 2);
+  } else {
+    g.rect(x0, y0, x1 - x0, y1 - y0);
+  }
+  g.stroke();
+}
+
 /** The tips for taking the photo. */
 const TIPS = `
   <ul class="muted small" style="margin:0;padding-left:18px;line-height:1.6">
@@ -347,6 +370,8 @@ export const sketchView = {
           </div>`;
       })
       .join('');
+    const shapeBtn = (/** @type {string} */ id, /** @type {string} */ text) =>
+      `<button type="button" role="radio" aria-checked="${state.shape === id}" data-action="sketch-shape" data-value="${id}">${text}</button>`;
     const tool = (/** @type {string} */ id, /** @type {string} */ text) =>
       `<button type="button" role="radio" aria-checked="${state.tool === id && !state.picking}" data-action="sketch-tool" data-value="${id}">${text}</button>`;
     const issue = `${REPO}/issues/new?title=${encodeURIComponent(`Mouse drawing: ${mouse.name}`)}&body=${encodeURIComponent(
@@ -363,14 +388,16 @@ export const sketchView = {
             ${choices}
             ${state.loading ? '<span class="muted small" role="status">Reading the pictures…</span>' : state.candidates.length < MAX_CANDIDATES ? '<p class="muted small" style="margin:0">Drag in more pictures (or paste one) and FreeTheInput picks the best.</p>' : ''}
             <p class="muted small" style="margin:0">${state.picking
-              ? 'Click where the button is, or drag a box over it.'
+              ? state.shape === 'draw' ? 'Draw round the button on the photo, following its edge.' : `Drag ${state.shape === 'oval' ? 'an oval' : 'a box'} over the button on the photo (or click its middle).`
               : state.tool === 'box'
                 ? 'Not quite right? Drag a box around just the mouse, move the slider, or draw on the photo to add or take away.'
                 : state.tool === 'add' ? 'Paint over parts of the mouse the outline missed.' : 'Paint over parts that aren\'t the mouse.'}</p>
             <canvas id="sketch-canvas" class="sketch-canvas" width="${state.photo.w}" height="${state.photo.h}" aria-label="Your photo with the outline found"></canvas>
             <div class="row wrap gap-16" style="align-items:center">
-              <div class="seg" role="radiogroup" aria-label="Draw on the photo">${tool('box', 'Box')}${tool('add', 'Add')}${tool('erase', 'Erase')}</div>
-              ${state.tool !== 'box' ? `<label class="row gap-8 small" style="align-items:center">Brush <input type="range" min="4" max="40" value="${state.brush}" data-change="sketch-brush" style="width:100px;accent-color:var(--accent)"></label>` : ''}
+              ${state.picking
+                ? `<span class="small muted">Button shape</span><div class="seg" role="radiogroup" aria-label="Button shape">${shapeBtn('box', 'Box')}${shapeBtn('oval', 'Oval')}${shapeBtn('draw', 'Draw')}</div>`
+                : `<div class="seg" role="radiogroup" aria-label="Draw on the photo">${tool('box', 'Box')}${tool('add', 'Add')}${tool('erase', 'Erase')}</div>`}
+              ${state.tool !== 'box' && !state.picking ? `<label class="row gap-8 small" style="align-items:center">Brush <input type="range" min="4" max="40" value="${state.brush}" data-change="sketch-brush" style="width:100px;accent-color:var(--accent)"></label>` : ''}
               <button type="button" class="btn small" data-action="sketch-undo" ${state.strokes.length || state.box ? '' : 'disabled'}>Undo</button>
             </div>
             <label class="row gap-12 small" style="align-items:center">Sensitivity
@@ -463,7 +490,7 @@ export const sketchView = {
         g.closePath();
         g.stroke();
         // Where the left and right buttons end, and the gap between them.
-        const { splitY, gap } = buttonLines(t, { name: '', split: state.split / 100, leftLabel: '', rightLabel: '', placed: state.placed.middle ? [{ n: 2, label: '', rect: state.placed.middle }] : [] });
+        const { splitY, gap } = buttonLines(t, { name: '', split: state.split / 100, leftLabel: '', rightLabel: '', placed: state.placed.middle ? [{ n: 2, label: '', rect: state.placed.middle.rect }] : [] });
         g.setLineDash([6 * scale, 5 * scale]);
         g.strokeStyle = 'rgba(255, 176, 32, 0.9)';
         g.lineWidth = 1.5 * scale;
@@ -478,10 +505,10 @@ export const sketchView = {
         g.restore();
       }
       g.save();
-      for (const [id, [x0, y0, x1, y1]] of Object.entries(state.placed)) {
+      for (const [id, p] of Object.entries(state.placed)) {
         g.strokeStyle = id === state.picking ? '#ffb020' : '#c6f432';
         g.lineWidth = 2 * scale;
-        g.strokeRect(x0, y0, x1 - x0, y1 - y0);
+        outlineShape(g, p);
       }
       if (state.box) {
         g.setLineDash([8 * scale, 6 * scale]);
@@ -503,6 +530,8 @@ export const sketchView = {
     let start = null;
     /** @type {{x: number, y: number, r: number, add: boolean}[]} */
     let painting = [];
+    /** @type {[number, number][]} The shape being drawn round a button. */
+    let lasso = [];
     const brush = () => state.brush * scale;
     /** @param {PointerEvent} e */
     const down = (e) => {
@@ -510,6 +539,7 @@ export const sketchView = {
       canvas.setPointerCapture(e.pointerId);
       start = at(e);
       painting = [];
+      lasso = [[start[0], start[1]]];
       if (!state.picking && state.tool !== 'box') painting.push({ x: start[0], y: start[1], r: brush(), add: state.tool === 'add' });
     };
     /** @param {PointerEvent} e */
@@ -517,13 +547,24 @@ export const sketchView = {
       if (!start) return;
       const [x, y] = at(e);
       const s = /** @type {number[]} */ (start);
-      if (state.picking || state.tool === 'box') {
+      if (state.picking && state.shape === 'draw') {
+        lasso.push([x, y]);
+        draw(() => {
+          g.save();
+          g.strokeStyle = '#ffb020';
+          g.lineWidth = 2 * scale;
+          outlineShape(g, { rect: [0, 0, 0, 0], shape: 'path', pts: lasso });
+          g.restore();
+        });
+      } else if (state.picking || state.tool === 'box') {
+        /** @type {Rect} */
+        const r = [Math.min(s[0], x), Math.min(s[1], y), Math.max(s[0], x), Math.max(s[1], y)];
         draw(() => {
           g.save();
           g.setLineDash([6 * scale, 4 * scale]);
           g.strokeStyle = state.picking ? '#ffb020' : '#ffffff';
           g.lineWidth = 2 * scale;
-          g.strokeRect(Math.min(s[0], x), Math.min(s[1], y), Math.abs(x - s[0]), Math.abs(y - s[1]));
+          outlineShape(g, { rect: r, shape: state.picking && state.shape === 'oval' ? 'oval' : 'box' });
           g.restore();
         });
       } else {
@@ -546,7 +587,16 @@ export const sketchView = {
       if (state.picking) {
         if (!state.trace) return;
         const [bw, bh] = defaultSize(state.picking);
-        state.placed = { ...state.placed, [state.picking]: dragged ? rect : [x - bw / 2, y - bh / 2, x + bw / 2, y + bh / 2] };
+        /** @type {Placed} */
+        let p;
+        if (state.shape === 'draw' && lasso.length > 5) {
+          const xs = lasso.map((q) => q[0]), ys = lasso.map((q) => q[1]);
+          p = { rect: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], shape: 'path', pts: lasso };
+        } else {
+          const shape = state.shape === 'box' ? 'box' : 'oval';
+          p = { rect: dragged ? rect : [x - bw / 2, y - bh / 2, x + bw / 2, y + bh / 2], shape };
+        }
+        state.placed = { ...state.placed, [state.picking]: p };
         state.picking = '';
         ctx.rerender();
         return;
@@ -584,6 +634,10 @@ export const sketchView = {
     },
     'sketch-use'(el, ctx) {
       useCandidate(Number(el.dataset.index));
+      ctx.rerender();
+    },
+    'sketch-shape'(el, ctx) {
+      state.shape = /** @type {'box' | 'oval' | 'draw'} */ (el.dataset.value);
       ctx.rerender();
     },
     'sketch-tool'(el, ctx) {
