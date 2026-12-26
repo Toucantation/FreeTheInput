@@ -220,7 +220,7 @@ export const deviceView = {
           <span class="eyebrow">${kind}</span>
           <span class="status"><span class="dot${d.asleep ? ' asleep' : ''}"></span>${deviceStatus(d)}</span>
         </div>
-        ${setup ? '' : `<div class="card" style="padding:16px 20px">${shortcuts(d, active, `#/profile/${encodeURIComponent(active.id)}`).replace('device-shortcuts', 'device-shortcuts flat')}</div>`}
+        ${setup ? '' : `<div class="card" style="padding:16px 20px">${shortcuts(d, active, `#/profile/${encodeURIComponent(active.id)}`, `/device/${encodeURIComponent(d.id)}`).replace('device-shortcuts', 'device-shortcuts flat')}</div>`}
         <div class="device-page">
           ${pictureCard(ctx, d, back, setup)}
           <div class="stack gap-20">

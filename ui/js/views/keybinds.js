@@ -16,7 +16,7 @@ import {
   sizePrompt, useKeyboard,
 } from './layout-editor.js';
 import { OWN, drawingButtons, drawingFor, drawingLabel, drawingSvg, isGeneral, markButtons, placeLabels, slotId, whenLoaded } from '../mouseart.js';
-import { controllerSvg, esc, icon, infoTip, pageHeader, profileNav, rememberDevice, takeoverCard, toast, toggle } from '../ui.js';
+import { controllerSvg, esc, icon, infoTip, backFor, openedFrom, pageHeader, profileNav, withFrom, rememberDevice, takeoverCard, toast, toggle } from '../ui.js';
 
 /** @typedef {import('../model.js').Profile} Profile */
 
@@ -764,15 +764,14 @@ export const keybindsView = {
 
     return `
       ${pageHeader({
-        back: routine ? '#/devices' : base,
-        backLabel: routine ? 'Back to Devices & Profiles' : 'Back to Edit Profile',
+        ...(routine ? { back: '#/devices', backLabel: 'Back to Devices & Profiles' } : backFor(ctx.query, base)),
         eyebrow: routine ? '‘Habits’' : `Edit Profile (${p.name})`,
         title: 'Map Keybinds',
-        nav: routine ? '<a class="btn small primary" href="#/devices">Done</a>' : profileNav(base, 'keybinds'),
+        nav: routine ? '<a class="btn small primary" href="#/devices">Done</a>' : profileNav(base, 'keybinds', openedFrom(ctx.query)),
         right: `<div class="seg" role="radiogroup" aria-label="Device">
-          <a role="radio" aria-checked="${device === 'mouse'}" href="${base}/keybinds?device=mouse" style="display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:9px;text-decoration:none;font-weight:600;font-size:14px;color:${device === 'mouse' ? '#fff' : 'var(--muted-2)'};background:${device === 'mouse' ? '#232B3B' : 'transparent'}">Mouse</a>
-          <a role="radio" aria-checked="${device === 'keyboard'}" href="${base}/keybinds?device=keyboard" style="display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:9px;text-decoration:none;font-weight:600;font-size:14px;color:${device === 'keyboard' ? '#fff' : 'var(--muted-2)'};background:${device === 'keyboard' ? '#232B3B' : 'transparent'}">Keyboard</a>
-          ${device === 'controller' || ctx.devices.some((d) => d.kind === 'controller') || controllerBindings(p).length ? `<a role="radio" aria-checked="${device === 'controller'}" href="${base}/keybinds?device=controller" style="display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:9px;text-decoration:none;font-weight:600;font-size:14px;color:${device === 'controller' ? '#fff' : 'var(--muted-2)'};background:${device === 'controller' ? '#232B3B' : 'transparent'}">Controller</a>` : ''}
+          <a role="radio" aria-checked="${device === 'mouse'}" href="${withFrom(`${base}/keybinds?device=mouse`, openedFrom(ctx.query))}" style="display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:9px;text-decoration:none;font-weight:600;font-size:14px;color:${device === 'mouse' ? '#fff' : 'var(--muted-2)'};background:${device === 'mouse' ? '#232B3B' : 'transparent'}">Mouse</a>
+          <a role="radio" aria-checked="${device === 'keyboard'}" href="${withFrom(`${base}/keybinds?device=keyboard`, openedFrom(ctx.query))}" style="display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:9px;text-decoration:none;font-weight:600;font-size:14px;color:${device === 'keyboard' ? '#fff' : 'var(--muted-2)'};background:${device === 'keyboard' ? '#232B3B' : 'transparent'}">Keyboard</a>
+          ${device === 'controller' || ctx.devices.some((d) => d.kind === 'controller') || controllerBindings(p).length ? `<a role="radio" aria-checked="${device === 'controller'}" href="${withFrom(`${base}/keybinds?device=controller`, openedFrom(ctx.query))}" style="display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:9px;text-decoration:none;font-weight:600;font-size:14px;color:${device === 'controller' ? '#fff' : 'var(--muted-2)'};background:${device === 'controller' ? '#232B3B' : 'transparent'}">Controller</a>` : ''}
         </div>`,
       })}
       ${routine ? `<section class="card" style="gap:10px"><div class="row between wrap gap-12"><div class="stack gap-4"><h2 style="font-size:18px;margin:0">DPI stages</h2><span class="muted small">${ctx.store.routinistDpi && ctx.store.routinist ? `In your ‘Habits’: <b style="color:#fff">${esc(dpiStagesText(ctx.store.routinist.mouse))}</b>. Applying them sets a profile's DPI stages too.` : 'Not in your ‘Habits’. To add them, use <b>Copy to ‘Habits’</b> on any profile\'s Manage DPI page.'}</span></div>${ctx.store.routinistDpi ? '<button type="button" class="btn small" data-action="dpi-out">Take out of ‘Habits’</button>' : ''}</div></section>` : ''}

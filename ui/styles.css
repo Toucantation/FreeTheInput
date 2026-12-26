@@ -190,8 +190,13 @@ a.device-card:hover, a.device-card:focus-visible { border-color: var(--accent); 
 .device-open { display: flex; flex-direction: column; gap: 16px; color: inherit; text-decoration: none; outline: none; }
 .device-shortcuts { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
 .device-shortcuts b { color: var(--text); }
-.device-shortcuts .row { gap: 6px; }
-.device-shortcuts .btn { padding-left: 10px; padding-right: 10px; }
+.device-shortcuts > .stack { align-self: stretch; }
+.option.bar { min-height: 50px; padding: 7px 12px; }
+.option.bar .icon-tile { width: 34px; height: 34px; border-radius: 9px; }
+.option.bar .title { font-size: 14px; }
+.option.bar .sub { font-size: 12px; }
+.device-shortcuts.flat > .stack { flex-direction: row; flex-wrap: wrap; }
+.device-shortcuts.flat .option.bar { flex: 1 1 240px; width: auto; }
 .device-card.is-hidden { opacity: .6; }
 .device-shortcuts.flat { border-top: 0; padding-top: 0; }
 .device-page { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 20px; align-items: start; }

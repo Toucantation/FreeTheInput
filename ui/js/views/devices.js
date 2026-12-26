@@ -2,7 +2,7 @@
 // Home screen: connected devices and the profile grid.
 
 import { ROUTINIST_ID, TILE_COLORS, deviceKey, newProfile, profileArt, recognizedSummary, routinistKeys, shortName, uniqueName } from '../model.js';
-import { HABITS_TIP, batteryBadge, controllerSvg, esc, hoverTip, icon, keyboardSvg, mouseSvg } from '../ui.js';
+import { HABITS_TIP, batteryBadge, controllerSvg, esc, hoverTip, icon, keyboardSvg, mouseSvg, withFrom } from '../ui.js';
 import { keyboardPreview, layoutKeys } from '../keyboard-layout.js';
 import { FALLBACK, drawingFor, drawingSvg, whenLoaded } from '../mouseart.js';
 
@@ -55,20 +55,31 @@ const view = { showHidden: false };
 
 /**
  * Shortcuts under a device's card (and on its page) to the active
- * profile's settings for it, so it's clear which profile is changed.
+ * profile's settings for it, so it's clear which profile is changed. Back
+ * on those pages comes back here (`from`).
  * @param {import('../model.js').Device} d
  * @param {import('../model.js').Profile} active
  * @param {string} base  The active profile's address.
+ * @param {string} from  This page's address without "#": "/devices" or "/device/<id>".
  */
-export function shortcuts(d, active, base) {
+export function shortcuts(d, active, base, from) {
+  const id = `&id=${encodeURIComponent(d.id)}`;
+  const bars = [
+    { title: 'Map Keybinds', desc: d.kind === 'keyboard' ? 'Remap or disable any key' : 'Change what each button does', icon: 'keys', href: `keybinds?device=${d.kind}${id}` },
+    { title: 'Manage Macros', desc: 'Record and assign key sequences', icon: 'macros', href: `macros?device=${d.kind}${id}` },
+    ...(d.kind === 'mouse' && d.supportsDpi ? [{ title: 'Manage DPI', desc: 'Sensitivity stages and sniper mode', icon: 'dpi', href: `dpi?device=mouse${id}` }] : []),
+  ];
   return `
     <div class="device-shortcuts">
       <span class="small muted">For active profile: <b>${esc(active.name)}</b></span>
-      <span class="row wrap gap-8">
-        <a class="btn small" href="${base}/keybinds?device=${d.kind}&id=${encodeURIComponent(d.id)}">Map Keybinds</a>
-        <a class="btn small" href="${base}/macros">Manage Macros</a>
-        ${d.kind === 'mouse' && d.supportsDpi ? `<a class="btn small" href="${base}/dpi">Manage DPI</a>` : ''}
-      </span>
+      <div class="stack gap-8">${bars
+        .map((a) => `
+        <a class="option bar" href="${withFrom(`${base}/${a.href}`, from)}">
+          <span class="icon-tile">${icon(a.icon, 18)}</span>
+          <span class="grow"><span class="title">${a.title}</span><span class="sub">${a.desc}</span></span>
+          ${icon('chevron', 16, 'var(--muted)')}
+        </a>`)
+        .join('')}</div>
     </div>`;
 }
 
@@ -107,7 +118,7 @@ export const devicesView = {
             <div class="device-art">${art}</div>
             <span class="status"><span class="dot${d.asleep ? ' asleep' : ''}"></span>${deviceStatus(d)}</span>
           </a>
-          ${shortcuts(d, active, base)}
+          ${shortcuts(d, active, base, '/devices')}
         </div>`;
     };
 
