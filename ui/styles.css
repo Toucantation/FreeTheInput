@@ -401,6 +401,11 @@ button.github-link { width: 100%; font: inherit; font-size: 14px; font-weight: 6
 .catalog-list .option { min-height: 52px; padding: 8px 12px; }
 .catalog-list .option[aria-current="true"] { border-color: var(--accent); background: var(--raised); }
 .catalog-list .on { color: var(--accent); font-weight: 600; }
+.sketch { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+@media (max-width: 1000px) { .sketch { grid-template-columns: 1fr; } }
+.sketch-canvas { width: 100%; max-height: 62vh; object-fit: contain; border-radius: 10px; background: #0b0e14; touch-action: none; }
+.sketch .option[aria-current="true"] { border-color: var(--accent); background: var(--raised); }
+.sketch .on { color: var(--accent); font-weight: 600; }
 .view-only .mouse-label { width: 136px; padding: 2px 8px; border-radius: 7px; cursor: default; }
 .view-only .mouse-label .n { color: var(--text-soft); line-height: 16px; }
 .view-only .mouse-label:hover { border-color: var(--line); }

@@ -1,0 +1,505 @@
+// @ts-check
+// Make a drawing of your mouse: from a photo taken straight above, FreeTheInput
+// finds the mouse's outline (tracer.js), cuts the left and right buttons from
+// it, and the user shows where the other buttons are by pressing each one and
+// clicking where it is. The drawing is kept in settings.mouseDrawings and used
+// in place of the general one; it can be saved as a file to send in.
+
+import { onMouseButton, saveMouseDrawing } from '../api.js';
+import { REPO } from '../dialogs.js';
+import { DEFAULT_MOUSE_BUTTONS } from '../model.js';
+import { OWN, drawingFor, pickKey, placeLabels } from '../mouseart.js';
+import { buildDrawing, buttonLines, trace, workingCopy } from '../tracer.js';
+import { esc, icon, toast } from '../ui.js';
+
+/** @typedef {import('../main.js').Ctx} Ctx */
+/** @typedef {import('../model.js').Device} Device */
+/** @typedef {[number, number, number, number]} Rect */
+
+const state = {
+  mouseId: '',
+  /** @type {HTMLImageElement | null} */
+  img: null,
+  /** @type {ReturnType<typeof workingCopy> | null} */
+  photo: null,
+  /** @type {import('../tracer.js').Trace | null} */
+  trace: null,
+  sensitivity: 50,
+  /** @type {Rect | null} */
+  box: null,
+  /** @type {{x: number, y: number, r: number, add: boolean}[]} */
+  strokes: [],
+  /** @type {'box' | 'add' | 'erase'} */
+  tool: 'box',
+  brush: 12,
+  /** Where the left and right buttons end, in % down the mouse. */
+  split: 42,
+  /** @type {Record<string, Rect>} Buttons placed on the photo, by button id. */
+  placed: {},
+  /** The button being placed (the next click or drag on the photo puts it there). */
+  picking: '',
+  /** The file the drawing was saved as, to send in. */
+  shared: '',
+  loading: false,
+};
+
+function reset() {
+  Object.assign(state, { img: null, photo: null, trace: null, sensitivity: 50, box: null, strokes: [], tool: 'box', brush: 12, split: 42, placed: {}, picking: '', shared: '', loading: false });
+}
+
+/** Whether this screen is open (pressing a mouse button then picks it). */
+let open = false;
+/** @type {Ctx | null} */
+let openCtx = null;
+onMouseButton((e) => {
+  if (!open || !openCtx || !e.down || !state.trace) return;
+  const { buttons } = mouseOf(openCtx);
+  if (e.button === 'left' || e.button === 'right' || !buttons.some((b) => b.id === e.button)) return;
+  state.picking = e.button;
+  openCtx.rerender();
+});
+
+/**
+ * The mouse this is for and its buttons (as Map Keybinds lists them).
+ * @param {Ctx} ctx
+ */
+function mouseOf(ctx) {
+  const mouse = ctx.devices.find((d) => d.id === ctx.query.get('mouse') && d.kind === 'mouse');
+  const buttons = mouse && mouse.buttons.length
+    ? mouse.buttons
+    : mouse && mouse.source === 'hid' ? DEFAULT_MOUSE_BUTTONS.filter((b) => b.id !== 'dpi') : DEFAULT_MOUSE_BUTTONS;
+  return { mouse, buttons };
+}
+
+/**
+ * The drawing's number for a button (buttonN), the other way round from
+ * mouseart's slotId: left 0, right 1, wheel 2, back 3, forward 4, G6 5…
+ * @param {string} id
+ * @param {string[]} ids  All the mouse's button ids.
+ */
+export function slotOf(id, ids) {
+  const fixed = ['left', 'right', 'middle', 'side_back', 'side_front'].indexOf(id);
+  if (fixed >= 0) return fixed;
+  if (id === 'dpi' && !ids.includes('g6')) return 5;
+  const g = /^g(\d+)$/.exec(id);
+  if (g && Number(g[1]) >= 6) return Number(g[1]) - 1;
+  // Anything else gets a number no G-key uses.
+  return 40 + Math.max(0, ids.indexOf(id));
+}
+
+function retrace() {
+  if (!state.photo) return;
+  state.trace = trace(state.photo, { sensitivity: state.sensitivity, box: state.box, strokes: state.strokes });
+}
+
+/**
+ * The drawing for what's on screen.
+ * @param {Ctx} ctx
+ */
+function drawing(ctx) {
+  const t = state.trace;
+  if (!t || t.outline.length < 8) return '';
+  const { mouse, buttons } = mouseOf(ctx);
+  const ids = buttons.map((b) => b.id);
+  const label = (/** @type {string} */ id, /** @type {string} */ fallback) => (buttons.find((b) => b.id === id) || { label: fallback }).label;
+  return buildDrawing(t, {
+    name: mouse ? mouse.name : 'My mouse',
+    split: state.split / 100,
+    leftLabel: label('left', 'Left button'),
+    rightLabel: label('right', 'Right button'),
+    placed: Object.entries(state.placed)
+      .filter(([id]) => ids.includes(id))
+      .map(([id, rect]) => ({ n: slotOf(id, ids), label: label(id, id), rect })),
+  });
+}
+
+/**
+ * How big a button is when it's placed with a click (not dragged), from
+ * the size of the mouse.
+ * @param {string} id
+ */
+function defaultSize(id) {
+  const t = /** @type {import('../tracer.js').Trace} */ (state.trace);
+  const bw = Math.max(20, t.bounds[2] - t.bounds[0]);
+  const bh = Math.max(20, t.bounds[3] - t.bounds[1]);
+  if (id === 'middle') return [bw * 0.1, bh * 0.17];
+  if (id.startsWith('side')) return [bw * 0.06, bh * 0.12];
+  return [bw * 0.08, bh * 0.07];
+}
+
+/** The tips for taking the photo. */
+const TIPS = `
+  <ul class="muted small" style="margin:0;padding-left:18px;line-height:1.6">
+    <li>From straight above, with the whole mouse in the photo.</li>
+    <li>On something plain that's lighter or darker than the mouse (a sheet of paper works for a dark mouse).</li>
+    <li>The cable can stay; it's cut off.</li>
+  </ul>`;
+
+/** @type {import('../main.js').View} */
+export const sketchView = {
+  nav: 'devices',
+
+  render(ctx) {
+    const { mouse, buttons } = mouseOf(ctx);
+    if (ctx.query.get('mouse') !== state.mouseId) {
+      reset();
+      state.mouseId = ctx.query.get('mouse') || '';
+    }
+    const back = ctx.query.get('back') || '#/devices';
+    const head = `
+      <div class="row wrap gap-16">
+        <a class="btn small" href="${esc(back)}">${icon('back', 18)} Back</a>
+        <h1 id="sketch-h">Make a drawing of your mouse</h1>
+      </div>`;
+    if (!mouse) {
+      return `<section class="stack gap-20" aria-labelledby="sketch-h">${head}<div class="empty">Connect the mouse first, then open this from Map Keybinds.</div></section>`;
+    }
+    const key = pickKey(mouse);
+    const hasOwn = (drawingFor(mouse, ctx.store.settings.mouseModels) || '').startsWith(OWN);
+    const ownNote = hasOwn
+      ? `<div class="notice row wrap gap-12" style="align-items:center"><span class="grow">Map Keybinds shows the drawing you made of this mouse. A new one replaces it.</span><button type="button" class="btn small" data-action="sketch-forget" data-value="${esc(key)}">Go back to the usual drawing</button></div>`
+      : '';
+    const picker = `
+      <label class="btn ${state.photo ? 'small' : 'primary'}" style="cursor:pointer">
+        ${state.photo ? 'Use another photo' : 'Choose a photo'}
+        <input type="file" accept="image/png,image/jpeg,image/webp,image/bmp" data-change="sketch-photo" style="display:none">
+      </label>`;
+
+    if (!state.photo) {
+      return `
+        <section class="stack gap-20" aria-labelledby="sketch-h">
+          ${head}
+          ${ownNote}
+          <section class="card stack gap-16" style="max-width:640px">
+            <p style="margin:0">Your <b>${esc(mouse.name)}</b> has no drawing yet. Choose a photo of it and FreeTheInput draws its outline, in the same style as the others. The photo stays on this computer: only the drawing is kept.</p>
+            ${TIPS}
+            <div class="row gap-12">${picker}${state.loading ? '<span class="muted" role="status">Reading the photo…</span>' : ''}</div>
+          </section>
+        </section>`;
+    }
+
+    const svg = drawing(ctx);
+    const ids = buttons.map((b) => b.id);
+    const labels = svg
+      ? [...svg.matchAll(/id="button(\d+)-leader"[^>]*data-label="([^"]*)"/g)]
+          .map((m) => `<span class="mouse-label" data-n="${m[1]}" hidden><span class="n">${m[2]}</span></span>`)
+          .join('')
+      : '';
+    const rows = buttons
+      .map((b) => {
+        if (b.id === 'left' || b.id === 'right') {
+          return `<div class="option" aria-disabled="true"><span class="grow"><span class="title">${esc(b.label)}</span><span class="sub">Cut from the outline</span></span></div>`;
+        }
+        const placed = !!state.placed[b.id];
+        const picking = state.picking === b.id;
+        return `
+          <div class="option" ${picking ? 'aria-current="true"' : ''}>
+            <span class="grow"><span class="title">${esc(b.label)}</span><span class="sub">${picking ? '<b class="on">Now click or drag where it is on the photo</b>' : placed ? 'Placed' : 'Not placed'}</span></span>
+            <button type="button" class="btn small" data-action="sketch-pick" data-value="${esc(b.id)}">${picking ? 'Cancel' : placed ? 'Move' : 'Place'}</button>
+            ${placed ? `<button type="button" class="btn small" data-action="sketch-unplace" data-value="${esc(b.id)}" aria-label="Take ${esc(b.label)} off the drawing">${icon('close', 16)}</button>` : ''}
+          </div>`;
+      })
+      .join('');
+    const tool = (/** @type {string} */ id, /** @type {string} */ text) =>
+      `<button type="button" role="radio" aria-checked="${state.tool === id && !state.picking}" data-action="sketch-tool" data-value="${id}">${text}</button>`;
+    const issue = `${REPO}/issues/new?title=${encodeURIComponent(`Mouse drawing: ${mouse.name}`)}&body=${encodeURIComponent(
+      `A drawing of my ${mouse.name}${mouse.usbId ? ` (USB id ${mouse.usbId})` : ''}, made in FreeTheInput from a photo.\n\nThe file is attached: drag ${state.shared || 'the .svg file'} into this box.`,
+    )}`;
+
+    return `
+      <section class="stack gap-20" aria-labelledby="sketch-h">
+        ${head}
+        ${ownNote}
+        <div class="sketch">
+          <section class="card stack gap-12" aria-labelledby="outline-h">
+            <div class="card-head"><h2 id="outline-h">1. Outline</h2>${picker}</div>
+            <p class="muted small" style="margin:0">${state.picking
+              ? 'Click where the button is, or drag a box over it.'
+              : state.tool === 'box'
+                ? 'Not quite right? Drag a box around just the mouse, move the slider, or draw on the photo to add or take away.'
+                : state.tool === 'add' ? 'Paint over parts of the mouse the outline missed.' : 'Paint over parts that aren\'t the mouse.'}</p>
+            <canvas id="sketch-canvas" class="sketch-canvas" width="${state.photo.w}" height="${state.photo.h}" aria-label="Your photo with the outline found"></canvas>
+            <div class="row wrap gap-16" style="align-items:center">
+              <div class="seg" role="radiogroup" aria-label="Draw on the photo">${tool('box', 'Box')}${tool('add', 'Add')}${tool('erase', 'Erase')}</div>
+              ${state.tool !== 'box' ? `<label class="row gap-8 small" style="align-items:center">Brush <input type="range" min="4" max="40" value="${state.brush}" data-change="sketch-brush" style="width:100px;accent-color:var(--accent)"></label>` : ''}
+              <button type="button" class="btn small" data-action="sketch-undo" ${state.strokes.length || state.box ? '' : 'disabled'}>Undo</button>
+            </div>
+            <label class="row gap-12 small" style="align-items:center">Sensitivity
+              <input type="range" min="0" max="100" value="${state.sensitivity}" data-change="sketch-sensitivity" style="flex:1;accent-color:var(--accent)" aria-label="Sensitivity: higher finds fainter edges">
+            </label>
+          </section>
+          <section class="card stack gap-12" aria-labelledby="drawing-h">
+            <div class="card-head"><h2 id="drawing-h">2. Buttons</h2></div>
+            <p class="muted small" style="margin:0">Press a button on your mouse, or choose it below, then click where it is on the photo.</p>
+            ${svg ? `<div class="mouse-art view-only sketch-art">${svg}${labels}</div>` : '<div class="empty">No outline found. Try the slider, or drag a box around the mouse.</div>'}
+            <label class="row gap-12 small" style="align-items:center">Left and right buttons end
+              <input type="range" min="15" max="75" value="${state.split}" data-change="sketch-split" style="flex:1;accent-color:var(--accent)">
+            </label>
+            <div class="stack gap-8">${rows}</div>
+            <div class="row wrap gap-12">
+              <button type="button" class="btn primary" data-action="sketch-save" data-value="${esc(key)}" ${svg ? '' : 'disabled'}>Use this drawing</button>
+              <button type="button" class="btn" data-action="sketch-share" ${svg ? '' : 'disabled'}>Share this drawing</button>
+            </div>
+            ${state.shared
+              ? `<div class="notice">Saved as <b>${esc(state.shared)}</b> (its folder is open). To send it in for everyone with this mouse, <a data-external href="${esc(issue)}">open a GitHub issue</a> and drag the file in. It's checked, then added in an update.</div>`
+              : '<p class="muted small" style="margin:0">Sharing sends only the drawing, never the photo, so everyone with this mouse can get it in an update.</p>'}
+          </section>
+        </div>
+      </section>`;
+  },
+
+  mount(root, ctx) {
+    open = true;
+    openCtx = ctx;
+    const canvas = root.querySelector('#sketch-canvas');
+    const lay = () => placeLabels(root, 110);
+    lay();
+    window.addEventListener('resize', lay);
+    const cleanup = () => {
+      open = false;
+      window.removeEventListener('resize', lay);
+    };
+    if (!(canvas instanceof HTMLCanvasElement) || !state.img || !state.photo) return cleanup;
+    const g = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
+    const { w, h } = state.photo;
+    const scale = Math.max(w, h) / 560;
+
+    /** @param {(() => void)} [extra] */
+    const draw = (extra) => {
+      if (!state.img) return;
+      g.clearRect(0, 0, w, h);
+      g.drawImage(state.img, 0, 0, w, h);
+      const t = state.trace;
+      if (t && t.outline.length > 2) {
+        // Dim what isn't the mouse, so the outline stands out.
+        g.save();
+        g.fillStyle = 'rgba(8, 10, 16, 0.55)';
+        g.beginPath();
+        g.rect(0, 0, w, h);
+        t.outline.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+        g.closePath();
+        g.fill('evenodd');
+        g.strokeStyle = '#2ee6d6';
+        g.lineWidth = 2.5 * scale;
+        g.beginPath();
+        t.outline.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+        g.closePath();
+        g.stroke();
+        // Where the left and right buttons end, and the gap between them.
+        const { splitY, gap } = buttonLines(t, { name: '', split: state.split / 100, leftLabel: '', rightLabel: '', placed: state.placed.middle ? [{ n: 2, label: '', rect: state.placed.middle }] : [] });
+        g.setLineDash([6 * scale, 5 * scale]);
+        g.strokeStyle = 'rgba(255, 176, 32, 0.9)';
+        g.lineWidth = 1.5 * scale;
+        g.beginPath();
+        g.moveTo(t.bounds[0], splitY);
+        g.lineTo(t.bounds[2], splitY);
+        for (const x of gap) {
+          g.moveTo(x, t.bounds[1]);
+          g.lineTo(x, splitY);
+        }
+        g.stroke();
+        g.restore();
+      }
+      g.save();
+      for (const [id, [x0, y0, x1, y1]] of Object.entries(state.placed)) {
+        g.strokeStyle = id === state.picking ? '#ffb020' : '#c6f432';
+        g.lineWidth = 2 * scale;
+        g.strokeRect(x0, y0, x1 - x0, y1 - y0);
+      }
+      if (state.box) {
+        g.setLineDash([8 * scale, 6 * scale]);
+        g.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+        g.lineWidth = 1.5 * scale;
+        g.strokeRect(state.box[0], state.box[1], state.box[2] - state.box[0], state.box[3] - state.box[1]);
+      }
+      g.restore();
+      if (extra) extra();
+    };
+    draw();
+    canvas.style.cursor = state.picking || state.tool === 'box' ? 'crosshair' : 'cell';
+
+    const at = (/** @type {PointerEvent} */ e) => {
+      const r = canvas.getBoundingClientRect();
+      return [((e.clientX - r.left) / r.width) * w, ((e.clientY - r.top) / r.height) * h];
+    };
+    /** @type {number[] | null} */
+    let start = null;
+    /** @type {{x: number, y: number, r: number, add: boolean}[]} */
+    let painting = [];
+    const brush = () => state.brush * scale;
+    /** @param {PointerEvent} e */
+    const down = (e) => {
+      if (e.button !== 0) return;
+      canvas.setPointerCapture(e.pointerId);
+      start = at(e);
+      painting = [];
+      if (!state.picking && state.tool !== 'box') painting.push({ x: start[0], y: start[1], r: brush(), add: state.tool === 'add' });
+    };
+    /** @param {PointerEvent} e */
+    const move = (e) => {
+      if (!start) return;
+      const [x, y] = at(e);
+      const s = /** @type {number[]} */ (start);
+      if (state.picking || state.tool === 'box') {
+        draw(() => {
+          g.save();
+          g.setLineDash([6 * scale, 4 * scale]);
+          g.strokeStyle = state.picking ? '#ffb020' : '#ffffff';
+          g.lineWidth = 2 * scale;
+          g.strokeRect(Math.min(s[0], x), Math.min(s[1], y), Math.abs(x - s[0]), Math.abs(y - s[1]));
+          g.restore();
+        });
+      } else {
+        painting.push({ x, y, r: brush(), add: state.tool === 'add' });
+        g.fillStyle = state.tool === 'add' ? 'rgba(46, 230, 214, 0.45)' : 'rgba(255, 59, 92, 0.45)';
+        g.beginPath();
+        g.arc(x, y, brush(), 0, Math.PI * 2);
+        g.fill();
+      }
+    };
+    /** @param {PointerEvent} e */
+    const up = (e) => {
+      if (!start) return;
+      const [x, y] = at(e);
+      const [sx, sy] = start;
+      start = null;
+      /** @type {Rect} */
+      const rect = [Math.min(sx, x), Math.min(sy, y), Math.max(sx, x), Math.max(sy, y)];
+      const dragged = rect[2] - rect[0] > 6 * scale && rect[3] - rect[1] > 6 * scale;
+      if (state.picking) {
+        if (!state.trace) return;
+        const [bw, bh] = defaultSize(state.picking);
+        state.placed = { ...state.placed, [state.picking]: dragged ? rect : [x - bw / 2, y - bh / 2, x + bw / 2, y + bh / 2] };
+        state.picking = '';
+        ctx.rerender();
+        return;
+      }
+      if (state.tool === 'box') {
+        if (!dragged) return;
+        state.box = rect;
+      } else {
+        state.strokes = [...state.strokes, ...painting];
+      }
+      retrace();
+      ctx.rerender();
+    };
+    canvas.addEventListener('pointerdown', down);
+    canvas.addEventListener('pointermove', move);
+    canvas.addEventListener('pointerup', up);
+    canvas.addEventListener('pointercancel', () => {
+      start = null;
+      draw();
+    });
+    return cleanup;
+  },
+
+  leave() {
+    open = false;
+    reset();
+    state.mouseId = '';
+  },
+
+  actions: {
+    'sketch-photo'(el, ctx) {
+      const input = /** @type {HTMLInputElement} */ (el);
+      const file = input.files && input.files[0];
+      if (!file) return;
+      if (file.size > 40 * 1024 * 1024) {
+        toast('That photo is too big (over 40 MB).', 'error');
+        return;
+      }
+      state.loading = true;
+      ctx.rerender();
+      const reader = new FileReader();
+      reader.onload = async () => {
+        const img = new Image();
+        img.src = String(reader.result);
+        try {
+          await img.decode();
+        } catch {
+          state.loading = false;
+          toast("Couldn't read that photo. Try a PNG or JPEG.", 'error');
+          ctx.rerender();
+          return;
+        }
+        const keep = state.mouseId;
+        reset();
+        state.mouseId = keep;
+        state.img = img;
+        state.photo = workingCopy(img);
+        retrace();
+        ctx.rerender();
+      };
+      reader.readAsDataURL(file);
+    },
+    'sketch-tool'(el, ctx) {
+      state.tool = /** @type {'box' | 'add' | 'erase'} */ (el.dataset.value);
+      state.picking = '';
+      ctx.rerender();
+    },
+    'sketch-brush'(el, ctx) {
+      state.brush = Number(/** @type {HTMLInputElement} */ (el).value);
+      ctx.rerender();
+    },
+    'sketch-sensitivity'(el, ctx) {
+      state.sensitivity = Number(/** @type {HTMLInputElement} */ (el).value);
+      retrace();
+      ctx.rerender();
+    },
+    'sketch-split'(el, ctx) {
+      state.split = Number(/** @type {HTMLInputElement} */ (el).value);
+      ctx.rerender();
+    },
+    'sketch-undo'(_el, ctx) {
+      // The last brush stroke goes first (a stroke is many dabs: back to
+      // where the tool or the size last changed), then the box.
+      if (state.strokes.length) {
+        const last = state.strokes[state.strokes.length - 1];
+        let i = state.strokes.length - 1;
+        while (i > 0 && state.strokes[i - 1].add === last.add && state.strokes[i - 1].r === last.r && Math.hypot(state.strokes[i - 1].x - state.strokes[i].x, state.strokes[i - 1].y - state.strokes[i].y) < last.r * 3) i--;
+        state.strokes = state.strokes.slice(0, i);
+      } else {
+        state.box = null;
+      }
+      retrace();
+      ctx.rerender();
+    },
+    'sketch-pick'(el, ctx) {
+      const id = el.dataset.value || '';
+      state.picking = state.picking === id ? '' : id;
+      ctx.rerender();
+    },
+    'sketch-unplace'(el, ctx) {
+      const placed = { ...state.placed };
+      delete placed[el.dataset.value || ''];
+      state.placed = placed;
+      ctx.rerender();
+    },
+    async 'sketch-save'(el, ctx) {
+      const svg = drawing(ctx);
+      const key = el.dataset.value;
+      if (!svg || !key) return;
+      ctx.store.settings.mouseDrawings = { ...(ctx.store.settings.mouseDrawings || {}), [key]: svg };
+      await ctx.commit();
+      toast('Saved. Map Keybinds shows your drawing now.');
+      ctx.go(ctx.query.get('back') || '#/devices');
+    },
+    async 'sketch-share'(_el, ctx) {
+      const svg = drawing(ctx);
+      const { mouse } = mouseOf(ctx);
+      if (!svg || !mouse) return;
+      try {
+        state.shared = await saveMouseDrawing(mouse.name, svg);
+        ctx.rerender();
+      } catch (err) {
+        toast(String(err), 'error');
+      }
+    },
+    async 'sketch-forget'(el, ctx) {
+      const own = { ...(ctx.store.settings.mouseDrawings || {}) };
+      delete own[el.dataset.value || ''];
+      ctx.store.settings.mouseDrawings = own;
+      await ctx.commit();
+    },
+  },
+};

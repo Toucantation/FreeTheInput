@@ -14,7 +14,7 @@ import {
   addKeyToLayout, editing, editorActions, editorCard, editorChanges, editorGkey, editorKey, leaveEditor, mountEditor, openEditor, savedLayout,
   sizePrompt, useKeyboard,
 } from './layout-editor.js';
-import { drawingButtons, drawingFor, drawingLabel, drawingSvg, isGeneral, markButtons, placeLabels, slotId, whenLoaded } from '../mouseart.js';
+import { OWN, drawingButtons, drawingFor, drawingLabel, drawingSvg, isGeneral, markButtons, placeLabels, slotId, whenLoaded } from '../mouseart.js';
 import { controllerSvg, esc, icon, infoTip, pageHeader, profileNav, rememberDevice, takeoverCard, toast, toggle } from '../ui.js';
 
 /** @typedef {import('../model.js').Profile} Profile */
@@ -589,7 +589,7 @@ export const keybindsView = {
           <div class="card-head"><h2 id="btns-h">Buttons</h2><span class="row wrap gap-12" style="align-items:center">${devicePicker(ctx, 'mouse')}<span class="muted small">Click a button or its label, or press it on your mouse</span></span></div>
           ${mouse && mouse.source === 'hid' ? `<div class="notice">Your ${esc(shortName(mouse.name))}${recognizedSummary(mouse) ? ` (${esc(recognizedSummary(mouse))})` : ''}: its right button, wheel click and side buttons can be changed, like on any mouse (Windows). The left button always clicks. Extra buttons beyond these need FreeTheInput to support this mouse.</div>` : ''}
           <div class="mouse-art" role="radiogroup" aria-labelledby="btns-h">${art.svg}${labels}</div>
-          ${isGeneral(art.file) && mouse && !mouse.simulated ? '<p class="muted small" style="margin:0;text-align:center">There\'s no drawing of this mouse yet, so this is a general one. <a href="#/mice">Browse mice</a></p>' : ''}
+          ${mouse && !mouse.simulated && (isGeneral(art.file) || art.file.startsWith(OWN)) ? `<p class="muted small" style="margin:0;text-align:center">${art.file.startsWith(OWN) ? 'This is the drawing you made of this mouse.' : 'There\'s no drawing of this mouse yet, so this is a general one.'} <a href="#/sketch?mouse=${encodeURIComponent(mouse.id)}&back=${encodeURIComponent(location.hash)}">${art.file.startsWith(OWN) ? 'Make it again' : 'Make one from a photo'}</a>${art.file.startsWith(OWN) ? '' : ' · <a href="#/mice">Browse mice</a>'}</p>` : ''}
           ${more.length ? `<div class="stack gap-8"><span class="eyebrow">More buttons</span><div class="rows-2">${moreRows}</div></div>` : ''}
         </section>`;
     } else if (device === 'mouse') {
