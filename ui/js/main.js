@@ -16,7 +16,8 @@ import { aboutView } from './views/about.js';
 import { sketchView } from './views/sketch.js';
 import { deviceView } from './views/device.js';
 import { addView } from './views/add.js';
-import { useOwnDrawings } from './mouseart.js';
+import { useFoundDrawings, useOwnDrawings } from './mouseart.js';
+import { autodraw } from './autodraw.js';
 
 /** @typedef {import('./model.js').Store} Store */
 /** @typedef {import('./model.js').Profile} Profile */
@@ -136,6 +137,8 @@ async function rescan(force = false) {
   }
   render();
   scheduleApply();
+  // Mice with no drawing: find a picture online (autodraw.js).
+  autodraw(ctx);
 }
 
 /** Sends the active profile to the devices, at most a few times a second. */
@@ -240,6 +243,7 @@ function findFocus(key) {
 
 function render() {
   useOwnDrawings(ctx.store && ctx.store.settings ? ctx.store.settings.mouseDrawings : {});
+  useFoundDrawings(ctx.store && ctx.store.settings ? ctx.store.settings.foundDrawings : {});
   const r = route();
   const sameScreen = r.view === currentView && JSON.stringify(r.params) === JSON.stringify(ctx.params);
   if (!sameScreen) {

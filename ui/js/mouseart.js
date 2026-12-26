@@ -28,6 +28,22 @@ let own = {};
 /** What drawingFor returns for a mouse's own drawing: this, then its key. */
 export const OWN = 'own:';
 
+/** Drawings FreeTheInput made by itself from photos found online (settings.foundDrawings), by pickKey. */
+/** @type {Record<string, string>} */
+let found = {};
+
+/** What drawingFor returns for a drawing found online: this, then its key. */
+export const FOUND = 'found:';
+
+/**
+ * Drawings FreeTheInput made by itself of mice it had none of; used only
+ * when there's no better one (own, picked, in the list).
+ * @param {Record<string, string> | undefined} drawings  settings.foundDrawings
+ */
+export function useFoundDrawings(drawings) {
+  found = drawings || {};
+}
+
 /**
  * The drawings people made of their own mice; they come before any other.
  * @param {Record<string, string> | undefined} drawings  settings.mouseDrawings
@@ -79,6 +95,12 @@ function loadIndex() {
         onReady();
       });
   }
+}
+
+/** Resolves once the list of mice has loaded (or failed to). */
+export function listReady() {
+  loadIndex();
+  return /** @type {Promise<void>} */ (indexLoading);
 }
 
 /** Words that don't tell mice apart. */
@@ -168,7 +190,8 @@ export function drawingFor(mouse, picks) {
   const byId = mouse.usbId && index.byUsbId[mouse.usbId.toLowerCase()];
   if (byId) return byId;
   const known = nameMatch(mouse.name);
-  return (known && index.byName[known]) || FALLBACK;
+  if (known && index.byName[known]) return index.byName[known];
+  return key && found[key] ? FOUND + key : FALLBACK;
 }
 
 /**
@@ -178,6 +201,7 @@ export function drawingFor(mouse, picks) {
  */
 export function drawingSvg(file) {
   if (file.startsWith(OWN)) return own[file.slice(OWN.length)] || '';
+  if (file.startsWith(FOUND)) return found[file.slice(FOUND.length)] || '';
   const have = svgs.get(file);
   if (have !== undefined) return have;
   if (!pending.has(file)) {

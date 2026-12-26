@@ -594,7 +594,8 @@ export const keybindsView = {
             ? `This is the drawing you made of this mouse. <a href="${`#/sketch?mouse=${encodeURIComponent(mouse.id)}&back=${encodeURIComponent(location.hash)}`}">Make it again</a>`
             : isGeneral(art.file)
               ? `There's no drawing of this mouse yet, so this is a general one. <a href="${`#/sketch?mouse=${encodeURIComponent(mouse.id)}&back=${encodeURIComponent(location.hash)}`}">Make one from a photo</a> · <a href="#/mice">Browse mice</a>`
-              : `Drawing not right? <a href="${`#/sketch?mouse=${encodeURIComponent(mouse.id)}&back=${encodeURIComponent(location.hash)}`}">Make your own from a photo</a>`}</p>` : ''}
+              : art.file.startsWith('found:') ? `FreeTheInput found a photo of this mouse online and drew it. Not right? <a href="${`#/sketch?mouse=${encodeURIComponent(mouse.id)}&back=${encodeURIComponent(location.hash)}`}">Make your own from a photo</a>`
+                : `Drawing not right? <a href="${`#/sketch?mouse=${encodeURIComponent(mouse.id)}&back=${encodeURIComponent(location.hash)}`}">Make your own from a photo</a>`}</p>` : ''}
           ${more.length ? `<div class="stack gap-8"><span class="eyebrow">More buttons</span><div class="rows-2">${moreRows}</div></div>` : ''}
         </section>`;
     } else if (device === 'mouse') {

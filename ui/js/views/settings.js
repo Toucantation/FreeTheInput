@@ -302,6 +302,14 @@ export const settingsView = {
 
           <div class="setting-row">
             <div class="stack gap-4">
+              <span class="label" id="lookup-l">Find pictures of new mice online</span>
+              <span class="muted small">A mouse FreeTheInput has no drawing of gets one by itself: it looks up photos of it online, traces the best one and shares the outline (never the photo), so the next person with that mouse gets it straight away. Only the mouse's name is sent.</span>
+            </div>
+            ${toggle({ action: 'lookup-online', checked: s.lookupOnline !== false, labelledBy: 'lookup-l' })}
+          </div>
+
+          <div class="setting-row">
+            <div class="stack gap-4">
               <span class="label" id="logi-l">Logitech devices (direct)</span>
               <span class="muted small">DPI, polling rate, buttons and G-keys for Logitech mice and keyboards over USB or their wireless receiver. Close Logitech G Hub while using this. Turning it off gives your mouse its own settings back.</span>
             </div>
@@ -649,6 +657,11 @@ export const settingsView = {
     async tray(_el, ctx) {
       ctx.store.settings.closeToTray = !ctx.store.settings.closeToTray;
       await ctx.commit();
+    },
+    async 'lookup-online'(_el, ctx) {
+      ctx.store.settings.lookupOnline = ctx.store.settings.lookupOnline === false;
+      await ctx.commit();
+      if (ctx.store.settings.lookupOnline) await ctx.rescan();
     },
     async 'gkey-fkeys'(_el, ctx) {
       ctx.store.settings.gkeysAsFkeys = ctx.store.settings.gkeysAsFkeys !== true;

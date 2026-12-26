@@ -112,6 +112,15 @@ pub struct AppSettings {
     /// drawing of your mouse"): the mouse's key (as in mouse_models) to the
     /// drawing's SVG. Only used by the UI.
     pub mouse_drawings: std::collections::BTreeMap<String, String>,
+    /// Drawings FreeTheInput made by itself of mice it had none of (photos
+    /// found online through the lookup service, lookup.rs): the mouse's key
+    /// to the drawing's SVG. Only used by the UI.
+    pub found_drawings: std::collections::BTreeMap<String, String>,
+    /// Find pictures of new mice online (the lookup service).
+    pub lookup_online: bool,
+    /// Mice already looked up online, by key, with when (seconds since
+    /// 1970): not looked up again for a while. Only used by the UI.
+    pub lookup_tried: std::collections::BTreeMap<String, u64>,
     /// Devices added by hand (Add mouse/keyboard/controller) because they
     /// weren't found: shown with the others. Only used by the UI.
     pub manual_devices: Vec<ManualDevice>,
@@ -179,6 +188,10 @@ pub const MAX_KEYBOARD_LAYOUTS: usize = 32;
 const MAX_MOUSE_MODELS: usize = 50;
 /// Drawings of people's own mice that are kept.
 const MAX_MOUSE_DRAWINGS: usize = 16;
+/// Drawings found online that are kept.
+const MAX_FOUND_DRAWINGS: usize = 32;
+/// Mice looked up online that are remembered.
+const MAX_LOOKUP_TRIED: usize = 64;
 /// Devices added by hand that are kept.
 const MAX_MANUAL_DEVICES: usize = 16;
 /// Hidden devices that are remembered.
@@ -242,6 +255,9 @@ impl Default for AppSettings {
             keyboard_layouts: std::collections::BTreeMap::new(),
             mouse_models: std::collections::BTreeMap::new(),
             mouse_drawings: std::collections::BTreeMap::new(),
+            found_drawings: std::collections::BTreeMap::new(),
+            lookup_online: true,
+            lookup_tried: std::collections::BTreeMap::new(),
             manual_devices: Vec::new(),
             hidden_devices: Vec::new(),
         }
@@ -250,7 +266,7 @@ impl Default for AppSettings {
 
 /// Whether a drawing someone made is a plain line drawing the UI can show:
 /// an <svg> of a sensible size with nothing that runs or loads anything.
-fn is_safe_drawing(svg: &str) -> bool {
+pub fn is_safe_drawing(svg: &str) -> bool {
     let lower = svg.to_ascii_lowercase();
     lower.starts_with("<svg")
         && lower.trim_end().ends_with("</svg>")
@@ -332,6 +348,24 @@ impl AppSettings {
             .retain(|k, v| (1..=200).contains(&k.len()) && is_safe_drawing(v));
         while self.mouse_drawings.len() > MAX_MOUSE_DRAWINGS {
             self.mouse_drawings.pop_last();
+        }
+        self.found_drawings
+            .retain(|k, v| (1..=200).contains(&k.len()) && is_safe_drawing(v));
+        while self.found_drawings.len() > MAX_FOUND_DRAWINGS {
+            self.found_drawings.pop_last();
+        }
+        self.lookup_tried
+            .retain(|k, _| (1..=200).contains(&k.len()));
+        while self.lookup_tried.len() > MAX_LOOKUP_TRIED {
+            // The oldest go first.
+            let oldest = self
+                .lookup_tried
+                .iter()
+                .min_by_key(|(_, t)| **t)
+                .map(|(k, _)| k.clone());
+            if let Some(k) = oldest {
+                self.lookup_tried.remove(&k);
+            }
         }
         let mut ids = std::collections::BTreeSet::new();
         self.manual_devices = std::mem::take(&mut self.manual_devices)
@@ -1094,6 +1128,30 @@ mod tests {
         // Settings saved before this was added.
         let old: AppSettings = serde_json::from_str("{}").unwrap();
         assert!(old.mouse_models.is_empty());
+    }
+
+    #[test]
+    fn drawings_found_online_are_kept_sensible() {
+        let good = r#"<svg viewBox="0 0 1 1"><g id="Device"><path id="body" d="M0 0Z"/></g></svg>"#;
+        let mut s = AppSettings::default();
+        assert!(s.lookup_online, "on unless turned off");
+        s.found_drawings
+            .insert("razer viper v3 pro".into(), good.into());
+        s.found_drawings
+            .insert("bad".into(), "<svg><script/></svg>".into());
+        for i in 0..100u64 {
+            s.lookup_tried.insert(format!("mouse {i}"), i);
+        }
+        s.normalize();
+        assert_eq!(
+            s.found_drawings.keys().collect::<Vec<_>>(),
+            ["razer viper v3 pro"]
+        );
+        assert_eq!(s.lookup_tried.len(), MAX_LOOKUP_TRIED);
+        // The newest are the ones kept.
+        assert!(s.lookup_tried.contains_key("mouse 99") && !s.lookup_tried.contains_key("mouse 0"));
+        let old: AppSettings = serde_json::from_str("{}").unwrap();
+        assert!(old.lookup_online && old.found_drawings.is_empty());
     }
 
     #[test]

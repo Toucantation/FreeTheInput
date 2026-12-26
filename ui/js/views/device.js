@@ -9,6 +9,7 @@ import { batteryBadge, controllerSvg, esc, icon } from '../ui.js';
 import { OWN, drawingButtons, drawingFor, drawingLabel, drawingSvg, isGeneral, markButtons, modelFor, pickKey, placeLabels, slotId, whenLoaded } from '../mouseart.js';
 import { layoutKeys } from '../keyboard-layout.js';
 import { deviceArt, deviceStatus, shortcuts } from './devices.js';
+import { isFound, notMyMouse, status as lookupStatus } from '../autodraw.js';
 
 /** @typedef {import('../model.js').Device} Device */
 /** @typedef {import('../main.js').Ctx} Ctx */
@@ -40,6 +41,8 @@ function mouseButtons(d) {
  */
 function drawingSource(ctx, d, file) {
   if (file.startsWith(OWN)) return 'The drawing you made of this mouse.';
+  if (isFound(file)) return 'FreeTheInput found a photo of this mouse online and drew it.';
+  if (lookupStatus.get(pickKey(d)) === 'finding') return `Finding a picture of your ${esc(d.name)}…`;
   const found = modelFor(d, ctx.store.settings.mouseModels);
   if (found && found.picked) return `The drawing of the <b>${esc(found.model.name)}</b>, which you chose.`;
   if (found && !isGeneral(file)) return `The drawing of the <b>${esc(found.model.name)}</b>.`;
@@ -80,6 +83,7 @@ function pictureCard(ctx, d, back, setup) {
           <a class="btn small ${file && isGeneral(file) ? 'primary' : ''}" href="${sketch}">${own ? 'Make it again' : 'Make your own from a photo'}</a>
           <a class="btn small" href="#/mice">${found && found.picked ? 'Choose another model' : 'Choose its model from the list'}</a>
           ${own ? `<button type="button" class="btn small" data-action="device-forget-drawing" data-value="${esc(pickKey(d))}">Go back to the usual drawing</button>` : ''}
+          ${isFound(file) ? `<button type="button" class="btn small" data-action="device-not-mine" data-value="${esc(d.id)}">This isn't my mouse</button>` : ''}
           ${found && found.picked && !own ? `<button type="button" class="btn small" data-action="device-forget-model" data-value="${esc(pickKey(d))}">Forget the chosen model</button>` : ''}
         </div>
       </section>`;
@@ -263,6 +267,10 @@ export const deviceView = {
       delete own[el.dataset.value || ''];
       ctx.store.settings.mouseDrawings = own;
       await ctx.commit();
+    },
+    async 'device-not-mine'(el, ctx) {
+      const d = ctx.devices.find((x) => x.id === el.dataset.value);
+      if (d) await notMyMouse(ctx, d);
     },
     async 'device-forget-model'(el, ctx) {
       const picks = { ...(ctx.store.settings.mouseModels || {}) };

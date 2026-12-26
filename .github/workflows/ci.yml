@@ -21,6 +21,8 @@ jobs:
           node-version: 22
       - name: Type-check ui/js
         run: npx --yes -p typescript@5 tsc -p ui/jsconfig.json
+      - name: Test the lookup service
+        run: node tools/lookup-worker/test.mjs
 
   rust:
     name: Test & build (${{ matrix.os }})
@@ -185,6 +187,8 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ steps.testver.outputs.args && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ steps.testver.outputs.args && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+          # The lookup service's address (repo variable; tools/lookup-worker).
+          FTI_LOOKUP_URL: ${{ vars.FTI_LOOKUP_URL }}
           CARGO_PROFILE_RELEASE_STRIP: ${{ runner.os == 'Windows' && 'none' || 'symbols' }}
           CARGO_PROFILE_RELEASE_DEBUG: ${{ runner.os == 'Windows' && 'line-tables-only' || 'false' }}
 

@@ -236,6 +236,37 @@ pub async fn fetch_image(url: String) -> Result<tauri::ipc::Response, String> {
         .map(tauri::ipc::Response::new)
 }
 
+/// Whether this build can find pictures of new mice online.
+#[tauri::command]
+pub fn lookup_available() -> bool {
+    crate::lookup::address().is_some()
+}
+
+/// A drawing another FreeTheInput already made of this mouse (the lookup
+/// service), if there's one.
+#[tauri::command]
+pub async fn lookup_outline(name: String) -> Result<Option<String>, String> {
+    crate::lookup::outline(&name).await
+}
+
+/// Photos of this mouse to trace (the lookup service).
+#[tauri::command]
+pub async fn lookup_photos(name: String) -> Result<Vec<Vec<String>>, String> {
+    crate::lookup::photos(&name).await
+}
+
+/// Shares a drawing made from a photo found online.
+#[tauri::command]
+pub async fn lookup_share(name: String, svg: String, photo: String) -> Result<(), String> {
+    crate::lookup::share(&name, &svg, &photo).await
+}
+
+/// Reports a drawing found online as not this mouse.
+#[tauri::command]
+pub async fn lookup_report(name: String, photo: String) -> Result<(), String> {
+    crate::lookup::report(&name, &photo).await
+}
+
 #[tauri::command]
 pub fn app_info(app: tauri::AppHandle, state: State<'_, AppState>) -> AppInfo {
     AppInfo {
