@@ -149,7 +149,7 @@
 
 /**
  * A mouse without a drawing, as the sketch service knows it.
- * @typedef {{device: number, sketch: number, status: string, votes: number, answer: string, answered: number, checked: number, svg: string, photo: string}} SketchPrompt
+ * @typedef {{device: number, sketch: number, status: string, votes: number, answer: string, answered: number, checked: number, svg: string}} SketchPrompt
  */
 
 /**

@@ -6,23 +6,28 @@
 //
 //   POST /device  {install, name, usb, can}   logs the device for this user;
 //                 answers with its sketch (approved or draft) and status
-//   POST /answer  {install, device, answer, sketch?, svg?, photo?, reason?}
+//   POST /answer  {install, device, answer, sketch?, svg?, reason?}
 //                 the user's answer to the prompt: shown / good / wrong / not_now
 //   GET  /photos?name=…   top-down photos to trace (Brave image search; the
 //                 key stays here), until someone's FreeTheInput has drawn it
+//   POST /note    {install, name, note: 'no_good_photo'}  none of the photos
+//                 was good enough, so the mouse isn't searched for again
+//
+// Search results are never stored (Brave's terms allow only brief keeping):
+// they go straight to the app, which keeps them in memory while it traces.
+// Only our own notes are kept (search_notes: no good photo, rejected, the
+// day's searches ran out).
 //
 // Stored: device names, USB IDs, what FreeTheInput can change on them,
-// answers, sketches, photo addresses and FreeTheInput's random install ID.
+// answers, sketches, search notes and FreeTheInput's random install ID.
 // Nothing else about the user. Addresses only count requests: a salted
 // hash that changes every day, deleted the day after.
 //
 // Bindings: D1 database DB; secrets BRAVE_API_KEY and IP_SALT.
 
 /** Requests one address may make a day, and new searches in all (the free search plan). */
-const PER_IP_DAY = { device: 200, answer: 100, photos: 20 };
+const PER_IP_DAY = { device: 200, answer: 100, photos: 20, note: 50 };
 const ALL_PHOTOS_DAY = 30;
-/** How long search results are kept (seconds). */
-const PHOTOS_TTL = 60 * 60 * 24 * 30;
 const MAX_SVG = 64 * 1024;
 /** "Looks good" votes from different users that approve a draft. */
 const VOTES_TO_APPROVE = 3;
@@ -39,6 +44,7 @@ export default {
       if (req.method === 'POST' && url.pathname === '/device') return await device(env, await body(req), ip);
       if (req.method === 'POST' && url.pathname === '/answer') return await answer(env, await body(req), ip);
       if (req.method === 'GET' && url.pathname === '/photos') return await photos(env, url, ip);
+      if (req.method === 'POST' && url.pathname === '/note') return await note(env, await body(req), ip);
       if (url.pathname === '/') return json({ service: 'FreeTheInput lookup', ok: true });
       return json({ error: 'Not found' }, 404);
     } catch (err) {
@@ -107,12 +113,6 @@ function safeDrawing(svg) {
   if (['<script', '<image', '<foreignobject', 'href', 'url(', '<!', 'javascript:'].some((b) => lower.includes(b))) return false;
   if (lower.split(/\s+/).some((w) => w.startsWith('on') && w.includes('='))) return false;
   return lower.includes('id="device"') && lower.includes('id="body"');
-}
-
-/** A photo address, or null. @param {unknown} u */
-function photoUrl(u) {
-  const v = String(u || '');
-  return /^https:\/\/\S{1,1990}$/.test(v) ? v : null;
 }
 
 /** @param {string} s */
@@ -224,13 +224,13 @@ function settle(env, sketchId) {
  * Saves a sketch this user's FreeTheInput made as the device's current one
  * (a draft, or flagged when they said something's wrong). Null if the
  * device already has one: the first saved wins.
- * @param {{DB: D1Database}} env @param {number} deviceId @param {string} svg @param {string|null} photo @param {'draft'|'flagged'} status
+ * @param {{DB: D1Database}} env @param {number} deviceId @param {string} svg @param {'draft'|'flagged'} status
  */
-async function newSketch(env, deviceId, svg, photo, status) {
+async function newSketch(env, deviceId, svg, status) {
   try {
     const row = await env.DB.prepare(
-      'INSERT INTO sketches (device_id, svg, photo_url, status, created_at) VALUES (?1, ?2, ?3, ?4, ?5) RETURNING id',
-    ).bind(deviceId, svg, photo, status, now()).first();
+      'INSERT INTO sketches (device_id, svg, status, created_at) VALUES (?1, ?2, ?3, ?4) RETURNING id',
+    ).bind(deviceId, svg, status, now()).first();
     return row ? Number(row.id) : null;
   } catch {
     // one_current_sketch: someone else's was saved first.
@@ -274,7 +274,7 @@ async function answer(env, b, ip) {
     // The first answer about a sketch this user's FreeTheInput just made:
     // it becomes the shared one (a draft with their vote, or flagged).
     if (!safeDrawing(b.svg)) return json({ error: 'Not a drawing FreeTheInput made' }, 400);
-    sketchId = await newSketch(env, deviceId, b.svg, photoUrl(b.photo), kind === 'good' ? 'draft' : 'flagged');
+    sketchId = await newSketch(env, deviceId, b.svg, kind === 'good' ? 'draft' : 'flagged');
     if (!sketchId) return json({ ...(await state(env, deviceId, install)), conflict: true });
   } else if (current && current.status === 'flagged' && kind === 'good') {
     // Stopped for review: no more votes.
@@ -296,37 +296,60 @@ async function answer(env, b, ip) {
   return json(await state(env, deviceId, install));
 }
 
-/** GET /photos?name=…: photos to trace (Brave's copy first, the original as a spare). */
+/**
+ * Saves one of our notes about searching for this name (never a search
+ * result). @param {{DB: D1Database}} env @param {string} key @param {'no_good_photo'|'rejected'|'limit_reached'} note
+ */
+function setNote(env, key, note) {
+  return env.DB.prepare(
+    `INSERT INTO search_notes (name_slug, note, updated_at) VALUES (?1, ?2, ?3)
+     ON CONFLICT (name_slug) DO UPDATE SET note = excluded.note, updated_at = excluded.updated_at`,
+  ).bind(key, note, now()).run();
+}
+
+/**
+ * GET /photos?name=…: photos to trace (Brave's copy first, the original as
+ * a spare), searched for now and passed on, never stored. A name with a
+ * note of no good photo, or a rejected sketch, isn't searched again; when
+ * the day's 30 searches have run out the mouse goes on the review list.
+ */
 async function photos(env, url, ip) {
   const name = String(url.searchParams.get('name') || '').slice(0, 100);
   const key = slug(name);
   if (!specific(key)) return json({ photos: [], note: 'name too general' });
-  const row = await env.DB.prepare('SELECT photos, rejected, created_at FROM photo_cache WHERE name_slug = ?1').bind(key).first();
-  /** @type {string[][]} */
-  let list;
-  const rejected = new Set(JSON.parse(row ? String(row.rejected) : '[]'));
-  if (row && now() - Number(row.created_at) < PHOTOS_TTL) {
-    list = JSON.parse(String(row.photos));
-  } else {
-    if (!env.BRAVE_API_KEY) return json({ photos: [], note: 'no search key' });
-    if (!(await allowed(env, 'photos', ip, PER_IP_DAY.photos))) return json({ error: 'Too many searches today' }, 429);
-    if (!(await allowed(env, 'photos-all', 'all', ALL_PHOTOS_DAY))) return json({ error: 'Search limit reached for today' }, 429);
-    const q = new URL('https://api.search.brave.com/res/v1/images/search');
-    q.searchParams.set('q', `${name} mouse top view`);
-    q.searchParams.set('count', '20');
-    q.searchParams.set('safesearch', 'strict');
-    const r = await fetch(q, { headers: { Accept: 'application/json', 'X-Subscription-Token': env.BRAVE_API_KEY } });
-    if (!r.ok) return json({ error: `Search failed (${r.status})` }, 502);
-    const data = /** @type {{results?: {thumbnail?: {src?: string}, properties?: {url?: string}}[]}} */ (await r.json());
-    list = (data.results || [])
-      .map((x) => [x.thumbnail && x.thumbnail.src, x.properties && x.properties.url].filter((u) => typeof u === 'string' && /^https:\/\//.test(u)))
-      .filter((p) => p.length)
-      .slice(0, 12)
-      .map((p) => /** @type {string[]} */ (p));
-    await env.DB.prepare(
-      `INSERT INTO photo_cache (name_slug, photos, rejected, created_at) VALUES (?1, ?2, ?3, ?4)
-       ON CONFLICT (name_slug) DO UPDATE SET photos = excluded.photos, created_at = excluded.created_at`,
-    ).bind(key, JSON.stringify(list), JSON.stringify([...rejected]), now()).run();
+  const row = await env.DB.prepare('SELECT note FROM search_notes WHERE name_slug = ?1').bind(key).first();
+  if (row && row.note !== 'limit_reached') return json({ photos: [], note: row.note });
+  if (!env.BRAVE_API_KEY) return json({ photos: [], note: 'no search key' });
+  if (!(await allowed(env, 'photos', ip, PER_IP_DAY.photos))) return json({ error: 'Too many searches today' }, 429);
+  if (!(await allowed(env, 'photos-all', 'all', ALL_PHOTOS_DAY))) {
+    // Searched again on a later day (the app checks daily); Toucantation
+    // sees it on the review list meanwhile.
+    await setNote(env, key, 'limit_reached');
+    return json({ photos: [], note: 'limit_reached' });
   }
-  return json({ photos: list.filter((p) => !rejected.has(p[0])) });
+  const q = new URL('https://api.search.brave.com/res/v1/images/search');
+  q.searchParams.set('q', `${name} mouse top view`);
+  q.searchParams.set('count', '20');
+  q.searchParams.set('safesearch', 'strict');
+  const r = await fetch(q, { headers: { Accept: 'application/json', 'X-Subscription-Token': env.BRAVE_API_KEY } });
+  if (!r.ok) return json({ error: `Search failed (${r.status})` }, 502);
+  const data = /** @type {{results?: {thumbnail?: {src?: string}, properties?: {url?: string}}[]}} */ (await r.json());
+  const list = (data.results || [])
+    .map((x) => [x.thumbnail && x.thumbnail.src, x.properties && x.properties.url].filter((u) => typeof u === 'string' && /^https:\/\//.test(u)))
+    .filter((p) => p.length)
+    .slice(0, 12)
+    .map((p) => /** @type {string[]} */ (p));
+  if (list.length) await env.DB.prepare('DELETE FROM search_notes WHERE name_slug = ?1').bind(key).run();
+  else await setNote(env, key, 'no_good_photo');
+  return json({ photos: list });
+}
+
+/** POST /note: the app found none of the photos good enough to sketch. */
+async function note(env, b, ip) {
+  const install = installId(b.install);
+  const key = slug(String(b.name || '').slice(0, 100));
+  if (!install || !specific(key) || b.note !== 'no_good_photo') return json({ error: 'install, name and note needed' }, 400);
+  if (!(await allowed(env, 'note', ip, PER_IP_DAY.note))) return json({ error: 'Too many requests today' }, 429);
+  await setNote(env, key, 'no_good_photo');
+  return json({ ok: true });
 }

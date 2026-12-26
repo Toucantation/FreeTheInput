@@ -14,7 +14,7 @@
 // Toucantation's approval. Nothing is sent before the notice about it has
 // been shown (sketchprompt.js), or when it's turned off in Settings.
 
-import { fetchImage, lookupAnswer, lookupAvailable, lookupDevice, lookupPhotos } from './api.js';
+import { fetchImage, lookupAnswer, lookupAvailable, lookupDevice, lookupNote, lookupPhotos } from './api.js';
 import { DEFAULT_MOUSE_BUTTONS, isBasic } from './model.js';
 import { FOUND, drawingFor, isGeneral, listReady, pickKey, slotOf } from './mouseart.js';
 import { buildDrawing, scorePhoto, standardButtons, trace, workingCopy } from './tracer.js';
@@ -43,7 +43,7 @@ export const status = new Map();
 
 /**
  * A prompt to show: a sketch for one of the user's mice.
- * @typedef {{key: string, device: Device, svg: string, sketch: number | null, votes: number, made: boolean, photo: string}} PromptItem
+ * @typedef {{key: string, device: Device, svg: string, sketch: number | null, votes: number, made: boolean}} PromptItem
  */
 /** @type {PromptItem[]} */
 export const queue = [];
@@ -98,7 +98,7 @@ function installId(ctx) {
 
 /** @param {Ctx} ctx @param {string} key @returns {SketchPrompt} */
 function promptFor(ctx, key) {
-  return (ctx.store.settings.sketchPrompts || {})[key] || { device: 0, sketch: 0, status: '', votes: 0, answer: '', answered: 0, checked: 0, svg: '', photo: '' };
+  return (ctx.store.settings.sketchPrompts || {})[key] || { device: 0, sketch: 0, status: '', votes: 0, answer: '', answered: 0, checked: 0, svg: '' };
 }
 
 /** @param {Ctx} ctx @param {string} key @param {Partial<SketchPrompt>} change */
@@ -190,11 +190,11 @@ async function checkOne(ctx, d) {
   if (sk && sk.status === 'approved' && sk.svg) {
     // 1. Approved: used, for everyone, whatever they answered.
     useSketch(ctx, key, sk.svg);
-    savePrompt(ctx, key, { svg: '', photo: '' });
+    savePrompt(ctx, key, { svg: '' });
   } else if (sk && sk.status === 'draft' && sk.svg) {
     // 2. A draft: asked about it (not a new one).
     if (answer === 'good') useSketch(ctx, key, sk.svg);
-    else if (answer !== 'wrong' && ((answer !== 'not_now' && answer !== 'shown') || waited)) ask(ctx, { key, device: d, svg: sk.svg, sketch: sk.id, votes: sk.votes, made: false, photo: '' });
+    else if (answer !== 'wrong' && ((answer !== 'not_now' && answer !== 'shown') || waited)) ask(ctx, { key, device: d, svg: sk.svg, sketch: sk.id, votes: sk.votes, made: false });
   } else if (sk && sk.status === 'flagged') {
     // 3. Flagged: the general picture, unless they'd already accepted it
     // (kept until a fixed one is approved).
@@ -205,17 +205,17 @@ async function checkOne(ctx, d) {
     useSketch(ctx, key, null);
     if (answer === 'wrong' || ((answer === 'not_now' || answer === 'shown') && !waited)) return;
     if (before.svg) {
-      ask(ctx, { key, device: d, svg: before.svg, sketch: null, votes: 0, made: true, photo: before.photo });
+      ask(ctx, { key, device: d, svg: before.svg, sketch: null, votes: 0, made: true });
       return;
     }
     if (!st.searchable || !specificName(d.name)) return;
     status.set(key, 'finding');
     ctx.rerender();
     try {
-      const made = await makeSketch(d);
-      if (made) {
-        savePrompt(ctx, key, { svg: made.svg, photo: made.photo });
-        ask(ctx, { key, device: d, svg: made.svg, sketch: null, votes: 0, made: true, photo: made.photo });
+      const svg = await makeSketch(ctx, d);
+      if (svg) {
+        savePrompt(ctx, key, { svg });
+        ask(ctx, { key, device: d, svg, sketch: null, votes: 0, made: true });
       }
     } finally {
       if (status.get(key) === 'finding') status.delete(key);
@@ -243,11 +243,14 @@ function dataUrl(blob) {
 /**
  * A sketch from the best photo of a mouse found online, or null if none
  * is good enough. Every button it has is placed where mice usually have it.
+ * The photos and their addresses are only kept in memory while tracing
+ * (Brave's terms: search results aren't stored), never saved or sent.
+ * @param {Ctx} ctx
  * @param {Device} d
- * @returns {Promise<{svg: string, photo: string} | null>}
+ * @returns {Promise<string | null>}
  */
-async function makeSketch(d) {
-  /** @type {{t: import('./tracer.js').Trace, score: number, photo: string} | null} */
+async function makeSketch(ctx, d) {
+  /** @type {{t: import('./tracer.js').Trace, score: number} | null} */
   let best = null;
   for (const urls of (await lookupPhotos(d.name)).slice(0, MAX_PHOTOS)) {
     for (const url of urls) {
@@ -257,7 +260,7 @@ async function makeSketch(d) {
         await img.decode();
         const t = trace(workingCopy(img));
         const score = scorePhoto(t);
-        if (!best || score > best.score) best = { t, score, photo: urls[0] };
+        if (!best || score > best.score) best = { t, score };
         break;
       } catch {
         // This address didn't work: the photo's next one.
@@ -265,12 +268,18 @@ async function makeSketch(d) {
     }
     if (best && best.score >= 0.95) break;
   }
-  if (!best || best.score < GOOD_ENOUGH) return null;
+  if (!best) return null;
+  if (best.score < GOOD_ENOUGH) {
+    // Photos, but none good enough: noted, so nobody's FreeTheInput searches
+    // for this mouse again (Toucantation can draw it instead).
+    lookupNote(installId(ctx), d.name).catch(() => {});
+    return null;
+  }
   const buttons = buttonsOf(d);
   const ids = buttons.map((b) => b.id);
   const label = (/** @type {string} */ id, /** @type {string} */ or) => (buttons.find((b) => b.id === id) || { label: or }).label;
   const placed = standardButtons(best.t, buttons.map((b) => ({ id: b.id, n: slotOf(b.id, ids), label: b.label })));
-  return { svg: buildDrawing(best.t, { name: d.name, split: 0.42, leftLabel: label('left', 'Left button'), rightLabel: label('right', 'Right button'), placed }), photo: best.photo };
+  return buildDrawing(best.t, { name: d.name, split: 0.42, leftLabel: label('left', 'Left button'), rightLabel: label('right', 'Right button'), placed });
 }
 
 /**
@@ -297,21 +306,21 @@ export async function sendAnswer(ctx, item, kind, reason) {
     device: p.device,
     answer: kind,
     sketch: item.made ? null : item.sketch,
-    ...(item.made && kind !== 'shown' && kind !== 'not_now' ? { svg: item.svg, photo: item.photo || undefined } : {}),
+    ...(item.made && kind !== 'shown' && kind !== 'not_now' ? { svg: item.svg } : {}),
     ...(reason ? { reason } : {}),
   });
   const sk = st.sketch;
   if (st.conflict && sk && sk.svg && kind !== 'shown' && kind !== 'not_now') {
     // Someone else's was saved first: ask about that one.
-    savePrompt(ctx, key, { svg: '', photo: '', sketch: sk.id, status: sk.status, votes: sk.votes });
+    savePrompt(ctx, key, { svg: '', sketch: sk.id, status: sk.status, votes: sk.votes });
     await ctx.commit();
-    return { key, device: item.device, svg: sk.svg, sketch: sk.id, votes: sk.votes, made: false, photo: '' };
+    return { key, device: item.device, svg: sk.svg, sketch: sk.id, votes: sk.votes, made: false };
   }
   const change = /** @type {Partial<SketchPrompt>} */ ({ sketch: sk ? sk.id : 0, status: sk ? sk.status : 'none', votes: sk ? sk.votes : 0 });
   if (kind === 'shown') {
     savePrompt(ctx, key, { ...change, answer: p.answer || 'shown', answered: now() });
   } else {
-    savePrompt(ctx, key, { ...change, answer: kind, answered: now(), ...(kind === 'not_now' ? {} : { svg: '', photo: '' }) });
+    savePrompt(ctx, key, { ...change, answer: kind, answered: now(), ...(kind === 'not_now' ? {} : { svg: '' }) });
     if (kind === 'good') useSketch(ctx, key, sk && sk.status === 'approved' && sk.svg ? sk.svg : item.svg);
     if (kind === 'wrong') useSketch(ctx, key, null);
   }
@@ -338,7 +347,7 @@ export function promptOf(ctx, d) {
   const p = promptFor(ctx, key);
   const svg = (ctx.store.settings.foundDrawings || {})[key];
   if (!p.device || !svg) return null;
-  return { key, device: d, svg, sketch: p.sketch || null, votes: p.votes, made: !p.sketch, photo: p.photo };
+  return { key, device: d, svg, sketch: p.sketch || null, votes: p.votes, made: !p.sketch };
 }
 
 /**

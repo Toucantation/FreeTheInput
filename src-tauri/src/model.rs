@@ -158,8 +158,6 @@ pub struct SketchPrompt {
     /// A sketch this user's FreeTheInput made and they haven't answered
     /// about ("Not now"): kept, so it isn't searched for and traced again.
     pub svg: String,
-    /// The photo it was made from.
-    pub photo: String,
 }
 
 impl SketchPrompt {
@@ -172,10 +170,6 @@ impl SketchPrompt {
         }
         if !self.svg.is_empty() && !is_safe_drawing(&self.svg) {
             self.svg.clear();
-        }
-        if self.photo.len() > 2000 || !(self.photo.is_empty() || self.photo.starts_with("https://"))
-        {
-            self.photo.clear();
         }
         self.votes = self.votes.min(99);
         true
@@ -1227,7 +1221,6 @@ mod tests {
                 checked: 1000,
                 answer: "not_now".into(),
                 svg: "<svg><script/></svg>".into(),
-                photo: "javascript:x".into(),
                 ..Default::default()
             },
         );
@@ -1239,13 +1232,20 @@ mod tests {
         );
         assert_eq!(s.sketch_prompts.len(), MAX_SKETCH_PROMPTS);
         // The most recently checked are kept; unknown answers dropped; an
-        // unsafe kept sketch or odd photo address emptied.
+        // unsafe kept sketch emptied.
         assert!(
             s.sketch_prompts.contains_key("mouse 99") && !s.sketch_prompts.contains_key("mouse 0")
         );
         assert!(!s.sketch_prompts.contains_key("odd"));
         let kept = &s.sketch_prompts["kept"];
-        assert!(kept.svg.is_empty() && kept.photo.is_empty());
+        assert!(kept.svg.is_empty());
+        // Saved by an earlier test build with a photo's address: loads, and
+        // the address isn't kept (search results aren't stored).
+        let older: SketchPrompt =
+            serde_json::from_str(r#"{"device":3,"photo":"https://imgs.search.brave.com/a"}"#)
+                .unwrap();
+        assert_eq!(older.device, 3);
+        assert!(!serde_json::to_string(&older).unwrap().contains("brave"));
         assert!(s.install_id.is_empty(), "a bad install ID is made again");
         s.install_id = "0f8e2c1a-77b4-4c1e-9a55-2d3f6b7c8e90".into();
         s.normalize();

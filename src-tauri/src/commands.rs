@@ -261,6 +261,12 @@ pub async fn lookup_photos(name: String) -> Result<Vec<Vec<String>>, String> {
     crate::lookup::photos(&name).await
 }
 
+/// None of this mouse's photos was good enough (the sketch service notes it).
+#[tauri::command]
+pub async fn lookup_note(install: String, name: String) -> Result<(), String> {
+    crate::lookup::note(&install, &name).await
+}
+
 #[tauri::command]
 pub fn app_info(app: tauri::AppHandle, state: State<'_, AppState>) -> AppInfo {
     AppInfo {

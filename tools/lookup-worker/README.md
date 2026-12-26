@@ -10,9 +10,9 @@ Two Cloudflare Workers share one D1 database:
 
 | | |
 |---|---|
-| `fti-lookup` (`worker.js` here) | **Public**: the app talks to it. Logs devices, keeps one shared draft per device, counts votes, finds photos (Brave image search; the key stays here). |
+| `fti-lookup` (`worker.js` here) | **Public**: the app talks to it. Logs devices, keeps one shared draft per device, counts votes, searches for photos (Brave image search; the key stays here) and passes them straight to the app. |
 | `fti-review` (`../review-worker/worker.js`) | **Private** review page: one list of every device, with Approve, Replace, Reject, Merge and Export. Only members of the Cloudflare account get in (Cloudflare Access), and it checks Access's token itself as well. |
-| `fti-sketches` (D1, `schema.sql`) | Devices, their names and USB IDs, users' answers, sketches, votes, the photo cache and request counts. |
+| `fti-sketches` (D1, `schema.sql`) | Devices, their names and USB IDs, users' answers, sketches, votes, search notes and request counts. |
 
 Approved sketches are also added to the repo (`ui/assets/mice`, listed in
 `own.json`) before each release, from **Export approved**, so they ship in
@@ -21,10 +21,15 @@ FreeTheInput and work offline. Drafts and votes never go in the repo.
 ## What is stored
 
 Device name, USB ID, what FreeTheInput can change on it, each user's answer
-and reason, sketches, the address of the photo a sketch came from, and
-FreeTheInput's **random install ID** (made by FreeTheInput, not based on the
+and reason, sketches, our own search notes (no good photo, rejected, the
+day's searches ran out), and FreeTheInput's **random install ID** (made by FreeTheInput, not based on the
 PC or the person: it only counts each user once). Never the Windows user
 name, serial numbers, profiles, macros or key presses.
+
+**Search results are never stored**, here or in the app: Brave's terms only
+allow keeping them briefly. Photos and their addresses go straight to the
+app, which keeps them in memory while it traces and then drops them. Only
+the sketch FreeTheInput draws is kept.
 
 Addresses (IPs) are only used to limit requests, as a hash salted with a
 secret and the day, deleted the day after. Votes and flags use the install
@@ -40,6 +45,16 @@ and Access is on for `fti-review` only. What's left:
 
 Cloudflare dashboard → **Storage & Databases** → **D1** → `fti-sketches` →
 **Console**: paste all of `schema.sql` and run it. (Safe to run again.)
+
+If an earlier `schema.sql` was already run there (one with a `photo_cache`
+table), run this in the Console first, to remove the stored search results;
+it's safe while the database has no sketches:
+
+```sql
+DROP TABLE IF EXISTS photo_cache;
+DROP TABLE IF EXISTS votes;
+DROP TABLE IF EXISTS sketches;
+```
 
 ### 2. fti-lookup (public)
 
@@ -98,16 +113,20 @@ never contacts the service.
 - **Replace** (review page) retires the sketch and makes a new, approved
   one: a new sketch, so votes start again at 0. User votes never overwrite
   a sketch Toucantation approved.
-- **Reject** removes the sketch; the device is back to No sketch and the
-  photo it came from isn't offered again.
+- **Reject** removes the sketch; the device is back to No sketch and is
+  noted "rejected", so it isn't searched for again (a new search would
+  likely find the same photo). **Search again** takes a note off.
 - **Needs a sketch**: once 3 different users have a device with no approved
   sketch, it's marked and moved to the top of the review list.
 - Devices are matched on **USB ID and name together**. When unsure they're
   kept apart: **Merge** joins them.
 - Vague names ("USB Optical Mouse") are logged but never searched.
 - Limits per address a day: 200 device checks, 100 answers, 20 searches;
-  30 new searches a day in all (the free search credit). Each mouse is
-  searched once; results are kept 30 days.
+  **30 searches a day for everyone together**. Past that, no more searches
+  that day: the mouse is noted "search limit reached" and goes on the
+  review list, and is searched for on a later day (the app checks daily).
+- No results, or photos but none good enough (the app says so): noted
+  "no good photo"; not searched again, and on the review list to draw.
 - Sketches must pass the same safety check as in the app (no scripts,
   images, links or styles that load anything).
 

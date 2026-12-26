@@ -104,7 +104,8 @@ async function list(env) {
             (SELECT COUNT(*) FROM sightings WHERE device_id = d.id AND answer = 'not_now') AS a_notnow,
             (SELECT COUNT(*) FROM sightings WHERE device_id = d.id AND answer = 'shown') AS a_shown,
             (SELECT COUNT(*) FROM sightings WHERE device_id = d.id AND answer = 'none') AS a_none,
-            s.id AS sketch, s.status, s.approved_by, s.photo_url,
+            s.id AS sketch, s.status, s.approved_by,
+            (SELECT group_concat(DISTINCT n.note) FROM search_notes n JOIN device_ids i ON i.name_slug = n.name_slug WHERE i.device_id = d.id) AS notes,
             (SELECT COUNT(*) FROM votes WHERE sketch_id = s.id AND vote = 'good') AS good,
             (SELECT COUNT(*) FROM votes WHERE sketch_id = s.id AND vote = 'wrong') AS wrong,
             (SELECT group_concat(reason, ', ') FROM votes WHERE sketch_id = s.id AND vote = 'wrong' AND reason IS NOT NULL) AS reasons
@@ -113,7 +114,10 @@ async function list(env) {
   const rows = (results || []).map((r) => {
     const users = Number(r.users);
     const needs = users >= NEEDS_SKETCH_AT && r.status !== 'approved';
-    const rank = r.status === 'flagged' || needs ? 0 : !r.status ? 1 : r.status === 'draft' ? 2 : 3;
+    // No good photo, a rejected sketch or the day's searches running out:
+    // FreeTheInput can't make one by itself, so it's on the list to do.
+    const stuck = !!r.notes && r.status !== 'approved';
+    const rank = r.status === 'flagged' || needs || stuck ? 0 : !r.status ? 1 : r.status === 'draft' ? 2 : 3;
     return { ...r, users, needs, rank };
   });
   rows.sort((a, b) => a.rank - b.rank || b.users - a.users || Number(a.id) - Number(b.id));
@@ -161,23 +165,23 @@ async function act(env, f) {
     return 'Replaced: the new sketch is live.';
   }
   if (action === 'reject') {
-    // Gone; the device is back to No sketch, and its photo isn't used again.
-    const s = await env.DB.prepare('SELECT device_id, photo_url FROM sketches WHERE id = ?1').bind(sketch).first();
+    // Gone; the device is back to No sketch, and isn't searched for again
+    // (a new search would likely find the same photo): a note, by name.
+    const s = await env.DB.prepare('SELECT device_id FROM sketches WHERE id = ?1').bind(sketch).first();
     if (!s) return 'Already gone.';
-    if (s.photo_url) {
-      const { results } = await env.DB.prepare('SELECT name_slug FROM device_ids WHERE device_id = ?1').bind(s.device_id).all();
-      for (const r of results || []) {
-        const row = await env.DB.prepare('SELECT rejected FROM photo_cache WHERE name_slug = ?1').bind(r.name_slug).first();
-        const rejected = new Set(JSON.parse(row ? String(row.rejected) : '[]'));
-        rejected.add(String(s.photo_url));
-        await env.DB.prepare(
-          `INSERT INTO photo_cache (name_slug, photos, rejected, created_at) VALUES (?1, '[]', ?2, 0)
-           ON CONFLICT (name_slug) DO UPDATE SET rejected = excluded.rejected`,
-        ).bind(r.name_slug, JSON.stringify([...rejected].slice(-50))).run();
-      }
-    }
-    await env.DB.prepare("UPDATE sketches SET status = 'retired' WHERE id = ?1").bind(sketch).run();
-    return 'Rejected: back to No sketch.';
+    await env.DB.batch([
+      env.DB.prepare("UPDATE sketches SET status = 'retired' WHERE id = ?1").bind(sketch),
+      env.DB.prepare(
+        `INSERT INTO search_notes (name_slug, note, updated_at) SELECT name_slug, 'rejected', ?2 FROM device_ids WHERE device_id = ?1
+         ON CONFLICT (name_slug) DO UPDATE SET note = excluded.note, updated_at = excluded.updated_at`,
+      ).bind(s.device_id, now),
+    ]);
+    return 'Rejected: back to No sketch, and not searched for again.';
+  }
+  if (action === 'search-again') {
+    // The notes taken off: FreeTheInput searches for it again the next time someone has it.
+    await env.DB.prepare('DELETE FROM search_notes WHERE name_slug IN (SELECT name_slug FROM device_ids WHERE device_id = ?1)').bind(device).run();
+    return 'It will be searched for again.';
   }
   if (action === 'merge') {
     // One mouse under two names or USB IDs: everything of `device` moves to `into`.
@@ -295,7 +299,8 @@ function barBtn(action, title, sub, fields, kind = '') {
   return `<form method="post">${hidden}<input type="hidden" name="action" value="${esc(action)}"><button class="bar ${kind}"><span class="tile">${ICON[action] || '›'}</span><span class="grow"><b>${esc(title)}</b><small>${esc(sub)}</small></span></button></form>`;
 }
 
-const ICON = { approve: '✓', reject: '✕', replace: '↻', merge: '⇄' };
+const ICON = { approve: '✓', reject: '✕', replace: '↻', merge: '⇄', 'search-again': '⌕' };
+const NOTE = { no_good_photo: 'No good photo found', rejected: 'Sketch rejected: not searched again', limit_reached: "Search limit reached: searched another day" };
 const REASON = { wrong_mouse: 'Wrong mouse', bad_outline: 'Bad outline', buttons: 'Buttons in the wrong place', other: 'Other' };
 
 /** The page. */
@@ -311,14 +316,15 @@ function page(rows, who, done) {
       return `<article class="card ${r.needs ? 'needs' : ''} s-${esc(r.status || 'none')}">
         <div class="pic">${r.sketch ? `<img src="/sketch/${Number(r.sketch)}.svg" alt="Sketch">` : '<span class="none">No sketch</span>'}</div>
         <div class="info">
-          <div class="head"><h2>${esc(r.name)}</h2><span class="tag">#${Number(r.id)} · ${esc(r.kind)}</span>${r.needs ? '<span class="pill">Needs a sketch</span>' : ''}<span class="pill st">${esc(status(r))}</span></div>
+          <div class="head"><h2>${esc(r.name)}</h2><span class="tag">#${Number(r.id)} · ${esc(r.kind)}</span>${r.needs ? '<span class="pill">Needs a sketch</span>' : ''}${r.notes ? String(r.notes).split(',').map((n) => `<span class="pill">${esc(NOTE[n] || n)}</span>`).join('') : ''}<span class="pill st">${esc(status(r))}</span></div>
           <pre class="ids">${esc(r.ids || '')}</pre>
           <p><b>${r.users}</b> ${r.users === 1 ? 'user' : 'users'} · <b>${Number(r.new7)}</b> new this week · FreeTheInput can change: ${esc(can)}</p>
           <p class="clicks">Looks good <b>${Number(r.a_good)}</b> · Something's wrong <b>${Number(r.a_wrong)}</b> · Not now <b>${Number(r.a_notnow)}</b> · Saw it, didn't answer <b>${Number(r.a_shown)}</b> · Never saw it <b>${Number(r.a_none)}</b></p>
           <div class="bars">
             ${r.sketch && r.status !== 'approved' ? barBtn('approve', 'Approve', 'Live for everyone right away', { sketch: r.sketch }, 'primary') : ''}
             <form method="post" enctype="multipart/form-data" class="bar-form"><input type="hidden" name="action" value="replace"><input type="hidden" name="device" value="${Number(r.id)}"><label class="bar"><span class="tile">↻</span><span class="grow"><b>Replace</b><small>Upload a corrected SVG: live right away</small></span><input type="file" name="svg" accept=".svg,image/svg+xml" required onchange="this.form.submit()"></label></form>
-            ${r.sketch ? barBtn('reject', 'Reject', 'Remove it; its photo isn\'t used again', { sketch: r.sketch }, 'danger') : ''}
+            ${r.sketch ? barBtn('reject', 'Reject', 'Remove it; not searched for again', { sketch: r.sketch }, 'danger') : ''}
+            ${r.notes ? barBtn('search-again', 'Search again', 'Take the note off: searched the next time someone has it', { device: r.id }) : ''}
             <form method="post" class="bar-form merge"><input type="hidden" name="action" value="merge"><input type="hidden" name="device" value="${Number(r.id)}"><span class="bar"><span class="tile">⇄</span><span class="grow"><b>Merge with another</b><small>The same mouse as #</small></span><input name="into" inputmode="numeric" pattern="[0-9]+" placeholder="#" required><button>Merge</button></span></form>
             ${r.sketch ? `<a class="bar" href="/sketch/${Number(r.sketch)}.svg?download"><span class="tile">↓</span><span class="grow"><b>Download SVG</b><small>To check or trace over</small></span></a>` : ''}
           </div>

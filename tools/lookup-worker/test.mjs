@@ -56,6 +56,7 @@ globalThis.fetch = async (u, o) => {
   if (String(u).endsWith('/cdn-cgi/access/certs')) return new Response(JSON.stringify({ keys: [] }));
   braveCalls++;
   if (o.headers['X-Subscription-Token'] !== 'k') throw new Error('no key');
+  if (String(u).includes('Nothing')) return new Response(JSON.stringify({ results: [] }));
   return new Response(JSON.stringify({ results: [{ thumbnail: { src: 'https://imgs.search.brave.com/a' }, properties: { url: 'https://site.example/a.jpg' } }, { thumbnail: { src: 'https://imgs.search.brave.com/b' } }, { thumbnail: { src: 'http://insecure/c' } }] }));
 };
 let ipN = 0;
@@ -83,7 +84,7 @@ ok(!lookup.specific(lookup.slug('USB Optical Mouse')) && lookup.specific(lookup.
 let [, s] = await see(1);
 const dev = s.device;
 ok(s.sketch === null && s.answer === 'none' && s.searchable, 'a new device is logged with no sketch');
-[, s] = await vote(1, dev, 'good', { svg: SVG, photo: 'https://imgs.search.brave.com/a' });
+[, s] = await vote(1, dev, 'good', { svg: SVG });
 ok(s.sketch && s.sketch.status === 'draft' && s.sketch.votes === 1, 'the first accept uploads the sketch as the draft, with 1 vote');
 const draft = s.sketch.id;
 [, s] = await see(2);
@@ -187,16 +188,38 @@ ok(s.sketch.status === 'approved' && s.sketch.approvedBy === 'reviewer', 'Approv
 const dev6 = s.device;
 let [, ph] = await call('GET', '/photos?name=Acme%20Photo%206');
 ok(ph.photos.length === 2 && ph.photos[0][0] === 'https://imgs.search.brave.com/a' && ph.photos[0][1] === 'https://site.example/a.jpg', 'photos: Brave\'s copy first, the original as a spare, http dropped');
+// Brave's terms: search results are passed on, never stored.
+const everything = () => db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()
+  .map((t) => JSON.stringify(db.prepare(`SELECT * FROM "${t.name}"`).all())).join('');
+ok(!/brave\.com|site\.example/.test(everything()), 'no search result (photo or address) is stored anywhere');
+let calls = braveCalls;
+await call('GET', '/photos?name=Acme%20Photo%206');
+ok(braveCalls === calls + 1, 'with no note, a mouse is searched again (nothing kept from the last search)');
 [, s] = await vote(30, dev6, 'good', { svg: SVG, photo: 'https://imgs.search.brave.com/a' });
-await review.act(env, form({ action: 'reject', sketch: s.sketch.id }));
+ok(!/brave\.com/.test(everything()), 'a photo address sent with a sketch isn\'t stored');
+const rejected = await review.act(env, form({ action: 'reject', sketch: s.sketch.id }));
 [, s] = await see(30, 'Acme Photo 6', '1234:6666');
+calls = braveCalls;
 [, ph] = await call('GET', '/photos?name=Acme%20Photo%206');
-ok(s.sketch === null && ph.photos.length === 1 && ph.photos[0][0] === 'https://imgs.search.brave.com/b', 'Reject: back to No sketch, and its photo isn\'t offered again');
-const calls = braveCalls;
-await call('GET', '/photos?name=acme%20photo%206%20wireless');
-ok(braveCalls === calls, 'a mouse is only searched once (results kept)');
+ok(/not searched/.test(rejected) && s.sketch === null && ph.photos.length === 0 && ph.note === 'rejected' && braveCalls === calls, 'Reject: back to No sketch, and not searched for again');
+rows = await review.list(env);
+const rej = rows.find((r) => r.id === dev6);
+ok(rej && rej.rank === 0 && /rejected/.test(rej.notes), 'a rejected mouse is at the top of the review list');
+await review.act(env, form({ action: 'search-again', device: dev6 }));
+await call('GET', '/photos?name=Acme%20Photo%206');
+ok(braveCalls === calls + 1, 'Search again takes the note off');
+// No good photo: noted (by the service when there are no results, by the app when none scores well).
+calls = braveCalls;
+[, ph] = await call('GET', '/photos?name=Nothing%20Mouse%20Z1');
+const [, again] = await call('GET', '/photos?name=Nothing%20Mouse%20Z1');
+ok(ph.photos.length === 0 && again.note === 'no_good_photo' && braveCalls === calls + 1, 'no results: noted "no good photo" and not searched again');
+let [code] = await call('POST', '/note', { install: user(30), name: 'Acme Photo 6', note: 'no_good_photo' });
+[, ph] = await call('GET', '/photos?name=acme%20photo%206%20wireless');
+ok(code === 200 && ph.note === 'no_good_photo' && braveCalls === calls + 1, 'the app\'s "none good enough" is noted, so nobody searches again');
+[code] = await call('POST', '/note', { install: user(30), name: 'Acme Photo 6', note: 'https://imgs.search.brave.com/a' });
+ok(code === 400, 'only our own notes are taken, never anything else');
 [, ph] = await call('GET', '/photos?name=USB%20Optical%20Mouse');
-ok(ph.photos.length === 0 && braveCalls === calls, 'vague names are never searched');
+ok(ph.photos.length === 0 && braveCalls === calls + 1, 'vague names are never searched');
 await review.act(env, form({ action: 'merge', device: dev5, into: dev6 }));
 [, s] = await see(11, 'Acme Popular 5', '1234:5555');
 ok(s.device === dev6 && db.prepare('SELECT COUNT(*) n FROM sightings WHERE device_id = ?').get(dev6).n === 4, 'Merge moves names, IDs and users to the other device');
@@ -212,6 +235,16 @@ env = { DB: d1(db), BRAVE_API_KEY: 'k', IP_SALT: 'salt' };
 let last;
 for (let i = 0; i < 25; i++) [last] = await call('GET', `/photos?name=Mouse%20Model%20${i}X`, null, '9.9.9.9');
 ok(last === 429, 'one address can only search so often');
+// 30 searches a day for everyone together; past that, the mouse goes on the review list.
+for (let i = 0; i < 40; i++) [, last] = await call('GET', `/photos?name=Other%20Model%20${i}Q`, null, `8.8.${i}.1`);
+const searched = db.prepare("SELECT n FROM rate_limits WHERE bucket LIKE 'photos-all%'").get();
+ok(last.note === 'limit_reached' && last.photos.length === 0, 'past 30 searches a day in all, no more searching');
+const seenLate = await see(31, 'Other Model 39Q', '1234:3939');
+rows = await review.list(env);
+const missed = rows.find((r) => r.id === seenLate[1].device);
+ok(missed && missed.rank === 0 && /limit_reached/.test(missed.notes), 'a mouse the day\'s searches missed is on the review list');
+ok(!/brave\.com|site\.example/.test(everything()), 'still nothing from the searches stored');
+void searched;
 const hashes = db.prepare('SELECT bucket FROM rate_limits').all().map((r) => r.bucket);
 ok(hashes.every((b) => !b.includes('9.9.9.9')), 'addresses are stored only as salted hashes');
 

@@ -4,8 +4,9 @@
 //! (the UI traces them, ui/js/autodraw.js). Its address is built in
 //! (FTI_LOOKUP_URL, a repo variable in CI); without one, none of this runs.
 //! Sent: the device's name, USB ID and what FreeTheInput can change on it,
-//! the answer and reason, a sketch and its photo's address, and the random
-//! install ID. Nothing else.
+//! the answer and reason, a sketch, the random install ID, and a note when
+//! none of the photos was good enough. Nothing else. Photos found and their
+//! addresses are only passed to the UI, never saved (Brave's terms).
 
 use std::time::Duration;
 
@@ -115,7 +116,6 @@ pub struct Answer {
     /// The sketch they were shown (none: one their own FreeTheInput made).
     pub sketch: Option<u64>,
     pub svg: Option<String>,
-    pub photo: Option<String>,
     pub reason: Option<String>,
 }
 
@@ -133,7 +133,6 @@ pub async fn answer(a: Answer) -> Result<serde_json::Value, String> {
             "answer": a.answer,
             "sketch": a.sketch,
             "svg": a.svg,
-            "photo": a.photo,
             "reason": a.reason,
         }),
     )
@@ -163,6 +162,18 @@ pub async fn photos(name: &str) -> Result<Vec<Vec<String>>, String> {
         .filter(|urls| !urls.is_empty())
         .take(12)
         .collect())
+}
+
+/// Tells the service none of this mouse's photos was good enough to sketch,
+/// so nobody's FreeTheInput searches for it again (our own note; nothing
+/// from the search is sent back).
+pub async fn note(install: &str, name: &str) -> Result<(), String> {
+    post_json(
+        "/note",
+        serde_json::json!({ "install": install, "name": clean(name), "note": "no_good_photo" }),
+    )
+    .await
+    .map(|_| ())
 }
 
 #[cfg(test)]

@@ -35,7 +35,6 @@ CREATE TABLE IF NOT EXISTS sketches (
   id          INTEGER PRIMARY KEY,
   device_id   INTEGER NOT NULL REFERENCES devices(id),
   svg         TEXT NOT NULL,
-  photo_url   TEXT,
   status      TEXT NOT NULL
               CHECK (status IN ('draft','flagged','approved','retired')),
   approved_by TEXT CHECK (approved_by IN ('votes','reviewer')),
@@ -55,11 +54,17 @@ CREATE TABLE IF NOT EXISTS votes (
   PRIMARY KEY (sketch_id, install_id)
 );
 
-CREATE TABLE IF NOT EXISTS photo_cache (
+-- Our own notes about searching for a mouse's photos, by name. Search
+-- results (photos and their addresses) are never stored: Brave's terms only
+-- allow keeping them briefly, so they pass straight to the app.
+--   no_good_photo   searched; nothing good enough to sketch (not searched again)
+--   rejected        its sketch was rejected on the review page (not searched again)
+--   limit_reached   the day's searches ran out (searched again another day;
+--                   on the review list meanwhile)
+CREATE TABLE IF NOT EXISTS search_notes (
   name_slug  TEXT PRIMARY KEY,
-  photos     TEXT NOT NULL,
-  rejected   TEXT NOT NULL DEFAULT '[]',
-  created_at INTEGER NOT NULL
+  note       TEXT NOT NULL CHECK (note IN ('no_good_photo','rejected','limit_reached')),
+  updated_at INTEGER NOT NULL
 );
 
 -- Requests counted per day: per address (a salted hash that changes every

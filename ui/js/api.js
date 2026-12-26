@@ -297,9 +297,14 @@ export async function lookupAvailable() {
   return false;
 }
 
-/** Photos of this mouse to trace: each a list of addresses to try. @param {string} name @returns {Promise<string[][]>} */
+/** Photos of this mouse to trace: each a list of addresses to try (kept in memory only). @param {string} name @returns {Promise<string[][]>} */
 export async function lookupPhotos(name) {
   return isDesktop ? invoke('lookup_photos', { name }) : [];
+}
+
+/** Tells the sketch service none of this mouse's photos was good enough, so it isn't searched for again. @param {string} install @param {string} name */
+export async function lookupNote(install, name) {
+  if (isDesktop) await invoke('lookup_note', { install, name });
 }
 
 /**
@@ -319,7 +324,7 @@ export async function lookupDevice(device) {
 
 /**
  * Sends the user's answer to the prompt.
- * @param {{install: string, device: number, answer: 'shown'|'good'|'wrong'|'not_now', sketch?: number|null, svg?: string, photo?: string, reason?: string}} answer
+ * @param {{install: string, device: number, answer: 'shown'|'good'|'wrong'|'not_now', sketch?: number|null, svg?: string, reason?: string}} answer
  * @returns {Promise<SketchState>}
  */
 export async function lookupAnswer(answer) {
