@@ -16,7 +16,7 @@ import { esc, icon, toast } from '../ui.js';
 /** @typedef {import('../model.js').Device} Device */
 /** @typedef {[number, number, number, number]} Rect */
 /** @typedef {'box' | 'oval' | 'path'} Shape */
-/** @typedef {{rect: Rect, shape: Shape, pts?: [number, number][]}} Placed  A button on the photo: its box, and its shape in it. */
+/** @typedef {{rect: Rect, shape: Shape, pts?: [number, number][], rot?: number}} Placed  A button on the photo: its box, its shape in it, and how far it's turned (radians, round its middle). */
 /** @typedef {{img: HTMLImageElement, thumb: string, score: number}} Candidate  A photo to choose from, scored (scorePhoto). */
 
 /** Most photos to choose from at once. */
@@ -46,8 +46,10 @@ const state = {
   split: 42,
   /** @type {Record<string, Placed>} Buttons placed on the photo, by button id. */
   placed: {},
-  /** @type {'box' | 'oval' | 'draw'} How the next button is drawn on the photo. */
+  /** @type {'box' | 'oval' | 'draw'} How the next button is drawn on the photo: a box, an oval or a freehand shape. */
   shape: 'oval',
+  /** The placed button with handles (move, resize, turn). */
+  selected: '',
   /** The button being placed (the next click or drag on the photo puts it there). */
   picking: '',
   /** The file the drawing was saved as, to send in. */
@@ -56,7 +58,7 @@ const state = {
 };
 
 function reset() {
-  Object.assign(state, { candidates: [], chosen: -1, img: null, photo: null, trace: null, sensitivity: 50, box: null, strokes: [], tool: 'box', brush: 12, split: 42, placed: {}, picking: '', shared: '', loading: false });
+  Object.assign(state, { candidates: [], chosen: -1, img: null, photo: null, trace: null, sensitivity: 50, box: null, strokes: [], tool: 'box', brush: 12, split: 42, placed: {}, selected: '', picking: '', shared: '', loading: false });
 }
 
 /** Whether this screen is open (pressing a mouse button then picks it). */
@@ -121,7 +123,7 @@ function drawing(ctx) {
     rightLabel: label('right', 'Right button'),
     placed: Object.entries(state.placed)
       .filter(([id]) => ids.includes(id))
-      .map(([id, p]) => ({ n: slotOf(id, ids), label: label(id, id), rect: p.rect, shape: p.shape, pts: p.pts })),
+      .map(([id, p]) => ({ n: slotOf(id, ids), label: label(id, id), rect: p.rect, shape: p.shape, pts: p.pts, rot: p.rot })),
   });
 }
 
@@ -146,7 +148,7 @@ function defaultSize(id) {
 function useCandidate(i) {
   const c = state.candidates[i];
   if (!c) return;
-  Object.assign(state, { chosen: i, img: c.img, photo: workingCopy(c.img), sensitivity: 50, box: null, strokes: [], tool: 'box', placed: {}, picking: '', shared: '' });
+  Object.assign(state, { chosen: i, img: c.img, photo: workingCopy(c.img), sensitivity: 50, box: null, strokes: [], tool: 'box', placed: {}, selected: '', picking: '', shared: '' });
   retrace();
 }
 
@@ -273,6 +275,13 @@ async function takeIn(ctx, files, dt) {
  */
 function outlineShape(g, p) {
   const [x0, y0, x1, y1] = p.rect;
+  g.save();
+  if (p.rot) {
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    g.translate(cx, cy);
+    g.rotate(p.rot);
+    g.translate(-cx, -cy);
+  }
   g.beginPath();
   if (p.shape === 'path' && p.pts) {
     p.pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
@@ -282,7 +291,53 @@ function outlineShape(g, p) {
   } else {
     g.rect(x0, y0, x1 - x0, y1 - y0);
   }
+  g.restore();
   g.stroke();
+}
+
+/**
+ * A point turned round a centre.
+ * @param {number} x @param {number} y @param {number} cx @param {number} cy @param {number} a radians
+ * @returns {[number, number]}
+ */
+function turn(x, y, cx, cy, a) {
+  const c = Math.cos(a), s = Math.sin(a);
+  return [cx + (x - cx) * c - (y - cy) * s, cy + (x - cx) * s + (y - cy) * c];
+}
+
+/**
+ * The handles of a placed button on the photo: its four corners (resize)
+ * and one above it (turn).
+ * @param {Placed} p
+ * @param {number} scale
+ */
+function handlesOf(p, scale) {
+  const [x0, y0, x1, y1] = p.rect;
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, a = p.rot || 0;
+  const corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => turn(x, y, cx, cy, a));
+  return { corners, spin: turn(cx, y0 - 22 * scale, cx, cy, a), top: turn(cx, y0, cx, cy, a), centre: /** @type {[number, number]} */ ([cx, cy]) };
+}
+
+/**
+ * Whether a point is on a placed button (inside its box, turned with it).
+ * @param {Placed} p @param {number} x @param {number} y @param {number} slack
+ */
+function onShape(p, x, y, slack) {
+  const [x0, y0, x1, y1] = p.rect;
+  const [lx, ly] = turn(x, y, (x0 + x1) / 2, (y0 + y1) / 2, -(p.rot || 0));
+  return lx >= x0 - slack && lx <= x1 + slack && ly >= y0 - slack && ly <= y1 + slack;
+}
+
+/**
+ * A placed button moved, or its box changed (a drawn shape's points go
+ * with it).
+ * @param {Placed} p @param {Rect} r
+ * @returns {Placed}
+ */
+function reshape(p, r) {
+  const [a0, b0, a1, b1] = p.rect;
+  const sx = (r[2] - r[0]) / Math.max(1e-6, a1 - a0), sy = (r[3] - r[1]) / Math.max(1e-6, b1 - b0);
+  return { ...p, rect: r, pts: p.pts && p.pts.map(([x, y]) => [r[0] + (x - a0) * sx, r[1] + (y - b0) * sy]) };
 }
 
 /** The tips for taking the photo. */
@@ -388,7 +443,9 @@ export const sketchView = {
             ${choices}
             ${state.loading ? '<span class="muted small" role="status">Reading the pictures…</span>' : state.candidates.length < MAX_CANDIDATES ? '<p class="muted small" style="margin:0">Drag in more pictures (or paste one) and FreeTheInput picks the best.</p>' : ''}
             <p class="muted small" style="margin:0">${state.picking
-              ? state.shape === 'draw' ? 'Draw round the button on the photo, following its edge.' : `Drag ${state.shape === 'oval' ? 'an oval' : 'a box'} over the button on the photo (or click its middle).`
+              ? state.shape === 'draw' ? 'Draw round the button on the photo, following its edge.'
+                : `Drag ${state.shape === 'oval' ? 'an oval' : 'a box'} over the button on the photo (or click its middle).`
+              : state.selected ? 'Drag the button to move it, a corner to resize it, or the round handle to turn it.'
               : state.tool === 'box'
                 ? 'Not quite right? Drag a box around just the mouse, move the slider, or draw on the photo to add or take away.'
                 : state.tool === 'add' ? 'Paint over parts of the mouse the outline missed.' : 'Paint over parts that aren\'t the mouse.'}</p>
@@ -506,9 +563,28 @@ export const sketchView = {
       }
       g.save();
       for (const [id, p] of Object.entries(state.placed)) {
-        g.strokeStyle = id === state.picking ? '#ffb020' : '#c6f432';
+        g.strokeStyle = id === state.picking || id === state.selected ? '#ffb020' : '#c6f432';
         g.lineWidth = 2 * scale;
         outlineShape(g, p);
+      }
+      const sel = state.placed[state.selected];
+      if (sel && !state.picking) {
+        const hd = handlesOf(sel, scale);
+        g.strokeStyle = '#ffb020';
+        g.lineWidth = 1.5 * scale;
+        g.setLineDash([4 * scale, 3 * scale]);
+        g.beginPath();
+        hd.corners.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+        g.closePath();
+        g.moveTo(hd.top[0], hd.top[1]);
+        g.lineTo(hd.spin[0], hd.spin[1]);
+        g.stroke();
+        g.setLineDash([]);
+        g.fillStyle = '#ffb020';
+        for (const [x, y] of hd.corners) g.fillRect(x - 4.5 * scale, y - 4.5 * scale, 9 * scale, 9 * scale);
+        g.beginPath();
+        g.arc(hd.spin[0], hd.spin[1], 5.5 * scale, 0, Math.PI * 2);
+        g.fill();
       }
       if (state.box) {
         g.setLineDash([8 * scale, 6 * scale]);
@@ -521,6 +597,17 @@ export const sketchView = {
     };
     draw();
     canvas.style.cursor = state.picking || state.tool === 'box' ? 'crosshair' : 'cell';
+    // Over a placed button (or a handle): it can be dragged.
+    canvas.addEventListener('pointermove', (e) => {
+      if (start || state.picking) return;
+      const [px, py] = at(e);
+      const sel = state.placed[state.selected];
+      const hd = sel && handlesOf(sel, scale);
+      const near = (/** @type {number[]} */ q) => Math.hypot(q[0] - px, q[1] - py) < 10 * scale;
+      canvas.style.cursor = hd && (near(hd.spin) || hd.corners.some(near)) ? 'grab'
+        : Object.values(state.placed).some((p) => onShape(p, px, py, 3 * scale)) ? 'move'
+          : state.tool === 'box' ? 'crosshair' : 'cell';
+    });
 
     const at = (/** @type {PointerEvent} */ e) => {
       const r = canvas.getBoundingClientRect();
@@ -533,11 +620,41 @@ export const sketchView = {
     /** @type {[number, number][]} The shape being drawn round a button. */
     let lasso = [];
     const brush = () => state.brush * scale;
+    /** Changing a placed button with its handles: what, and how it was. */
+    /** @type {{id: string, mode: 'move' | 'spin' | number, was: Placed} | null} */
+    let editing = null;
     /** @param {PointerEvent} e */
     const down = (e) => {
       if (e.button !== 0) return;
       canvas.setPointerCapture(e.pointerId);
-      start = at(e);
+      const [px, py] = at(e);
+      if (!state.picking) {
+        // A handle of the selected button, else a button: change it.
+        const sel = state.placed[state.selected];
+        const near = (/** @type {number[]} */ q) => Math.hypot(q[0] - px, q[1] - py) < 10 * scale;
+        if (sel) {
+          const hd = handlesOf(sel, scale);
+          const corner = hd.corners.findIndex(near);
+          if (near(hd.spin)) editing = { id: state.selected, mode: 'spin', was: sel };
+          else if (corner >= 0) editing = { id: state.selected, mode: corner, was: sel };
+        }
+        if (!editing) {
+          const hit = Object.entries(state.placed).reverse().find(([, p]) => onShape(p, px, py, 3 * scale));
+          if (hit) {
+            state.selected = hit[0];
+            editing = { id: hit[0], mode: 'move', was: hit[1] };
+          } else if (state.selected) {
+            state.selected = '';
+            draw();
+          }
+        }
+        if (editing) {
+          start = [px, py];
+          draw();
+          return;
+        }
+      }
+      start = [px, py];
       painting = [];
       lasso = [[start[0], start[1]]];
       if (!state.picking && state.tool !== 'box') painting.push({ x: start[0], y: start[1], r: brush(), add: state.tool === 'add' });
@@ -547,6 +664,32 @@ export const sketchView = {
       if (!start) return;
       const [x, y] = at(e);
       const s = /** @type {number[]} */ (start);
+      if (editing) {
+        const { was, mode } = editing;
+        const [x0, y0, x1, y1] = was.rect;
+        const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+        /** @type {Placed} */
+        let now;
+        if (mode === 'move') {
+          now = reshape(was, [x0 + x - s[0], y0 + y - s[1], x1 + x - s[0], y1 + y - s[1]]);
+        } else if (mode === 'spin') {
+          let a = Math.atan2(y - cy, x - cx) + Math.PI / 2;
+          // Snaps to upright and every 15°.
+          const step = Math.PI / 12;
+          if (Math.abs(a - Math.round(a / step) * step) < 0.05) a = Math.round(a / step) * step;
+          now = { ...was, rot: a };
+        } else {
+          // The corner dragged follows the pointer; the opposite one stays.
+          const [lx, ly] = turn(x, y, cx, cy, -(was.rot || 0));
+          const corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+          const [ox, oy] = corners[(mode + 2) % 4];
+          const min = 4 * scale;
+          now = reshape(was, [Math.min(ox, lx), Math.min(oy, ly), Math.max(Math.max(ox, lx), Math.min(ox, lx) + min), Math.max(Math.max(oy, ly), Math.min(oy, ly) + min)]);
+        }
+        state.placed = { ...state.placed, [editing.id]: now };
+        draw();
+        return;
+      }
       if (state.picking && state.shape === 'draw') {
         lasso.push([x, y]);
         draw(() => {
@@ -578,6 +721,12 @@ export const sketchView = {
     /** @param {PointerEvent} e */
     const up = (e) => {
       if (!start) return;
+      if (editing) {
+        editing = null;
+        start = null;
+        ctx.rerender();
+        return;
+      }
       const [x, y] = at(e);
       const [sx, sy] = start;
       start = null;
@@ -589,14 +738,19 @@ export const sketchView = {
         const [bw, bh] = defaultSize(state.picking);
         /** @type {Placed} */
         let p;
+        /** @type {Rect} */
+        const box = dragged ? rect : [x - bw / 2, y - bh / 2, x + bw / 2, y + bh / 2];
+        const bounds = (/** @type {[number, number][]} */ pts) => {
+          const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]);
+          return /** @type {Rect} */ ([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]);
+        };
         if (state.shape === 'draw' && lasso.length > 5) {
-          const xs = lasso.map((q) => q[0]), ys = lasso.map((q) => q[1]);
-          p = { rect: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], shape: 'path', pts: lasso };
+          p = { rect: bounds(lasso), shape: 'path', pts: lasso };
         } else {
-          const shape = state.shape === 'box' ? 'box' : 'oval';
-          p = { rect: dragged ? rect : [x - bw / 2, y - bh / 2, x + bw / 2, y + bh / 2], shape };
+          p = { rect: box, shape: state.shape === 'box' ? 'box' : 'oval' };
         }
         state.placed = { ...state.placed, [state.picking]: p };
+        state.selected = state.picking;
         state.picking = '';
         ctx.rerender();
         return;
@@ -681,6 +835,7 @@ export const sketchView = {
       const placed = { ...state.placed };
       delete placed[el.dataset.value || ''];
       state.placed = placed;
+      if (state.selected === el.dataset.value) state.selected = '';
       ctx.rerender();
     },
     async 'sketch-save'(el, ctx) {
