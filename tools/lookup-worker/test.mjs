@@ -256,6 +256,13 @@ const forged = await review.default.fetch(new Request('https://r/', { headers: {
 ok(forged.status === 403, 'a forged token is refused');
 ok(review.fileName('Razer Viper V3 Pro') === 'razer-viper-v3-pro.svg', 'exported files get plain names');
 
+// The Console copy of the schema makes exactly the same tables.
+{
+  const { DatabaseSync } = await import('node:sqlite');
+  const tables = (file) => { const d = new DatabaseSync(':memory:'); d.exec(fs.readFileSync(path.join(here, file), 'utf8')); return JSON.stringify(d.prepare("SELECT name, sql FROM sqlite_master ORDER BY name").all().map((r) => [r.name, String(r.sql).replace(/--[^\n]*/g, '').replace(/\s+/g, ' ').replace(/\( /g, '(').replace(/ \)/g, ')')])); };
+  ok(tables('schema-console.sql') === tables('schema.sql'), 'schema-console.sql matches schema.sql');
+}
+
 if (fails) {
   console.error(`${fails} failed`);
   process.exit(1);

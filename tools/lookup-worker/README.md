@@ -44,7 +44,10 @@ and Access is on for `fti-review` only. What's left:
 ### 1. The database's tables
 
 Cloudflare dashboard → **Storage & Databases** → **D1** → `fti-sketches` →
-**Console**: paste all of `schema.sql` and run it. (Safe to run again.)
+**Console**: paste all of `schema-console.sql` (one line, no comments) and
+**Execute**. (Safe to run again.) Don't paste `schema.sql` there: the
+Console joins it into one line, so its first `--` comment hides the rest
+("No SQL statements detected").
 
 If an earlier `schema.sql` was already run there (one with a `photo_cache`
 table), run this in the Console first, to remove the stored search results;
