@@ -13,6 +13,8 @@ import { keybindsView } from './views/keybinds.js';
 import { macrosView } from './views/macros.js';
 import { forgetUpdateStatus, settingsView } from './views/settings.js';
 import { aboutView } from './views/about.js';
+import { sketchView } from './views/sketch.js';
+import { useOwnDrawings } from './mouseart.js';
 
 /** @typedef {import('./model.js').Store} Store */
 /** @typedef {import('./model.js').Profile} Profile */
@@ -52,6 +54,7 @@ const ROUTES = [
   { pattern: /^\/profile\/([^/]+)\/dpi$/, keys: ['id'], view: dpiView },
   { pattern: /^\/profile\/([^/]+)\/keybinds$/, keys: ['id'], view: keybindsView },
   { pattern: /^\/profile\/([^/]+)\/macros$/, keys: ['id'], view: macrosView },
+  { pattern: /^\/sketch$/, keys: [], view: sketchView },
   { pattern: /^\/settings$/, keys: [], view: settingsView },
   { pattern: /^\/about$/, keys: [], view: aboutView },
 ];
@@ -231,6 +234,7 @@ function findFocus(key) {
 }
 
 function render() {
+  useOwnDrawings(ctx.store && ctx.store.settings ? ctx.store.settings.mouseDrawings : {});
   const r = route();
   const sameScreen = r.view === currentView && JSON.stringify(r.params) === JSON.stringify(ctx.params);
   if (!sameScreen) {
