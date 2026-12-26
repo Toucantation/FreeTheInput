@@ -609,9 +609,14 @@ export const sketchView = {
           : state.tool === 'box' ? 'crosshair' : 'cell';
     });
 
+    // Where on the photo the pointer is. The photo is fitted inside the
+    // canvas's box (object-fit: contain), so a box shorter or narrower than
+    // the photo leaves bands either side: measure from the photo, not the box.
     const at = (/** @type {PointerEvent} */ e) => {
       const r = canvas.getBoundingClientRect();
-      return [((e.clientX - r.left) / r.width) * w, ((e.clientY - r.top) / r.height) * h];
+      const k = Math.min(r.width / w, r.height / h);
+      const left = r.left + (r.width - w * k) / 2, top = r.top + (r.height - h * k) / 2;
+      return [(e.clientX - left) / k, (e.clientY - top) / k];
     };
     /** @type {number[] | null} */
     let start = null;
