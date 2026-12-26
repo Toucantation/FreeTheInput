@@ -1,7 +1,7 @@
 // @ts-check
 // Home screen: connected devices and the profile grid.
 
-import { ROUTINIST_ID, TILE_COLORS, newProfile, profileArt, recognizedSummary, routinistKeys, shortName, uniqueName } from '../model.js';
+import { ROUTINIST_ID, TILE_COLORS, deviceKey, newProfile, profileArt, recognizedSummary, routinistKeys, shortName, uniqueName } from '../model.js';
 import { HABITS_TIP, batteryBadge, controllerSvg, esc, hoverTip, icon, keyboardSvg, mouseSvg } from '../ui.js';
 import { keyboardPreview, layoutKeys } from '../keyboard-layout.js';
 import { FALLBACK, drawingFor, drawingSvg, whenLoaded } from '../mouseart.js';
@@ -11,8 +11,9 @@ import { FALLBACK, drawingFor, drawingSvg, whenLoaded } from '../mouseart.js';
  * FreeTheInput can change on it.
  * @param {import('../model.js').Device} d
  */
-function deviceStatus(d) {
+export function deviceStatus(d) {
   if (d.simulated) return 'Simulated device';
+  if (d.source === 'manual') return 'Added by hand · standard buttons';
   if (d.asleep) return 'Asleep · move it to wake it';
   if (d.source === 'logitech') {
     const can = [d.supportsDpi && 'DPI', d.supportsButtons && 'buttons', d.gkeys && 'G-keys'].filter(Boolean).join(', ') || 'found';
@@ -49,6 +50,28 @@ export function deviceArt(ctx, d, active) {
   });
 }
 
+/** What this screen remembers while it's open. */
+const view = { showHidden: false };
+
+/**
+ * Shortcuts under a device's card (and on its page) to the active
+ * profile's settings for it, so it's clear which profile is changed.
+ * @param {import('../model.js').Device} d
+ * @param {import('../model.js').Profile} active
+ * @param {string} base  The active profile's address.
+ */
+export function shortcuts(d, active, base) {
+  return `
+    <div class="device-shortcuts">
+      <span class="small muted">For <b>${esc(active.name)}</b>:</span>
+      <span class="row wrap gap-8">
+        <a class="btn small" href="${base}/keybinds?device=${d.kind}&id=${encodeURIComponent(d.id)}">Map Keybinds</a>
+        <a class="btn small" href="${base}/macros">Manage Macros</a>
+        ${d.kind === 'mouse' && d.supportsDpi ? `<a class="btn small" href="${base}/dpi">Manage DPI</a>` : ''}
+      </span>
+    </div>`;
+}
+
 /** @type {import('../main.js').View} */
 export const devicesView = {
   nav: 'devices',
@@ -57,43 +80,40 @@ export const devicesView = {
     const { store, devices } = ctx;
     const active = store.profiles.find((p) => p.id === store.activeProfileId) || store.profiles[0];
 
+    const hidden = new Set(store.settings.hiddenDevices || []);
+    const shown = devices.filter((d) => view.showHidden || !hidden.has(deviceKey(d)));
+    const hiddenCount = devices.length - devices.filter((d) => !hidden.has(deviceKey(d))).length;
+    const base = `#/profile/${encodeURIComponent(active.id)}`;
+
     /**
-     * A game controller's card: its name and picture; it opens its buttons
-     * in Map Keybinds.
+     * A device's card: its picture opens its page (picture, buttons,
+     * details); below, shortcuts to the active profile's settings for it.
      * @param {import('../model.js').Device} d
      */
-    const controllerCard = (d) => `
-        <a class="card device-card" href="#/profile/${encodeURIComponent(active.id)}/keybinds?device=controller&id=${encodeURIComponent(d.id)}" aria-label="${esc(d.name)}: change its buttons">
-          <div class="row between gap-12" style="align-items:flex-start">
-            <div class="stack gap-4">
-              <span class="eyebrow">Controller</span>
-              <h3 title="${esc(d.name)}">${esc(shortName(d.name))}</h3>
+    const card = (d) => {
+      const kind = d.kind === 'mouse' ? 'Mouse' : d.kind === 'keyboard' ? 'Keyboard' : 'Controller';
+      const art = d.kind === 'controller' ? controllerSvg({ width: 190 }) : deviceArt(ctx, d, active);
+      return `
+        <div class="card device-card ${d.kind === 'keyboard' ? 'wide' : ''}${hidden.has(deviceKey(d)) ? ' is-hidden' : ''}">
+          <a class="device-open" href="#/device/${encodeURIComponent(d.id)}" aria-label="${esc(d.name)}: its picture, buttons and details">
+            <div class="row between gap-12" style="align-items:flex-start">
+              <div class="stack gap-4">
+                <span class="eyebrow">${kind}${hidden.has(deviceKey(d)) ? ' · hidden' : ''}</span>
+                <h3 title="${esc(d.name)}">${esc(shortName(d.name))}</h3>
+                ${recognizedSummary(d) ? `<span class="muted small" title="From open-source device lists (libratbag, OpenRazer). FreeTheInput can't control this device yet.">${recognizedSummary(d).split(' · ').map((part) => `<span style="white-space:nowrap">${esc(part)}</span>`).join(' · ')}</span>` : ''}
+              </div>
+              ${batteryBadge(d.battery)}
             </div>
-            ${batteryBadge(d.battery)}
-          </div>
-          <div class="device-art">${controllerSvg({ width: 190 })}</div>
-          <span class="status"><span class="dot${d.asleep ? ' asleep' : ''}"></span>${deviceStatus(d)}</span>
-        </a>`;
+            <div class="device-art">${art}</div>
+            <span class="status"><span class="dot${d.asleep ? ' asleep' : ''}"></span>${deviceStatus(d)}</span>
+          </a>
+          ${shortcuts(d, active, base)}
+        </div>`;
+    };
 
-    const cards = devices.length
-      ? devices
-          .map(
-            (d) => d.kind === 'controller' ? controllerCard(d) : `
-        <a class="card device-card ${d.kind === 'keyboard' ? 'wide' : ''}" href="#/profile/${encodeURIComponent(active.id)}/keybinds?device=${d.kind}&id=${encodeURIComponent(d.id)}" aria-label="${esc(d.name)}: change its ${d.kind === 'keyboard' ? 'keys' : 'buttons'}">
-          <div class="row between gap-12" style="align-items:flex-start">
-            <div class="stack gap-4">
-              <span class="eyebrow">${d.kind === 'mouse' ? 'Mouse' : 'Keyboard'}</span>
-              <h3 title="${esc(d.name)}">${esc(shortName(d.name))}</h3>
-              ${recognizedSummary(d) ? `<span class="muted small" title="From open-source device lists (libratbag, OpenRazer). FreeTheInput can't control this device yet.">${recognizedSummary(d).split(' · ').map((part) => `<span style="white-space:nowrap">${esc(part)}</span>`).join(' · ')}</span>` : ''}
-            </div>
-            ${batteryBadge(d.battery)}
-          </div>
-          <div class="device-art">${deviceArt(ctx, d, active)}</div>
-          <span class="status"><span class="dot${d.asleep ? ' asleep' : ''}"></span>${deviceStatus(d)}</span>
-        </a>`,
-          )
-          .join('')
-      : `<div class="empty grow">${ctx.sources.length ? 'No supported devices found. Plug one in, or check Settings.' : 'Looking for devices…'}</div>`;
+    const cards = shown.length
+      ? shown.map(card).join('')
+      : `<div class="empty grow">${devices.length ? 'Every device is hidden.' : ctx.sources.length ? 'No supported devices found. Plug one in, or use Add mouse / Add keyboard / Add controller.' : 'Looking for devices…'}</div>`;
 
     const tiles = store.profiles
       .map((p) => {
@@ -114,8 +134,10 @@ export const devicesView = {
         <div class="row wrap gap-16">
           <h1 id="devices-h">Connected Devices</h1>
           <button type="button" class="btn small" data-action="rescan">Refresh</button>
-          <a class="btn small" href="#/mice">Browse mice</a>
-          <span class="muted">${devices.length} ${devices.length === 1 ? 'device' : 'devices'} detected</span>
+          <a class="btn small" href="#/add/mouse">${icon('plus', 16)} Add mouse</a>
+          <a class="btn small" href="#/add/keyboard">${icon('plus', 16)} Add keyboard</a>
+          <a class="btn small" href="#/add/controller">${icon('plus', 16)} Add controller</a>
+          <span class="muted">${devices.length} ${devices.length === 1 ? 'device' : 'devices'}${hiddenCount ? ` · <button type="button" class="linklike" data-action="show-hidden">${view.showHidden ? 'hide' : 'show'} ${hiddenCount} hidden</button>` : ''}</span>
         </div>
         <div class="device-grid">${cards}</div>
       </section>
@@ -137,7 +159,15 @@ export const devicesView = {
     return () => whenLoaded(() => {});
   },
 
+  leave() {
+    view.showHidden = false;
+  },
+
   actions: {
+    'show-hidden'(_el, ctx) {
+      view.showHidden = !view.showHidden;
+      ctx.rerender();
+    },
     async rescan(el, ctx) {
       el.setAttribute('disabled', '');
       el.textContent = 'Looking…';

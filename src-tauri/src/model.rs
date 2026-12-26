@@ -112,6 +112,38 @@ pub struct AppSettings {
     /// drawing of your mouse"): the mouse's key (as in mouse_models) to the
     /// drawing's SVG. Only used by the UI.
     pub mouse_drawings: std::collections::BTreeMap<String, String>,
+    /// Devices added by hand (Add mouse/keyboard/controller) because they
+    /// weren't found: shown with the others. Only used by the UI.
+    pub manual_devices: Vec<ManualDevice>,
+    /// Devices hidden from the Devices page, by their key (USB id, else
+    /// device id). Only used by the UI.
+    pub hidden_devices: Vec<String>,
+}
+
+/// A device added by hand.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ManualDevice {
+    /// "manual-…", made up when it's added.
+    pub id: String,
+    /// "mouse", "keyboard" or "controller".
+    pub kind: String,
+    pub name: String,
+}
+
+impl ManualDevice {
+    fn checked(mut self) -> Option<Self> {
+        self.name = self.name.trim().chars().take(80).collect();
+        let id_ok = self.id.starts_with("manual-")
+            && self.id.len() <= 64
+            && self
+                .id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-');
+        (id_ok
+            && matches!(self.kind.as_str(), "mouse" | "keyboard" | "controller")
+            && !self.name.is_empty())
+        .then_some(self)
+    }
 }
 
 /// The keyboard drawing in Map Keybinds: its size, and the keys once the
@@ -147,6 +179,10 @@ pub const MAX_KEYBOARD_LAYOUTS: usize = 32;
 const MAX_MOUSE_MODELS: usize = 50;
 /// Drawings of people's own mice that are kept.
 const MAX_MOUSE_DRAWINGS: usize = 16;
+/// Devices added by hand that are kept.
+const MAX_MANUAL_DEVICES: usize = 16;
+/// Hidden devices that are remembered.
+const MAX_HIDDEN_DEVICES: usize = 32;
 /// Largest drawing kept, in bytes (they're about 5–15 KB).
 const MAX_MOUSE_DRAWING_LEN: usize = 64 * 1024;
 
@@ -206,6 +242,8 @@ impl Default for AppSettings {
             keyboard_layouts: std::collections::BTreeMap::new(),
             mouse_models: std::collections::BTreeMap::new(),
             mouse_drawings: std::collections::BTreeMap::new(),
+            manual_devices: Vec::new(),
+            hidden_devices: Vec::new(),
         }
     }
 }
@@ -295,6 +333,17 @@ impl AppSettings {
         while self.mouse_drawings.len() > MAX_MOUSE_DRAWINGS {
             self.mouse_drawings.pop_last();
         }
+        let mut ids = std::collections::BTreeSet::new();
+        self.manual_devices = std::mem::take(&mut self.manual_devices)
+            .into_iter()
+            .filter_map(ManualDevice::checked)
+            .filter(|d| ids.insert(d.id.clone()))
+            .take(MAX_MANUAL_DEVICES)
+            .collect();
+        let mut seen = std::collections::BTreeSet::new();
+        self.hidden_devices
+            .retain(|k| (1..=200).contains(&k.len()) && seen.insert(k.clone()));
+        self.hidden_devices.truncate(MAX_HIDDEN_DEVICES);
     }
 
     /// The DPI every profile uses, if "Always use one DPI" is on.
@@ -1045,6 +1094,31 @@ mod tests {
         // Settings saved before this was added.
         let old: AppSettings = serde_json::from_str("{}").unwrap();
         assert!(old.mouse_models.is_empty());
+    }
+
+    #[test]
+    fn devices_added_by_hand_and_hidden_are_kept_sensible() {
+        let mut s: AppSettings = serde_json::from_str(
+            r#"{"manualDevices":[
+                {"id":"manual-1","kind":"mouse","name":"  My Mouse  "},
+                {"id":"manual-1","kind":"mouse","name":"Same id"},
+                {"id":"x","kind":"mouse","name":"Bad id"},
+                {"id":"manual-2","kind":"toaster","name":"Bad kind"},
+                {"id":"manual-3","kind":"keyboard","name":"   "},
+                {"id":"manual-4","kind":"controller","name":"Pad"}],
+              "hiddenDevices":["046d:c08b","046d:c08b",""]}"#,
+        )
+        .unwrap();
+        s.normalize();
+        let kept: Vec<_> = s
+            .manual_devices
+            .iter()
+            .map(|d| (d.id.as_str(), d.name.as_str()))
+            .collect();
+        assert_eq!(kept, [("manual-1", "My Mouse"), ("manual-4", "Pad")]);
+        assert_eq!(s.hidden_devices, ["046d:c08b"]);
+        let old: AppSettings = serde_json::from_str("{}").unwrap();
+        assert!(old.manual_devices.is_empty() && old.hidden_devices.is_empty());
     }
 
     #[test]

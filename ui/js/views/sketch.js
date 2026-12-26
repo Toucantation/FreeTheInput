@@ -7,7 +7,7 @@
 
 import { fetchImage, onMouseButton, saveMouseDrawing } from '../api.js';
 import { REPO } from '../dialogs.js';
-import { DEFAULT_MOUSE_BUTTONS } from '../model.js';
+import { DEFAULT_MOUSE_BUTTONS, isBasic } from '../model.js';
 import { OWN, drawingFor, pickKey, placeLabels } from '../mouseart.js';
 import { buildDrawing, buttonLines, scorePhoto, trace, workingCopy } from '../tracer.js';
 import { esc, icon, toast } from '../ui.js';
@@ -79,7 +79,7 @@ function mouseOf(ctx) {
   const mouse = ctx.devices.find((d) => d.id === ctx.query.get('mouse') && d.kind === 'mouse');
   const buttons = mouse && mouse.buttons.length
     ? mouse.buttons
-    : mouse && mouse.source === 'hid' ? DEFAULT_MOUSE_BUTTONS.filter((b) => b.id !== 'dpi') : DEFAULT_MOUSE_BUTTONS;
+    : mouse && isBasic(mouse) ? DEFAULT_MOUSE_BUTTONS.filter((b) => b.id !== 'dpi') : DEFAULT_MOUSE_BUTTONS;
   return { mouse, buttons };
 }
 
