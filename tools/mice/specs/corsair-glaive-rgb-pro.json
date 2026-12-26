@@ -1,0 +1,184 @@
+{
+ "name": "Corsair Glaive RGB Pro",
+ "photo": "glaive-rgb-pro",
+ "resize": 0.7657,
+ "grabcut": [
+  15,
+  15,
+  728,
+  985
+ ],
+ "cable": true,
+ "seam": [
+  350,
+  438
+ ],
+ "split": [
+  [
+   0,
+   300
+  ],
+  [
+   150,
+   300
+  ],
+  [
+   230,
+   330
+  ],
+  [
+   350,
+   520
+  ],
+  [
+   438,
+   520
+  ],
+  [
+   560,
+   330
+  ],
+  [
+   620,
+   300
+  ],
+  [
+   743,
+   300
+  ]
+ ],
+ "clip_left": [
+  [
+   150,
+   0
+  ],
+  [
+   150,
+   300
+  ],
+  [
+   180,
+   330
+  ]
+ ],
+ "clip_right": [
+  [
+   620,
+   0
+  ],
+  [
+   620,
+   310
+  ]
+ ],
+ "parts": [
+  {
+   "rect": [
+    348,
+    40,
+    438,
+    580
+   ],
+   "rx": 14
+  },
+  {
+   "line": [
+    [
+     150,
+     300
+    ],
+    [
+     185,
+     330
+    ],
+    [
+     230,
+     700
+    ],
+    [
+     175,
+     830
+    ]
+   ]
+  }
+ ],
+ "buttons": [
+  {
+   "n": 0,
+   "label": "Left button",
+   "auto": true,
+   "anchor": [
+    250,
+    200
+   ]
+  },
+  {
+   "n": 1,
+   "label": "Right button",
+   "auto": true,
+   "anchor": [
+    520,
+    200
+   ]
+  },
+  {
+   "n": 2,
+   "label": "Wheel click",
+   "rect": [
+    360,
+    120,
+    428,
+    290
+   ],
+   "rx": 22,
+   "side": "r"
+  },
+  {
+   "n": 5,
+   "label": "DPI up",
+   "rect": [
+    372,
+    330,
+    415,
+    412
+   ],
+   "rx": 6,
+   "side": "r"
+  },
+  {
+   "n": 6,
+   "label": "DPI down",
+   "rect": [
+    372,
+    420,
+    415,
+    505
+   ],
+   "rx": 6,
+   "side": "r"
+  },
+  {
+   "n": 4,
+   "label": "Side button – front",
+   "rect": [
+    150,
+    365,
+    190,
+    500
+   ],
+   "rx": 6
+  },
+  {
+   "n": 3,
+   "label": "Side button – back",
+   "rect": [
+    155,
+    515,
+    195,
+    640
+   ],
+   "rx": 6
+  }
+ ],
+ "file": "ui/assets/mice/corsair-glaive-rgb-pro.svg"
+}

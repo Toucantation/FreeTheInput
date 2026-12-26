@@ -1,0 +1,152 @@
+{
+ "name": "Corsair Glaive RGB",
+ "photo": "glaive-rgb",
+ "resize": 0.7905,
+ "grabcut": [
+  15,
+  15,
+  985,
+  933
+ ],
+ "cable": true,
+ "seam": [
+  545,
+  623
+ ],
+ "split": [
+  [
+   0,
+   290
+  ],
+  [
+   343,
+   290
+  ],
+  [
+   400,
+   330
+  ],
+  [
+   545,
+   570
+  ],
+  [
+   623,
+   570
+  ],
+  [
+   770,
+   330
+  ],
+  [
+   810,
+   290
+  ],
+  [
+   1000,
+   290
+  ]
+ ],
+ "clip_left": [
+  [
+   340,
+   0
+  ],
+  [
+   340,
+   280
+  ],
+  [
+   380,
+   320
+  ]
+ ],
+ "clip_right": [
+  [
+   805,
+   0
+  ],
+  [
+   805,
+   290
+  ]
+ ],
+ "parts": [
+  {
+   "rect": [
+    545,
+    40,
+    623,
+    440
+   ],
+   "rx": 14
+  }
+ ],
+ "buttons": [
+  {
+   "n": 0,
+   "label": "Left button",
+   "auto": true,
+   "anchor": [
+    450,
+    200
+   ]
+  },
+  {
+   "n": 1,
+   "label": "Right button",
+   "auto": true,
+   "anchor": [
+    710,
+    200
+   ]
+  },
+  {
+   "n": 2,
+   "label": "Wheel click",
+   "rect": [
+    550,
+    105,
+    620,
+    265
+   ],
+   "rx": 25,
+   "side": "r"
+  },
+  {
+   "n": 5,
+   "label": "DPI button",
+   "rect": [
+    561,
+    310,
+    608,
+    440
+   ],
+   "rx": 8,
+   "side": "r"
+  },
+  {
+   "n": 4,
+   "label": "Side button – front",
+   "rect": [
+    348,
+    355,
+    368,
+    450
+   ],
+   "rx": 6
+  },
+  {
+   "n": 3,
+   "label": "Side button – back",
+   "rect": [
+    348,
+    500,
+    368,
+    600
+   ],
+   "rx": 6
+  }
+ ],
+ "file": "ui/assets/mice/corsair-glaive-rgb.svg"
+}

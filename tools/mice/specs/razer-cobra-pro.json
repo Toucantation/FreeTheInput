@@ -1,0 +1,130 @@
+{
+ "name": "Razer Cobra Pro",
+ "photo": "razer-cobra-pro",
+ "grabcut": [
+  45,
+  10,
+  598,
+  930
+ ],
+ "seam": [
+  278,
+  352
+ ],
+ "split": [
+  [
+   0,
+   385
+  ],
+  [
+   95,
+   385
+  ],
+  [
+   275,
+   478
+  ],
+  [
+   355,
+   478
+  ],
+  [
+   530,
+   385
+  ],
+  [
+   640,
+   385
+  ]
+ ],
+ "parts": [
+  {
+   "rect": [
+    280,
+    15,
+    350,
+    410
+   ],
+   "rx": 12
+  }
+ ],
+ "buttons": [
+  {
+   "n": 0,
+   "label": "Left button",
+   "auto": true,
+   "anchor": [
+    190,
+    250
+   ]
+  },
+  {
+   "n": 1,
+   "label": "Right button",
+   "auto": true,
+   "anchor": [
+    440,
+    250
+   ]
+  },
+  {
+   "n": 2,
+   "label": "Wheel click",
+   "rect": [
+    285,
+    125,
+    345,
+    255
+   ],
+   "rx": 18,
+   "side": "r"
+  },
+  {
+   "n": 5,
+   "label": "DPI up",
+   "rect": [
+    298,
+    300,
+    328,
+    345
+   ],
+   "rx": 6,
+   "side": "r"
+  },
+  {
+   "n": 6,
+   "label": "DPI down",
+   "rect": [
+    298,
+    355,
+    328,
+    405
+   ],
+   "rx": 6,
+   "side": "r"
+  },
+  {
+   "n": 4,
+   "label": "Side button – front",
+   "rect": [
+    86,
+    300,
+    100,
+    400
+   ],
+   "rx": 5
+  },
+  {
+   "n": 3,
+   "label": "Side button – back",
+   "rect": [
+    90,
+    440,
+    104,
+    540
+   ],
+   "rx": 5
+  }
+ ],
+ "file": "ui/assets/mice/razer-cobra-pro.svg"
+}

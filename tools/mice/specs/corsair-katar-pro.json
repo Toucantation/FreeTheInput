@@ -1,0 +1,131 @@
+{
+ "name": "Corsair Katar Pro",
+ "photo": "katar-pro",
+ "resize": 0.7289,
+ "grabcut": [
+  15,
+  15,
+  756,
+  985
+ ],
+ "cable": true,
+ "seam": [
+  372,
+  378
+ ],
+ "split": [
+  [
+   0,
+   462
+  ],
+  [
+   118,
+   462
+  ],
+  [
+   375,
+   400
+  ],
+  [
+   635,
+   462
+  ],
+  [
+   771,
+   462
+  ]
+ ],
+ "parts": [
+  {
+   "poly": [
+    [
+     340,
+     80
+    ],
+    [
+     418,
+     80
+    ],
+    [
+     418,
+     385
+    ],
+    [
+     379,
+     412
+    ],
+    [
+     340,
+     385
+    ]
+   ]
+  }
+ ],
+ "buttons": [
+  {
+   "n": 0,
+   "label": "Left button",
+   "auto": true,
+   "anchor": [
+    240,
+    250
+   ]
+  },
+  {
+   "n": 1,
+   "label": "Right button",
+   "auto": true,
+   "anchor": [
+    510,
+    250
+   ]
+  },
+  {
+   "n": 2,
+   "label": "Wheel click",
+   "rect": [
+    348,
+    140,
+    410,
+    285
+   ],
+   "rx": 26,
+   "side": "r"
+  },
+  {
+   "n": 5,
+   "label": "DPI button",
+   "rect": [
+    345,
+    325,
+    412,
+    395
+   ],
+   "rx": 8,
+   "side": "r"
+  },
+  {
+   "n": 4,
+   "label": "Side button – front",
+   "rect": [
+    112,
+    330,
+    126,
+    430
+   ],
+   "rx": 5
+  },
+  {
+   "n": 3,
+   "label": "Side button – back",
+   "rect": [
+    112,
+    560,
+    126,
+    640
+   ],
+   "rx": 5
+  }
+ ],
+ "file": "ui/assets/mice/corsair-katar-pro.svg"
+}

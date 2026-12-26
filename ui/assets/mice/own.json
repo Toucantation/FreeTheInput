@@ -21,14 +21,14 @@
   },
   {
    "name": "Corsair Glaive RGB",
-   "file": "generic-right-1.svg",
+   "file": "corsair-glaive-rgb.svg",
    "usbIds": [
     "1b1c:1b34"
    ]
   },
   {
    "name": "Corsair Glaive RGB Pro",
-   "file": "generic-right-2.svg",
+   "file": "corsair-glaive-rgb-pro.svg",
    "usbIds": [
     "1b1c:1b74"
    ]
@@ -45,7 +45,7 @@
   },
   {
    "name": "Corsair Ironclaw RGB",
-   "file": "generic-right-2.svg",
+   "file": "corsair-ironclaw-rgb.svg",
    "usbIds": [
     "1b1c:1b5d"
    ]
@@ -59,14 +59,14 @@
   },
   {
    "name": "Corsair Katar Pro",
-   "file": "generic-even-1.svg",
+   "file": "corsair-katar-pro.svg",
    "usbIds": [
     "1b1c:1b93"
    ]
   },
   {
    "name": "Corsair M55 RGB Pro",
-   "file": "generic-both-sides-1.svg",
+   "file": "corsair-m55-rgb-pro.svg",
    "usbIds": [
     "1b1c:1b70"
    ]
@@ -87,14 +87,14 @@
   },
   {
    "name": "Corsair Nightsword RGB",
-   "file": "generic-thumb-rest-profiles.svg",
+   "file": "corsair-nightsword-rgb.svg",
    "usbIds": [
     "1b1c:1b5c"
    ]
   },
   {
    "name": "Corsair Nightsword v2",
-   "file": "generic-thumb-rest-sniper.svg",
+   "file": "corsair-nightsword-v2.svg",
    "usbIds": [
     "1b1c:2b1c"
    ]
@@ -132,7 +132,7 @@
   },
   {
    "name": "Corsair Vengeance M95",
-   "file": "generic-9-side.svg",
+   "file": "corsair-vengeance-m95.svg",
    "usbIds": [
     "1b1c:1b06"
    ]
@@ -168,7 +168,7 @@
   },
   {
    "name": "Razer Cobra Pro",
-   "file": "generic-even-2.svg",
+   "file": "razer-cobra-pro.svg",
    "usbIds": [
     "1532:00af",
     "1532:00b0"
@@ -176,7 +176,7 @@
   },
   {
    "name": "Razer DeathAdder V3",
-   "file": "generic-right.svg",
+   "file": "razer-deathadder-v3.svg",
    "usbIds": [
     "1532:00b2"
    ]
@@ -214,7 +214,7 @@
   },
   {
    "name": "Razer Orochi V2",
-   "file": "generic-even-1.svg",
+   "file": "razer-orochi-v2.svg",
    "usbIds": [
     "1532:0094"
    ]
