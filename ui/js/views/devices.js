@@ -63,7 +63,7 @@ const view = { showHidden: false };
 export function shortcuts(d, active, base) {
   return `
     <div class="device-shortcuts">
-      <span class="small muted">For <b>${esc(active.name)}</b>:</span>
+      <span class="small muted">For active profile: <b>${esc(active.name)}</b></span>
       <span class="row wrap gap-8">
         <a class="btn small" href="${base}/keybinds?device=${d.kind}&id=${encodeURIComponent(d.id)}">Map Keybinds</a>
         <a class="btn small" href="${base}/macros">Manage Macros</a>
