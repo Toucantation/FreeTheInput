@@ -501,7 +501,7 @@ const SIDE = 120;
 const SPACING = 40;
 
 /**
- * @typedef {{n: number, label: string, rect: [number, number, number, number], shape?: 'box' | 'oval' | 'path', pts?: [number, number][]}} PlacedButton  A button placed on the photo (working pixels): a box, an oval in the box, or a shape drawn round it.
+ * @typedef {{n: number, label: string, rect: [number, number, number, number], shape?: 'box' | 'oval' | 'path', pts?: [number, number][], rot?: number}} PlacedButton  A button placed on the photo (working pixels): a box, an oval in the box, or a shape drawn round it.
  * @typedef {{
  *   name: string,
  *   split: number,          // where the left and right buttons end, 0–1 down the mouse
@@ -585,13 +585,15 @@ export function buildDrawing(t, o) {
   for (const b of o.placed) {
     const [a, c] = tf(b.rect[0], b.rect[1]);
     const [e, f] = tf(b.rect[2], b.rect[3]);
+    // Turned (rot, radians) round its middle.
+    const turn = b.rot ? ` transform="rotate(${((b.rot * 180) / Math.PI).toFixed(1)} ${((a + e) / 2).toFixed(1)} ${((c + f) / 2).toFixed(1)})"` : '';
     if (b.shape === 'oval') {
-      shapes.push(`<ellipse id="button${b.n}" cx="${((a + e) / 2).toFixed(1)}" cy="${((c + f) / 2).toFixed(1)}" rx="${((e - a) / 2).toFixed(1)}" ry="${((f - c) / 2).toFixed(1)}" ${st}/>`);
+      shapes.push(`<ellipse id="button${b.n}" cx="${((a + e) / 2).toFixed(1)}" cy="${((c + f) / 2).toFixed(1)}" rx="${((e - a) / 2).toFixed(1)}" ry="${((f - c) / 2).toFixed(1)}"${turn} ${st}/>`);
     } else if (b.shape === 'path' && b.pts && b.pts.length > 5) {
-      shapes.push(`<path id="button${b.n}" d="${pathD(smoothLine(b.pts, 2, 0.6))}" ${st}/>`);
+      shapes.push(`<path id="button${b.n}" d="${pathD(smoothLine(b.pts, 2, 0.6))}"${turn} ${st}/>`);
     } else {
       const rx = Math.min(e - a, f - c) * 0.3;
-      shapes.push(`<rect id="button${b.n}" x="${a.toFixed(1)}" y="${c.toFixed(1)}" width="${(e - a).toFixed(1)}" height="${(f - c).toFixed(1)}" rx="${rx.toFixed(1)}" ${st}/>`);
+      shapes.push(`<rect id="button${b.n}" x="${a.toFixed(1)}" y="${c.toFixed(1)}" width="${(e - a).toFixed(1)}" height="${(f - c).toFixed(1)}" rx="${rx.toFixed(1)}"${turn} ${st}/>`);
     }
     anchors.push([b.n, (a + e) / 2, (c + f) / 2, b.label]);
   }
