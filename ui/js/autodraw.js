@@ -9,8 +9,8 @@
 
 import { fetchImage, lookupAvailable, lookupOutline, lookupPhotos, lookupReport, lookupShare } from './api.js';
 import { DEFAULT_MOUSE_BUTTONS, isBasic } from './model.js';
-import { FOUND, drawingFor, isGeneral, listReady, pickKey } from './mouseart.js';
-import { buildDrawing, scorePhoto, trace, workingCopy } from './tracer.js';
+import { FOUND, drawingFor, isGeneral, listReady, pickKey, slotOf } from './mouseart.js';
+import { bodyColour, buildDrawing, scorePhoto, standardButtons, trace, workingCopy } from './tracer.js';
 
 /** @typedef {import('./main.js').Ctx} Ctx */
 /** @typedef {import('./model.js').Device} Device */
@@ -59,7 +59,9 @@ export function specificName(name) {
 function needsPicture(ctx, d) {
   if (d.kind !== 'mouse' || d.simulated) return false;
   const file = drawingFor(d, ctx.store.settings.mouseModels);
-  if (!file || !isGeneral(file)) return false;
+  // The general picture, or one found online (looked at again now and
+  // then, for a version with more buttons placed).
+  if (!file || !(isGeneral(file) || file.startsWith(FOUND))) return false;
   if (!specificName(d.name)) return false;
   const tried = (ctx.store.settings.lookupTried || {})[pickKey(d)];
   return !tried || Date.now() / 1000 - tried > RETRY_AFTER;
@@ -99,10 +101,10 @@ function dataUrl(blob) {
  * The best photo among those found, traced and scored; null if none is
  * good enough.
  * @param {string[][]} photos  each a list of addresses for one photo
- * @returns {Promise<{t: import('./tracer.js').Trace, score: number, photo: string} | null>}
+ * @returns {Promise<{t: import('./tracer.js').Trace, score: number, photo: string, color: string} | null>}
  */
 async function bestPhoto(photos) {
-  /** @type {{t: import('./tracer.js').Trace, score: number, photo: string} | null} */
+  /** @type {{t: import('./tracer.js').Trace, score: number, photo: string, color: string} | null} */
   let best = null;
   for (const urls of photos.slice(0, MAX_PHOTOS)) {
     if (rejected.has(urls[0])) continue;
@@ -111,9 +113,10 @@ async function bestPhoto(photos) {
         const img = new Image();
         img.src = await dataUrl(new Blob([await fetchImage(url)]));
         await img.decode();
-        const t = trace(workingCopy(img));
+        const ph = workingCopy(img);
+        const t = trace(ph);
         const score = scorePhoto(t);
-        if (!best || score > best.score) best = { t, score, photo: urls[0] };
+        if (!best || score > best.score) best = { t, score, photo: urls[0], color: bodyColour(ph, t) };
         break;
       } catch {
         // This address didn't work: the photo's next one.
@@ -133,6 +136,17 @@ async function bestPhoto(photos) {
  */
 async function findFor(ctx, d, skipShared) {
   const key = pickKey(d);
+  const had = (ctx.store.settings.foundDrawings || {})[key];
+  // Already has one found online: only a better shared one replaces it.
+  if (had) {
+    const shared = await lookupOutline(d.name).catch(() => null);
+    const count = (/** @type {string} */ s) => (s.match(/id="button\d+-leader"/g) || []).length;
+    const s = ctx.store.settings;
+    s.lookupTried = { ...(s.lookupTried || {}), [key]: Math.round(Date.now() / 1000) };
+    if (shared && count(shared) > count(had)) s.foundDrawings = { ...(s.foundDrawings || {}), [key]: shared };
+    await ctx.commit();
+    return;
+  }
   status.set(key, 'finding');
   ctx.rerender();
   /** @type {string | null} */
@@ -149,7 +163,10 @@ async function findFor(ctx, d, skipShared) {
       if (best) {
         const buttons = d.buttons.length ? d.buttons : isBasic(d) ? DEFAULT_MOUSE_BUTTONS.filter((b) => b.id !== 'dpi') : DEFAULT_MOUSE_BUTTONS;
         const label = (/** @type {string} */ id, /** @type {string} */ or) => (buttons.find((b) => b.id === id) || { label: or }).label;
-        svg = buildDrawing(best.t, { name: d.name, split: 0.42, leftLabel: label('left', 'Left button'), rightLabel: label('right', 'Right button'), placed: [] });
+        // The wheel and side buttons where they almost always are.
+        const ids = buttons.map((b) => b.id);
+        const placed = standardButtons(best.t, buttons.map((b) => ({ id: b.id, n: slotOf(b.id, ids), label: b.label })));
+        svg = buildDrawing(best.t, { name: d.name, split: 0.42, leftLabel: label('left', 'Left button'), rightLabel: label('right', 'Right button'), placed, color: best.color });
         photo = best.photo;
       }
     }

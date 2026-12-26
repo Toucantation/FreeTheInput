@@ -118,6 +118,9 @@ pub struct AppSettings {
     pub found_drawings: std::collections::BTreeMap<String, String>,
     /// Find pictures of new mice online (the lookup service).
     pub lookup_online: bool,
+    /// Show mice as plain outlines instead of rendered (shaded) pictures.
+    /// Only used by the UI.
+    pub plain_pictures: bool,
     /// Mice already looked up online, by key, with when (seconds since
     /// 1970): not looked up again for a while. Only used by the UI.
     pub lookup_tried: std::collections::BTreeMap<String, u64>,
@@ -257,6 +260,7 @@ impl Default for AppSettings {
             mouse_drawings: std::collections::BTreeMap::new(),
             found_drawings: std::collections::BTreeMap::new(),
             lookup_online: true,
+            plain_pictures: false,
             lookup_tried: std::collections::BTreeMap::new(),
             manual_devices: Vec::new(),
             hidden_devices: Vec::new(),

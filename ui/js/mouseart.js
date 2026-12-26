@@ -194,14 +194,56 @@ export function drawingFor(mouse, picks) {
   return key && found[key] ? FOUND + key : FALLBACK;
 }
 
+/** @param {string} hex @param {string} to @param {number} k */
+function mix(hex, to, k) {
+  const a = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const b = [1, 3, 5].map((i) => parseInt(to.slice(i, i + 2), 16));
+  return `#${a.map((v, i) => Math.round(v + (b[i] - v) * k).toString(16).padStart(2, '0')).join('')}`;
+}
+
+/**
+ * A drawing ready to be shown rendered (styles.css, index.html's
+ * #art-defs): in its mouse's colour (data-color, from the photo it was made
+ * from) if it has one, else dark. A shading for that colour is added to the
+ * page once.
+ * @param {string} svg
+ */
+export function withColour(svg) {
+  const m = /^<svg\b[^>]*\sdata-color="(#[0-9a-fA-F]{6})"/.exec(svg);
+  if (!m) return svg;
+  const hex = m[1].toLowerCase();
+  const lum = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).reduce((t, v, i) => t + v * [0.299, 0.587, 0.114][i], 0) / 255;
+  // Near black: the usual dark shading looks better than a flat one.
+  if (lum < 0.14) return svg;
+  const id = `fti-fill-${hex.slice(1)}`;
+  const defs = document.querySelector('#art-defs defs');
+  if (defs && !document.getElementById(id)) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const g = document.createElementNS(ns, 'radialGradient');
+    g.id = id;
+    g.setAttribute('cx', '38%');
+    g.setAttribute('cy', '28%');
+    g.setAttribute('r', '80%');
+    for (const [o, c] of [['0', mix(hex, '#ffffff', 0.45)], ['.5', hex], ['1', mix(hex, '#000000', lum > 0.7 ? 0.32 : 0.55)]]) {
+      const s = document.createElementNS(ns, 'stop');
+      s.setAttribute('offset', o);
+      s.setAttribute('stop-color', c);
+      g.appendChild(s);
+    }
+    defs.appendChild(g);
+  }
+  const seam = lum > 0.7 ? '#6b727d' : '#05070a';
+  return svg.replace(/^<svg\b/, `<svg style="--fti-fill: url(#${id}); --fti-seam: ${seam}"`);
+}
+
 /**
  * A drawing's SVG text, or undefined while it loads (onReady is called then).
  * @param {string} file
  * @returns {string | undefined}
  */
 export function drawingSvg(file) {
-  if (file.startsWith(OWN)) return own[file.slice(OWN.length)] || '';
-  if (file.startsWith(FOUND)) return found[file.slice(FOUND.length)] || '';
+  if (file.startsWith(OWN)) return withColour(own[file.slice(OWN.length)] || '');
+  if (file.startsWith(FOUND)) return withColour(found[file.slice(FOUND.length)] || '');
   const have = svgs.get(file);
   if (have !== undefined) return have;
   if (!pending.has(file)) {
@@ -252,6 +294,22 @@ export function slotId(n, ids = []) {
   // A mouse whose sixth button is its DPI button (not a G-key).
   if (n === 5 && ids.includes('dpi') && !ids.includes('g6')) return 'dpi';
   return ['left', 'right', 'middle', 'side_back', 'side_front'][n] || `g${n + 1}`;
+}
+
+/**
+ * The drawing's number for a button (buttonN), the other way round from
+ * slotId: left 0, right 1, wheel 2, back 3, forward 4, G6 5…
+ * @param {string} id
+ * @param {string[]} ids  All the mouse's button ids.
+ */
+export function slotOf(id, ids) {
+  const fixed = ['left', 'right', 'middle', 'side_back', 'side_front'].indexOf(id);
+  if (fixed >= 0) return fixed;
+  if (id === 'dpi' && !ids.includes('g6')) return 5;
+  const g = /^g(\d+)$/.exec(id);
+  if (g && Number(g[1]) >= 6) return Number(g[1]) - 1;
+  // Anything else gets a number no G-key uses.
+  return 40 + Math.max(0, ids.indexOf(id));
 }
 
 /** Room for a label beside the drawing, in pixels. */

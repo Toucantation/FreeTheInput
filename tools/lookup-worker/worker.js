@@ -91,6 +91,11 @@ function safeDrawing(svg) {
   return lower.includes('id="device"') && lower.includes('id="body"');
 }
 
+/** How many buttons a drawing has placed (labelled). @param {string} svg */
+function buttonCount(svg) {
+  return (svg.match(/id="button\d+-leader"/g) || []).length;
+}
+
 /** @param {{FTI: KVNamespace}} env @param {URL} url */
 async function getOutline(env, url) {
   const key = slug(url.searchParams.get('name'));
@@ -139,9 +144,11 @@ async function putOutline(env, req, ip) {
   if (!specific(key)) return json({ error: 'Name too general' }, 400);
   if (!safeDrawing(body.svg)) return json({ error: 'Not a drawing FreeTheInput made' }, 400);
   if (!(await allowed(env, 'outline', ip, PER_IP_DAY.outline))) return json({ error: 'Too many today' }, 429);
-  // The first one stays (until reported): one person can't replace a good
-  // drawing with another.
-  if (await env.FTI.get(`outline:${key}`)) return json({ stored: false, note: 'already have one' });
+  // The first one stays (until reported), so one person can't swap a good
+  // drawing for another, unless the new one has more buttons placed (the
+  // same mouse, finished).
+  const have = await env.FTI.get(`outline:${key}`);
+  if (have && buttonCount(body.svg) <= buttonCount(have)) return json({ stored: false, note: 'already have one' });
   await env.FTI.put(`outline:${key}`, body.svg);
   if (typeof body.photo === 'string') await env.FTI.put(`photo-of:${key}`, body.photo.slice(0, 2000));
   return json({ stored: true });

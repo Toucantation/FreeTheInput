@@ -302,6 +302,14 @@ export const settingsView = {
 
           <div class="setting-row">
             <div class="stack gap-4">
+              <span class="label" id="plain-l">Plain outlines</span>
+              <span class="muted small">Show mice as white outlines instead of shaded pictures.</span>
+            </div>
+            ${toggle({ action: 'plain-pictures', checked: s.plainPictures === true, labelledBy: 'plain-l' })}
+          </div>
+
+          <div class="setting-row">
+            <div class="stack gap-4">
               <span class="label" id="lookup-l">Find pictures of new mice online</span>
               <span class="muted small">A mouse FreeTheInput has no drawing of gets one by itself: it looks up photos of it online, traces the best one and shares the outline (never the photo), so the next person with that mouse gets it straight away. Only the mouse's name is sent.</span>
             </div>
@@ -656,6 +664,10 @@ export const settingsView = {
     },
     async tray(_el, ctx) {
       ctx.store.settings.closeToTray = !ctx.store.settings.closeToTray;
+      await ctx.commit();
+    },
+    async 'plain-pictures'(_el, ctx) {
+      ctx.store.settings.plainPictures = ctx.store.settings.plainPictures !== true;
       await ctx.commit();
     },
     async 'lookup-online'(_el, ctx) {

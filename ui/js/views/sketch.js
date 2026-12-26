@@ -5,11 +5,11 @@
 // clicking where it is. The drawing is kept in settings.mouseDrawings and used
 // in place of the general one; it can be saved as a file to send in.
 
-import { fetchImage, onMouseButton, saveMouseDrawing } from '../api.js';
+import { fetchImage, lookupShare, onMouseButton, saveMouseDrawing } from '../api.js';
 import { REPO } from '../dialogs.js';
 import { DEFAULT_MOUSE_BUTTONS, isBasic } from '../model.js';
-import { OWN, drawingFor, pickKey, placeLabels } from '../mouseart.js';
-import { buildDrawing, buttonLines, scorePhoto, trace, workingCopy } from '../tracer.js';
+import { FOUND, OWN, drawingFor, isGeneral, pickKey, placeLabels, slotOf } from '../mouseart.js';
+import { bodyColour, buildDrawing, buttonLines, scorePhoto, standardButtons, trace, workingCopy } from '../tracer.js';
 import { esc, icon, toast } from '../ui.js';
 
 /** @typedef {import('../main.js').Ctx} Ctx */
@@ -85,21 +85,6 @@ function mouseOf(ctx) {
   return { mouse, buttons };
 }
 
-/**
- * The drawing's number for a button (buttonN), the other way round from
- * mouseart's slotId: left 0, right 1, wheel 2, back 3, forward 4, G6 5…
- * @param {string} id
- * @param {string[]} ids  All the mouse's button ids.
- */
-export function slotOf(id, ids) {
-  const fixed = ['left', 'right', 'middle', 'side_back', 'side_front'].indexOf(id);
-  if (fixed >= 0) return fixed;
-  if (id === 'dpi' && !ids.includes('g6')) return 5;
-  const g = /^g(\d+)$/.exec(id);
-  if (g && Number(g[1]) >= 6) return Number(g[1]) - 1;
-  // Anything else gets a number no G-key uses.
-  return 40 + Math.max(0, ids.indexOf(id));
-}
 
 function retrace() {
   if (!state.photo) return;
@@ -121,6 +106,7 @@ function drawing(ctx) {
     split: state.split / 100,
     leftLabel: label('left', 'Left button'),
     rightLabel: label('right', 'Right button'),
+    color: state.photo ? bodyColour(state.photo, t) : undefined,
     placed: Object.entries(state.placed)
       .filter(([id]) => ids.includes(id))
       .map(([id, p]) => ({ n: slotOf(id, ids), label: label(id, id), rect: p.rect, shape: p.shape, pts: p.pts, rot: p.rot })),
@@ -150,6 +136,25 @@ function useCandidate(i) {
   if (!c) return;
   Object.assign(state, { chosen: i, img: c.img, photo: workingCopy(c.img), sensitivity: 50, box: null, strokes: [], tool: 'box', placed: {}, selected: '', picking: '', shared: '' });
   retrace();
+  preplace();
+}
+
+/**
+ * Every button already placed where mice almost always have it
+ * (standardButtons), to move where this mouse is different.
+ */
+function preplace() {
+  const t = state.trace;
+  if (!t || !openCtx || t.outline.length < 8) return;
+  const { buttons } = mouseOf(openCtx);
+  const ids = buttons.map((b) => b.id);
+  /** @type {Record<string, Placed>} */
+  const placed = {};
+  for (const p of standardButtons(t, buttons.map((b) => ({ id: b.id, n: slotOf(b.id, ids), label: b.label })))) {
+    const b = buttons.find((x) => slotOf(x.id, ids) === p.n);
+    if (b) placed[b.id] = { rect: p.rect, shape: p.shape || 'box' };
+  }
+  state.placed = placed;
 }
 
 /** @param {Blob} blob @returns {Promise<string>} */
@@ -847,6 +852,12 @@ export const sketchView = {
       const svg = drawing(ctx);
       const key = el.dataset.value;
       if (!svg || !key) return;
+      // A mouse FreeTheInput has no drawing of: shared, so everyone with it
+      // gets this one (the lookup service; it keeps the one with the most
+      // buttons placed).
+      const { mouse } = mouseOf(ctx);
+      const before = mouse ? drawingFor(mouse, ctx.store.settings.mouseModels) || '' : '';
+      if (mouse && ctx.store.settings.lookupOnline !== false && (isGeneral(before) || before.startsWith(FOUND))) lookupShare(mouse.name, svg, '').catch(() => {});
       ctx.store.settings.mouseDrawings = { ...(ctx.store.settings.mouseDrawings || {}), [key]: svg };
       await ctx.commit();
       toast('Saved. Map Keybinds shows your drawing now.');

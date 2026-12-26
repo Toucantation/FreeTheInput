@@ -244,6 +244,7 @@ function findFocus(key) {
 function render() {
   useOwnDrawings(ctx.store && ctx.store.settings ? ctx.store.settings.mouseDrawings : {});
   useFoundDrawings(ctx.store && ctx.store.settings ? ctx.store.settings.foundDrawings : {});
+  document.body.classList.toggle('flat-art', !!(ctx.store && ctx.store.settings && ctx.store.settings.plainPictures));
   const r = route();
   const sameScreen = r.view === currentView && JSON.stringify(r.params) === JSON.stringify(ctx.params);
   if (!sameScreen) {

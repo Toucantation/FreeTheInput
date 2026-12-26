@@ -380,12 +380,23 @@ button.github-link { width: 100%; font: inherit; font-size: 14px; font-weight: 6
    each button's line. The drawing's own colours are replaced by the app's. */
 .mouse-art { position: relative; width: 100%; min-height: 260px; }
 .mouse-art svg { position: absolute; top: 4px; overflow: visible; }
-.mouse-art svg * { stroke: #E7EAF0 !important; }
-.mouse-art svg #Device * { fill: #151A24 !important; }
+.flat-art .mouse-art svg * { stroke: #E7EAF0 !important; }
+.flat-art .mouse-art svg #Device * { fill: #151A24 !important; }
+/* Rendered drawings (the default): each part shaded and lit, a shadow
+   under the mouse, dark seams; colour from --fti-fill (mouseart.js
+   withColour), else dark. */
+body:not(.flat-art) :is(.mouse-art, .mouse-mini) svg #Device { filter: url(#fti-shadow); }
+body:not(.flat-art) :is(.mouse-art, .mouse-mini) svg #Device * { fill: var(--fti-fill, url(#fti-fill-dark)) !important; stroke: var(--fti-seam, #05070A) !important; stroke-width: 1.3px !important; vector-effect: non-scaling-stroke; filter: url(#fti-bevel); }
+body:not(.flat-art) :is(.mouse-art, .mouse-mini) svg #Device g { filter: none; }
+body:not(.flat-art) :is(.mouse-art, .mouse-mini) svg #Device .ink { fill: rgba(231, 234, 240, .5) !important; stroke: none !important; filter: none; }
+body:not(.flat-art) .mouse-art svg #Buttons *, body:not(.flat-art) .mouse-art svg [id$="-path"] { stroke: #3A4356 !important; }
 .mouse-art svg #Device .ink, .mouse-mini svg #Device .ink { fill: #E7EAF0 !important; pointer-events: none; }
 .mouse-art svg #Device .line, .mouse-mini svg #Device .line { fill: none !important; pointer-events: none; }
 .mouse-art svg #Device [id^="button"] { cursor: pointer; }
-.mouse-art svg #Device [id^="button"]:hover { fill: #232B3B !important; }
+.flat-art .mouse-art svg #Device [id^="button"]:hover { fill: #232B3B !important; }
+body:not(.flat-art) .mouse-art svg #Device [id^="button"]:hover { filter: url(#fti-bevel) brightness(1.35); }
+body:not(.flat-art) .mouse-art svg #Device .is-picked, body:not(.flat-art) .mouse-art svg #Device .is-picked * { fill: var(--accent) !important; stroke: #3d4a12 !important; filter: url(#fti-bevel) drop-shadow(0 0 5px var(--accent)); }
+body:not(.flat-art) .mouse-art svg #Device .is-set { stroke: #9CC23A !important; stroke-width: 2px !important; }
 .mouse-art svg #LEDs, .mouse-art svg [id^="led"] { display: none !important; }
 .mouse-art svg [id$="-path"] * { fill: none !important; stroke: #3A4356 !important; }
 .mouse-art svg [id$="-path"] rect { fill: #3A4356 !important; }
@@ -422,8 +433,8 @@ button.github-link { width: 100%; font: inherit; font-size: 14px; font-weight: 6
 .kb-preview .kb-key span { inset: 1px; border-radius: 3px; border-bottom-width: 2px; font-size: 7px; font-weight: 600; }
 .mouse-mini { display: flex; justify-content: center; }
 .mouse-mini svg { width: auto; height: 190px; max-width: 100%; overflow: visible; }
-.mouse-mini svg * { stroke: #E7EAF0 !important; }
-.mouse-mini svg #Device * { fill: #151A24 !important; }
+.flat-art .mouse-mini svg * { stroke: #E7EAF0 !important; }
+.flat-art .mouse-mini svg #Device * { fill: #151A24 !important; }
 .mouse-mini svg #Buttons, .mouse-mini svg [id$="-path"], .mouse-mini svg #LEDs, .mouse-mini svg [id^="led"] { display: none !important; }
 
 /* Browse mice: the list beside the picked mouse's drawing. */
@@ -445,5 +456,6 @@ button.github-link { width: 100%; font: inherit; font-size: 14px; font-weight: 6
 .view-only .mouse-label .n { color: var(--text-soft); line-height: 16px; }
 .view-only .mouse-label:hover { border-color: var(--line); }
 .mouse-art.view-only svg #Device [id^="button"] { cursor: default; }
-.mouse-art.view-only svg #Device [id^="button"]:hover { fill: #151A24 !important; }
+.flat-art .mouse-art.view-only svg #Device [id^="button"]:hover { fill: #151A24 !important; }
+body:not(.flat-art) .mouse-art.view-only svg #Device [id^="button"]:hover { filter: url(#fti-bevel); }
 @media (max-width: 1180px) { .catalog { grid-template-columns: minmax(0, 1fr); } .catalog-list { max-height: 260px; } }

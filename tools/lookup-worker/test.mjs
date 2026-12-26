@@ -23,7 +23,10 @@ const svg = '<svg xmlns="http://www.w3.org/2000/svg"><g id="Device"><path id="bo
 [s, b] = await call('POST', '/outline', { name: 'Razer Viper V3 Pro', svg: '<svg><script>x</script></svg>' }); ok(s === 400, 'unsafe drawing refused');
 [s, b] = await call('POST', '/outline', { name: 'Razer Viper V3 Pro', svg, photo: 'https://imgs.search.brave.com/a' }); ok(b.stored === true, 'drawing stored');
 [s, b] = await call('POST', '/outline', { name: 'Razer Viper V3 Pro', svg: svg.replace('M0 0Z', 'M1 1Z') }); ok(b.stored === false, 'first drawing is kept');
-[s, b] = await call('GET', '/outline?name=Razer%20Viper%20V3%20Pro%20Wireless'); ok(b.found && b.svg === svg, 'drawing found by name');
+const more = svg.replace('</svg>', '<g id="Buttons"><rect id="button2-leader"/></g></svg>');
+[s, b] = await call('POST', '/outline', { name: 'Razer Viper V3 Pro', svg: more }); ok(b.stored === true, 'a drawing with more buttons placed replaces it');
+[s, b] = await call('POST', '/outline', { name: 'Razer Viper V3 Pro', svg }); ok(b.stored === false, 'one with fewer does not');
+[s, b] = await call('GET', '/outline?name=Razer%20Viper%20V3%20Pro%20Wireless'); ok(b.found && b.svg === more, 'drawing found by name');
 for (const ip of ['2.2.2.2', '2.2.2.2', '3.3.3.3']) [s, b] = await call('POST', '/report', { name: 'Razer Viper V3 Pro' }, ip);
 ok(b.removed === false, 'two people reporting is not enough');
 [s, b] = await call('POST', '/report', { name: 'Razer Viper V3 Pro' }, '4.4.4.4'); ok(b.removed === true, 'three people reporting takes it down');

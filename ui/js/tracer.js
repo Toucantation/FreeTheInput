@@ -509,6 +509,7 @@ const SPACING = 40;
  *   leftLabel: string,
  *   rightLabel: string,
  *   placed: PlacedButton[],
+ *   color?: string,         // the mouse's colour (#rrggbb), for its rendered picture
  * }} DrawingOptions
  */
 
@@ -625,7 +626,8 @@ export function buildDrawing(t, o) {
     });
   }
   const ch = bottom + 10;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${cw.toFixed(0)}" height="${ch.toFixed(0)}" viewBox="0 0 ${cw.toFixed(1)} ${ch.toFixed(1)}">
+  const colour = o.color && /^#[0-9a-f]{6}$/i.test(o.color) ? ` data-color="${o.color}"` : '';
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${cw.toFixed(0)}" height="${ch.toFixed(0)}" viewBox="0 0 ${cw.toFixed(1)} ${ch.toFixed(1)}"${colour}>
  <desc>${attr(o.name)}: drawn in FreeTheInput from a photo (outline only). GPL-3.0-or-later.</desc>
  <g id="Device">
   ${shapes.join('\n  ')}
@@ -672,4 +674,112 @@ export function scorePhoto(t) {
   const size = frac < 0.04 ? frac / 0.04 : frac > 0.8 ? 0 : 1;
   const solid = Math.min(1, area / (bw * bh) / 0.6);
   return Math.round(100 * (0.35 * mirror + 0.25 * shape * upright + 0.2 * edge + 0.1 * size + 0.1 * solid)) / 100;
+}
+
+/**
+ * Every button a mouse has, where mice almost always have it, on its
+ * outline: the wheel top-centre between the left and right buttons, back
+ * and forward on the left side a third of the way down (forward the nearer
+ * the front). Other buttons: a few (DPI, G-keys) in a line down the middle
+ * behind the wheel, where most mice have their DPI buttons, then down the
+ * left side; many (8 or more: an MMO mouse's thumb keys) in a grid where
+ * the thumb rests, in key order. They
+ * can be moved (the sketch screen's handles) where a mouse is different.
+ * @param {Trace} t
+ * @param {{id: string, n: number, label: string}[]} buttons  the mouse's buttons with their drawing numbers
+ * @returns {PlacedButton[]}
+ */
+export function standardButtons(t, buttons) {
+  const { w, mask } = t;
+  const [x0, y0, x1, y1] = t.bounds;
+  const bw = x1 - x0, bh = y1 - y0;
+  /** The mouse's left edge and middle on a row. @param {number} y */
+  const row = (y) => {
+    const r = Math.round(y);
+    let a = -1, b = -1;
+    for (let x = x0; x <= x1; x++) {
+      if (mask[r * w + x]) {
+        if (a < 0) a = x;
+        b = x;
+      }
+    }
+    return a < 0 ? null : { left: a, mid: (a + b) / 2 };
+  };
+  /** @type {PlacedButton[]} */
+  const out = [];
+  const add = (/** @type {string} */ id, /** @type {(b: {n: number, label: string}) => PlacedButton | null} */ make) => {
+    const b = buttons.find((x) => x.id === id);
+    const p = b && make(b);
+    if (p) out.push(p);
+  };
+  add('middle', (b) => {
+    const r = row(y0 + bh * 0.17);
+    if (!r) return null;
+    const hw = bw * 0.045, hh = bh * 0.08;
+    const cy = y0 + bh * 0.17;
+    return { n: b.n, label: b.label, rect: [r.mid - hw, cy - hh, r.mid + hw, cy + hh], shape: 'box' };
+  });
+  for (const [id, at] of /** @type {[string, number][]} */ ([['side_front', 0.36], ['side_back', 0.49]])) {
+    add(id, (b) => {
+      const cy = y0 + bh * at;
+      const r = row(cy);
+      if (!r) return null;
+      const x = r.left + bw * 0.015;
+      return { n: b.n, label: b.label, rect: [x, cy - bh * 0.05, x + bw * 0.045, cy + bh * 0.05], shape: 'box' };
+    });
+  }
+  const standard = new Set(['left', 'right', 'middle', 'side_front', 'side_back']);
+  const extra = buttons.filter((b) => !standard.has(b.id)).sort((a, b) => a.n - b.n);
+  if (extra.length >= 8) {
+    // An MMO thumb grid: 3 across, where the thumb rests, clear of the
+    // back and forward buttons (which sit at the very edge).
+    const cols = 3, rows = Math.ceil(extra.length / cols);
+    // Below the left button (which ends 42% down).
+    const top = y0 + bh * 0.45, height = bh * Math.min(0.4, 0.09 * rows);
+    const r = row(top + height / 2);
+    const left = (r ? r.left : x0) + bw * 0.075;
+    const cw = bw * 0.08, ch = height / rows;
+    extra.forEach((b, i) => {
+      const c = i % cols, k = Math.floor(i / cols);
+      const x = left + c * cw, y = top + k * ch;
+      out.push({ n: b.n, label: b.label, rect: [x + cw * 0.1, y + ch * 0.1, x + cw * 0.9, y + ch * 0.9], shape: 'box' });
+    });
+  } else {
+    // Up to three down the middle behind the wheel (DPI buttons); more down
+    // the left side below back and forward.
+    extra.forEach((b, i) => {
+      if (i < 3) {
+        const cy = y0 + bh * (0.29 + i * 0.065);
+        const r = row(cy);
+        if (r) out.push({ n: b.n, label: b.label, rect: [r.mid - bw * 0.035, cy - bh * 0.025, r.mid + bw * 0.035, cy + bh * 0.025], shape: 'box' });
+      } else {
+        const cy = y0 + bh * (0.61 + (i - 3) * 0.11);
+        const r = row(cy);
+        if (r) out.push({ n: b.n, label: b.label, rect: [r.left + bw * 0.015, cy - bh * 0.045, r.left + bw * 0.06, cy + bh * 0.045], shape: 'box' });
+      }
+    });
+  }
+  return out;
+}
+
+/**
+ * The mouse's colour in its photo: the middle value of the pixels inside
+ * its outline (so a logo, lighting or glare don't change it), as #rrggbb.
+ * @param {{w: number, h: number, rgb: Uint8ClampedArray}} photo
+ * @param {Trace} t
+ */
+export function bodyColour(photo, t) {
+  const { w, h, mask } = t;
+  /** @type {number[][]} */
+  const ch = [[], [], []];
+  const step = Math.max(1, Math.floor(Math.sqrt((w * h) / 20000)));
+  for (let y = 0; y < h; y += step) {
+    for (let x = 0; x < w; x += step) {
+      if (!mask[y * w + x]) continue;
+      const p = (y * w + x) * 4;
+      for (let c = 0; c < 3; c++) ch[c].push(photo.rgb[p + c]);
+    }
+  }
+  if (!ch[0].length) return '#2b313b';
+  return `#${ch.map((v) => v.sort((a, b) => a - b)[v.length >> 1].toString(16).padStart(2, '0')).join('')}`;
 }
