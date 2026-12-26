@@ -1,81 +1,118 @@
-# FreeTheInput lookup service
+# FreeTheInput sketch service
 
-When someone plugs in a mouse FreeTheInput has no drawing of, FreeTheInput
-draws it by itself: it asks this service for top-down photos of the mouse,
-traces the best one on the user's PC (the photo is thrown away; only the
-outline is kept) and sends the outline back here, so the next person with
-that mouse gets it straight away.
+When someone connects a mouse FreeTheInput has no drawing of, FreeTheInput
+makes a sketch from a photo found online, the users with that mouse vote on
+it, and Toucantation reviews the ones that are wrong or missing. Nothing
+reaches everyone without 3 "Looks good" votes from different users or
+Toucantation's approval.
 
-This service is a small Cloudflare Worker (`worker.js`). It exists because a
-search key can't be kept secret inside a public app: here it stays hidden,
-each user can only search so often, and the whole project stays inside the
-free search allowance. It stores only mouse names, drawings and photo
-addresses: no photos, nothing about users (addresses are hashed, for a day,
-only to count searches).
+Two Cloudflare Workers share one D1 database:
 
-Until it's set up, FreeTheInput works as before (a general picture for a
-mouse it doesn't know, and "Make your own from a photo").
+| | |
+|---|---|
+| `fti-lookup` (`worker.js` here) | **Public**: the app talks to it. Logs devices, keeps one shared draft per device, counts votes, finds photos (Brave image search; the key stays here). |
+| `fti-review` (`../review-worker/worker.js`) | **Private** review page: one list of every device, with Approve, Replace, Reject, Merge and Export. Only members of the Cloudflare account get in (Cloudflare Access), and it checks Access's token itself as well. |
+| `fti-sketches` (D1, `schema.sql`) | Devices, their names and USB IDs, users' answers, sketches, votes, the photo cache and request counts. |
 
-## Setting it up (once, about 15 minutes, all in the browser)
+Approved sketches are also added to the repo (`ui/assets/mice`, listed in
+`own.json`) before each release, from **Export approved**, so they ship in
+FreeTheInput and work offline. Drafts and votes never go in the repo.
 
-You need: a Brave Search API account and a Cloudflare account (both free;
-Brave asks for a card but the free monthly credit covers this).
+## What is stored
 
-### 1. Brave Search key
+Device name, USB ID, what FreeTheInput can change on it, each user's answer
+and reason, sketches, the address of the photo a sketch came from, and
+FreeTheInput's **random install ID** (made by FreeTheInput, not based on the
+PC or the person: it only counts each user once). Never the Windows user
+name, serial numbers, profiles, macros or key presses.
 
-1. Go to <https://brave.com/search/api/> and sign up.
-2. Subscribe to the free plan of **Search** (it includes image search).
-3. In the dashboard, open **API Keys** and create a key. Copy it: you'll
-   paste it into Cloudflare in step 3. Don't put it anywhere else.
+Addresses (IPs) are only used to limit requests, as a hash salted with a
+secret and the day, deleted the day after. Votes and flags use the install
+ID.
 
-### 2. The worker
+## Setting it up
 
-1. Sign up at <https://dash.cloudflare.com/sign-up> (free plan).
-2. In the dashboard: **Workers & Pages** → **Create** → **Create Worker**.
-   Name it `fti-lookup` and click **Deploy** (it deploys a hello-world).
-3. Click **Edit code**, delete what's there, paste all of `worker.js` from
-   this folder, and click **Deploy**.
+The database `fti-sketches` and both workers already exist on
+Toucantation's Cloudflare account, each with the database connected as `DB`,
+and Access is on for `fti-review` only. What's left:
 
-### 3. Storage and the key
+### 1. The database's tables
 
-1. **Storage & Databases** → **KV** → **Create** a namespace called `FTI`.
-2. Back in the worker: **Settings** → **Bindings** → **Add** →
-   **KV namespace**. Variable name `FTI`, namespace `FTI`. Save.
-3. **Settings** → **Variables and Secrets** → **Add** → type **Secret**,
-   name `BRAVE_API_KEY`, value: the Brave key from step 1. Save (it
-   redeploys).
+Cloudflare dashboard → **Storage & Databases** → **D1** → `fti-sketches` →
+**Console**: paste all of `schema.sql` and run it. (Safe to run again.)
+
+### 2. fti-lookup (public)
+
+1. **Workers & Pages** → `fti-lookup` → **Edit code**: replace everything
+   with `worker.js` from this folder → **Deploy**.
+2. **Settings** → **Variables and Secrets** → add two **Secrets**:
+   - `BRAVE_API_KEY`: the Brave Search API key (free plan of Search, at
+     <https://brave.com/search/api/>; it asks for a card; set a spending
+     limit if it offers one).
+   - `IP_SALT`: any long random text (it keeps address hashes unguessable).
+3. **Never** turn on Access for `fti-lookup` or for all workers in the
+   account: the app must reach it without signing in.
+
+### 3. fti-review (private)
+
+1. **Workers & Pages** → `fti-review` → **Edit code**: replace everything
+   with `../review-worker/worker.js` → **Deploy**.
+2. **Settings** → **Variables and Secrets** → add two **Text** variables,
+   from the Access application's page (**Zero Trust** → **Access** →
+   **Applications** → the one for fti-review):
+   - `ACCESS_TEAM`: your team domain, like `toucantation.cloudflareaccess.com`
+   - `ACCESS_AUD`: the application's **Audience (AUD) tag**
+   Without these the page lets nobody in, even through Access.
+
+If you deploy with wrangler instead, fill in the `database_id` (and the
+review page's two variables) in each folder's `wrangler.toml` first: a
+deploy without the `DB` binding there removes the one made in the dashboard.
 
 ### 4. Check it
 
-Open the worker's address (shown at the top of its page, like
-`https://fti-lookup.<your-name>.workers.dev`) in a browser. It should show
-`{"service":"FreeTheInput lookup","ok":true}`.
+- `https://fti-lookup.toucantation.workers.dev/` shows
+  `{"service":"FreeTheInput lookup","ok":true}`.
+- `https://fti-review.toucantation.workers.dev/` asks you to sign in, then
+  shows "Sketch review" with no devices yet.
 
-Then try `…workers.dev/photos?name=Razer Viper V3 Pro`: it should list
-photo addresses.
+### 5. Only then: tell FreeTheInput's builds where it is
 
-### 5. Tell FreeTheInput's builds where it is
+When both work, and the app side has been tested with them: GitHub → the
+repo → **Settings** → **Secrets and variables** → **Actions** →
+**Variables** → `FTI_LOOKUP_URL` = `https://fti-lookup.toucantation.workers.dev`
+(no slash at the end). The next build has it built in. Until then the app
+never contacts the service.
 
-On GitHub: the repo → **Settings** → **Secrets and variables** →
-**Actions** → **Variables** tab → **New repository variable**:
-name `FTI_LOOKUP_URL`, value the worker's address (no slash at the end).
+## The rules (worker.js)
 
-The next test build and release have it built in. That's all.
-
-## Limits (change them at the top of `worker.js`)
-
-- Each user: 20 searches, 30 shared drawings and 20 reports a day.
-- Everyone together: 30 new searches a day (about 900 a month, inside the
-  free credit). A mouse is only searched once: the results are kept for 30
-  days, and once one person's FreeTheInput has drawn it, nobody searches it
-  again.
-- Names that don't say which mouse it is ("USB Optical Mouse") are never
-  searched.
-- The first drawing of a mouse stays. If three different people choose
-  "This isn't my mouse", it's taken down and the photo it came from isn't
-  used again.
+- **One shared draft per device.** The first user whose FreeTheInput makes
+  a sketch and answers "Looks good" uploads it as the draft, with their
+  vote. Everyone after them is asked about that draft; if two arrive at
+  once, the first saved wins and the second is asked about it.
+- **3 "Looks good" from 3 different users** (the first counts) approve it
+  for everyone. One vote per user per sketch.
+- **One "Something's wrong"** stops a draft at once: no more votes, it goes
+  to the review list, and no replacement is made.
+- An **approved** sketch stays live when flagged; **3 different users**
+  flagging it take it down.
+- **Replace** (review page) retires the sketch and makes a new, approved
+  one: a new sketch, so votes start again at 0. User votes never overwrite
+  a sketch Toucantation approved.
+- **Reject** removes the sketch; the device is back to No sketch and the
+  photo it came from isn't offered again.
+- **Needs a sketch**: once 3 different users have a device with no approved
+  sketch, it's marked and moved to the top of the review list.
+- Devices are matched on **USB ID and name together**. When unsure they're
+  kept apart: **Merge** joins them.
+- Vague names ("USB Optical Mouse") are logged but never searched.
+- Limits per address a day: 200 device checks, 100 answers, 20 searches;
+  30 new searches a day in all (the free search credit). Each mouse is
+  searched once; results are kept 30 days.
+- Sketches must pass the same safety check as in the app (no scripts,
+  images, links or styles that load anything).
 
 ## Testing
 
-`node tools/lookup-worker/test.mjs` runs the worker against an in-memory
-store and a pretend Brave (CI runs it too).
+`node --no-warnings tools/lookup-worker/test.mjs` runs both workers against
+a real SQLite database made from `schema.sql`, through a stand-in for D1,
+with a pretend Brave. CI runs it too.

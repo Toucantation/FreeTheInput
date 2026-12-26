@@ -22,7 +22,7 @@ jobs:
       - name: Type-check ui/js
         run: npx --yes -p typescript@5 tsc -p ui/jsconfig.json
       - name: Test the lookup service
-        run: node tools/lookup-worker/test.mjs
+        run: node --no-warnings tools/lookup-worker/test.mjs
 
   rust:
     name: Test & build (${{ matrix.os }})

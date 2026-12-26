@@ -1,14 +1,18 @@
-# FreeTheInput's lookup service (see README.md here).
+# fti-lookup: FreeTheInput's public lookup service (see README.md here).
+# Deployed from the dashboard or with `npx wrangler deploy` in this folder.
+# Never put Cloudflare Access in front of it: the app reaches it without
+# signing in.
 name = "fti-lookup"
 main = "worker.js"
 compatibility_date = "2026-12-01"
 
-# Where the shared drawings and search results are kept. Make it with
-#   npx wrangler kv namespace create FTI
-# and put the id it prints here.
-[[kv_namespaces]]
-binding = "FTI"
-id = "PUT-THE-KV-NAMESPACE-ID-HERE"
+# The sketch database. Keep this binding here: a deploy without it removes
+# the one made in the dashboard. database_id is on the database's page.
+[[d1_databases]]
+binding = "DB"
+database_name = "fti-sketches"
+database_id = "PUT-THE-DATABASE-ID-HERE"
 
-# The Brave Search key is a secret, never written here:
+# Secrets, never written here:
 #   npx wrangler secret put BRAVE_API_KEY
+#   npx wrangler secret put IP_SALT      (any long random text)
