@@ -36,6 +36,16 @@ const PATHS = /** @type {Record<string, string>} */ ({
   crosshair: 'M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM12 2v5M12 17v5M2 12h5M17 12h5',
   download: 'M12 4v12M6 10l6 6 6-6M4 20h16',
   upload: 'M12 20V8M6 14l6-6 6 6M4 4h16',
+  refresh: 'M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15',
+  edit: 'M12 20h9M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z',
+  eye: 'M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z',
+  image: 'M3 3h18v18H3zM8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM21 15l-5-5L5 21',
+  search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.35-4.35',
+  link: 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71',
+  move: 'M5 9l-3 3 3 3M9 5l3-3 3 3M15 19l-3 3-3-3M19 9l3 3-3 3M2 12h20M12 2v20',
+  undo: 'M3 7v6h6M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13',
+  bell: 'M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 0 1-3.46 0',
+  play: 'M5 3l14 9-14 9V3z',
 });
 
 /**
@@ -44,6 +54,90 @@ const PATHS = /** @type {Record<string, string>} */ ({
  * @param {number} [size]
  * @param {string} [color]
  */
+/**
+ * Which icon a button gets for what it does, from its action or its words
+ * (barButtons): first match wins.
+ * @type {[RegExp, string][]}
+ */
+const BAR_ICONS = [
+  [/^(devices|back|←)/, 'back'],
+  [/(keybind)/, 'keys'],
+  [/(manage macro)/, 'macros'],
+  [/(manage dpi)/, 'dpi'],
+  [/(cancel|close|dismiss|not now|^no$|lock$|^hide )/, 'close'],
+  [/(delete|remove|forget|erase|clear|take .* out|take out|unlink|disable)/, 'trash'],
+  [/(refresh|again|check now|look again|rescan|reset|start over|starting recipe|default spot|back to the corner|usual drawing)/, 'refresh'],
+  [/(export|download)/, 'download'],
+  [/(import|upload)/, 'upload'],
+  [/(copy|duplicate|share)/, 'copy'],
+  [/(picture|photo)/, 'image'],
+  [/(find|search|browse)/, 'search'],
+  [/(link)/, 'link'],
+  [/(move)/, 'move'],
+  [/(undo)/, 'undo'],
+  [/(notification)/, 'bell'],
+  [/(run|listen|record|diagnos|test)/, 'play'],
+  [/(^add|new |add key|add stage|^key$|^wait$|mouse click)/, 'plus'],
+  [/(edit|change|set up|pick its|set it|place|tick|untick|only this)/, 'edit'],
+  [/(report)/, 'info'],
+  [/(github|source)/, 'branch'],
+  [/(license|welcome|explain|what does|tester code|show )/, 'info'],
+  [/(done|save|got it|^yes$|apply|unlock|use this|add it|ok$|set as active|this one|switch|update|^link$)/, 'check'],
+];
+
+/**
+ * Every button as a bar: an icon tile first (its own icon moved into it,
+ * else one for what it does), and an arrow when it opens another page.
+ * Buttons that are only a symbol (zoom +/−, arrows) become a tile alone.
+ * @param {ParentNode} root
+ */
+export function barButtons(root) {
+  for (const b of root.querySelectorAll('.btn')) {
+    if (!(b instanceof HTMLElement) || b.querySelector(':scope > .icon-tile')) continue;
+    const tile = document.createElement('span');
+    tile.className = 'icon-tile';
+    const own = b.firstElementChild;
+    const text = (b.textContent || '').trim();
+    if (own && (own.tagName.toLowerCase() === 'svg' || own.classList.contains('rec-dot')) && !(b.firstChild && b.firstChild.nodeType === 3 && (b.firstChild.textContent || '').trim())) {
+      tile.appendChild(own);
+    } else if (text.length <= 1) {
+      // A symbol: the tile is the button.
+      tile.textContent = text;
+      b.textContent = '';
+      b.classList.add('tile-only');
+    } else {
+      const words = `${b.dataset.action || ''} ${text}`.toLowerCase().replace(/[‘’']/g, '');
+      const hit = BAR_ICONS.find(([re]) => re.test(text.toLowerCase().replace(/[‘’']/g, '')) || re.test(words));
+      tile.innerHTML = icon(b.hasAttribute('data-external') ? 'external' : hit ? hit[1] : 'chevron', 16);
+    }
+    b.prepend(tile);
+    // Opens another page: an arrow at the end.
+    if (b instanceof HTMLAnchorElement && (b.getAttribute('href') || '').startsWith('#') && !/^(devices|back)/i.test(text) && !b.querySelector('.go')) {
+      b.insertAdjacentHTML('beforeend', `<span class="go">${icon('chevron', 14)}</span>`);
+    }
+  }
+}
+
+/**
+ * A full bar button: an icon tile, a title, a line saying what it does,
+ * and an arrow when it opens another page (as the device cards' shortcuts).
+ * @param {{title: string, sub?: string, icon: string, href?: string, action?: string, value?: string, kind?: 'primary' | 'danger', label?: string}} o
+ */
+export function bar(o) {
+  const inner = `<span class="icon-tile">${icon(o.icon, 18)}</span><span class="grow"><span class="title">${o.title}</span>${o.sub ? `<span class="sub">${o.sub}</span>` : ''}</span>`;
+  const cls = `option bar${o.kind ? ` ${o.kind}` : ''}`;
+  const aria = o.label ? ` aria-label="${esc(o.label)}"` : '';
+  return o.href
+    ? `<a class="${cls}" href="${o.href}"${aria}>${inner}${icon('chevron', 16, 'var(--muted)')}</a>`
+    : `<button type="button" class="${cls}" data-action="${o.action || ''}"${o.value !== undefined ? ` data-value="${esc(o.value)}"` : ''}${aria}>${inner}</button>`;
+}
+
+/** Keeps every button a bar as screens and windows draw (barButtons). */
+export function watchButtons() {
+  barButtons(document);
+  new MutationObserver(() => barButtons(document)).observe(document.body, { childList: true, subtree: true });
+}
+
 export function icon(name, size = 20, color = 'currentColor') {
   return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${PATHS[name] || ''}"/></svg>`;
 }
@@ -140,6 +234,15 @@ export function notesHtml(text) {
 export function hoverTip(trigger, id, text) {
   const t = trigger.replace(/^<(a|button)\b/, `<$1 aria-describedby="${id}"`);
   return `<span class="info-tip">${t}<span class="tip-pop" role="tooltip" id="${id}">${text}</span></span>`;
+}
+
+/**
+ * The Habits wordmark (assets/habits.svg), used wherever Habits is named
+ * on a button or as a title.
+ * @param {number} [height]  in pixels
+ */
+export function habitsMark(height = 18) {
+  return `<img class="habits-mark" src="assets/habits.svg" alt="Habits" style="height:${height}px">`;
 }
 
 /** What ‘Habits’ are for, shown on hover wherever they're offered. */
@@ -250,14 +353,14 @@ export function profileNav(base, current, from = '') {
 /**
  * Header with a back button, small line above the title, optional links
  * right after the title (`nav`), and an optional right side.
- * @param {{back: string, eyebrow?: string, title: string, nav?: string, right?: string, backLabel?: string}} o
+ * @param {{back: string, eyebrow?: string, eyebrowHtml?: string, title: string, nav?: string, right?: string, backLabel?: string}} o
  */
 export function pageHeader(o) {
   return `<header class="page-header">
     <div class="row wrap gap-20">
       <a class="icon-btn" href="${o.back}" aria-label="${esc(o.backLabel || 'Back')}">${icon('back', 22)}</a>
       <div class="stack gap-4">
-        ${o.eyebrow ? `<span class="muted">${esc(o.eyebrow)}</span>` : ''}
+        ${o.eyebrowHtml ? `<span class="muted">${o.eyebrowHtml}</span>` : o.eyebrow ? `<span class="muted">${esc(o.eyebrow)}</span>` : ''}
         <h1>${o.title}</h1>
       </div>
       ${o.nav ? `<nav class="row wrap gap-8 page-nav" aria-label="Other settings for this profile">${o.nav}</nav>` : ''}

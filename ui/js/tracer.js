@@ -509,7 +509,6 @@ const SPACING = 40;
  *   leftLabel: string,
  *   rightLabel: string,
  *   placed: PlacedButton[],
- *   color?: string,         // the mouse's colour (#rrggbb), for its rendered picture
  * }} DrawingOptions
  */
 
@@ -653,8 +652,7 @@ export function buildDrawing(t, o) {
     });
   }
   const ch = bottom + 10;
-  const colour = o.color && /^#[0-9a-f]{6}$/i.test(o.color) ? ` data-color="${o.color}"` : '';
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${cw.toFixed(0)}" height="${ch.toFixed(0)}" viewBox="0 0 ${cw.toFixed(1)} ${ch.toFixed(1)}"${colour}>
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${cw.toFixed(0)}" height="${ch.toFixed(0)}" viewBox="0 0 ${cw.toFixed(1)} ${ch.toFixed(1)}">
  <desc>${attr(o.name)}: drawn in FreeTheInput from a photo (outline only). GPL-3.0-or-later.</desc>
  <g id="Device">
   ${shapes.join('\n  ')}
@@ -788,24 +786,3 @@ export function standardButtons(t, buttons) {
   return out;
 }
 
-/**
- * The mouse's colour in its photo: the middle value of the pixels inside
- * its outline (so a logo, lighting or glare don't change it), as #rrggbb.
- * @param {{w: number, h: number, rgb: Uint8ClampedArray}} photo
- * @param {Trace} t
- */
-export function bodyColour(photo, t) {
-  const { w, h, mask } = t;
-  /** @type {number[][]} */
-  const ch = [[], [], []];
-  const step = Math.max(1, Math.floor(Math.sqrt((w * h) / 20000)));
-  for (let y = 0; y < h; y += step) {
-    for (let x = 0; x < w; x += step) {
-      if (!mask[y * w + x]) continue;
-      const p = (y * w + x) * 4;
-      for (let c = 0; c < 3; c++) ch[c].push(photo.rgb[p + c]);
-    }
-  }
-  if (!ch[0].length) return '#2b313b';
-  return `#${ch.map((v) => v.sort((a, b) => a - b)[v.length >> 1].toString(16).padStart(2, '0')).join('')}`;
-}

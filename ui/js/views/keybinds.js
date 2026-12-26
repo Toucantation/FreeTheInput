@@ -16,7 +16,7 @@ import {
   sizePrompt, useKeyboard,
 } from './layout-editor.js';
 import { OWN, drawingButtons, drawingFor, drawingLabel, drawingSvg, isGeneral, markButtons, placeLabels, slotId, whenLoaded } from '../mouseart.js';
-import { controllerSvg, esc, icon, infoTip, backFor, openedFrom, pageHeader, profileNav, withFrom, rememberDevice, takeoverCard, toast, toggle } from '../ui.js';
+import { habitsMark, controllerSvg, esc, icon, infoTip, backFor, openedFrom, pageHeader, profileNav, withFrom, rememberDevice, takeoverCard, toast, toggle } from '../ui.js';
 
 /** @typedef {import('../model.js').Profile} Profile */
 
@@ -163,7 +163,7 @@ function copyPicker(ctx, p, device, binding, what) {
       const on = ok && pick.includes(x.id);
       return `<label class="share-row ${ok ? '' : 'here'}">
           <span class="share-avatar" style="background:${routine ? 'var(--accent)' : esc(x.color)};${routine ? 'color:var(--accent-ink)' : ''}">${routine ? 'H' : esc((x.name.trim()[0] || '?').toUpperCase())}</span>
-          <span class="grow"><span class="row gap-4" style="align-items:center"><span class="title">${esc(routine ? '‘Habits’' : x.name)}</span>${routine ? infoTip('copy-routine-tip', 'Adds this to your <b>‘Habits’</b>: the buttons and keys you set the same way in every game. It doesn\'t change any profile now; <b>Apply</b> on a profile\'s page copies your ‘Habits’ into that profile.', 'What does copying to Habits do?') : ''}</span><span class="muted small">${esc(sub)}</span></span>
+          <span class="grow"><span class="row gap-4" style="align-items:center"><span class="title">${routine ? habitsMark(16) : esc(x.name)}</span>${routine ? infoTip('copy-routine-tip', 'Adds this to your <b>‘Habits’</b>: the buttons and keys you set the same way in every game. It doesn\'t change any profile now; <b>Apply</b> on a profile\'s page copies your ‘Habits’ into that profile.', 'What does copying to Habits do?') : ''}</span><span class="muted small">${esc(sub)}</span></span>
           <input type="checkbox" class="check" data-change="copy-tick" data-value="${esc(x.id)}" ${on ? 'checked' : ''} ${ok ? '' : 'disabled'}>
         </label>`;
     })
@@ -758,7 +758,7 @@ export const keybindsView = {
           ${routine && macros(ctx, p).length ? '<span class="muted small">‘Habits’ can use macros shared with every profile.</span>' : ''}
           <div class="row wrap gap-8" style="justify-content:flex-end;padding-top:8px;border-top:1px solid var(--line)">
             <button type="button" class="btn" data-action="copy-open" ${binding && binding.action.type !== 'default' ? '' : 'disabled title="Set it first"'}>${icon('copy', 16)} ${routine ? 'Copy to profiles…' : 'Copy to other profiles…'}</button>
-            <button type="button" class="btn" data-action="reset" ${binding ? '' : 'disabled'}>${routine ? 'Take out of ‘Habits’' : device === 'keyboard' ? 'Remove this change' : 'Reset to default'}</button>
+            <button type="button" class="btn" data-action="reset" ${binding ? '' : 'disabled'}>${routine ? `Take out of ${habitsMark(15)}` : device === 'keyboard' ? 'Remove this change' : 'Reset to default'}</button>
           </div>
         </section>`;
     }
@@ -766,7 +766,8 @@ export const keybindsView = {
     return `
       ${pageHeader({
         ...(routine ? { back: '#/devices', backLabel: 'Back to Devices & Profiles' } : backFor(ctx.query, base)),
-        eyebrow: routine ? '‘Habits’' : `Edit Profile (${p.name})`,
+        eyebrow: routine ? undefined : `Edit Profile (${p.name})`,
+        eyebrowHtml: routine ? habitsMark(16) : undefined,
         title: 'Map Keybinds',
         nav: routine ? '<a class="btn small primary" href="#/devices">Done</a>' : profileNav(base, 'keybinds', openedFrom(ctx.query)),
         right: `<div class="seg" role="radiogroup" aria-label="Device">

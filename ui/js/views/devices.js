@@ -2,7 +2,7 @@
 // Home screen: connected devices and the profile grid.
 
 import { ROUTINIST_ID, TILE_COLORS, deviceKey, newProfile, profileArt, recognizedSummary, routinistKeys, shortName, uniqueName } from '../model.js';
-import { HABITS_TIP, batteryBadge, controllerSvg, esc, hoverTip, icon, keyboardSvg, mouseSvg, withFrom } from '../ui.js';
+import { HABITS_TIP, batteryBadge, controllerSvg, esc, habitsMark, hoverTip, icon, keyboardSvg, mouseSvg, withFrom } from '../ui.js';
 import { keyboardPreview, layoutKeys } from '../keyboard-layout.js';
 import { FALLBACK, drawingFor, drawingSvg, pickKey, whenLoaded } from '../mouseart.js';
 import { status as lookupStatus } from '../autodraw.js';
@@ -145,13 +145,18 @@ export const devicesView = {
 
     return `
       <section class="stack gap-24" aria-labelledby="devices-h">
-        <div class="row wrap gap-16">
-          <h1 id="devices-h">Connected Devices</h1>
-          <button type="button" class="btn small" data-action="rescan">Refresh</button>
-          <a class="btn small" href="#/add/mouse">${icon('plus', 16)} Add mouse</a>
-          <a class="btn small" href="#/add/keyboard">${icon('plus', 16)} Add keyboard</a>
-          <a class="btn small" href="#/add/controller">${icon('plus', 16)} Add controller</a>
-          <span class="muted">${devices.length} ${devices.length === 1 ? 'device' : 'devices'}${hiddenCount ? ` · <button type="button" class="linklike" data-action="show-hidden">${view.showHidden ? 'hide' : 'show'} ${hiddenCount} hidden</button>` : ''}</span>
+        <div class="stack gap-12">
+          <div class="row wrap gap-16">
+            <h1 id="devices-h">Connected Devices</h1>
+            <button type="button" class="btn small" data-action="rescan">Refresh</button>
+            <span class="muted">${devices.length} ${devices.length === 1 ? 'device' : 'devices'}</span>
+            ${hiddenCount ? `<button type="button" class="btn small" data-action="show-hidden">${icon('eye', 16)} ${view.showHidden ? 'Hide' : 'Show'} ${hiddenCount} hidden</button>` : ''}
+          </div>
+          <div class="row wrap gap-8">
+            <a class="btn small" href="#/add/mouse">${icon('plus', 16)} Add mouse</a>
+            <a class="btn small" href="#/add/keyboard">${icon('plus', 16)} Add keyboard</a>
+            <a class="btn small" href="#/add/controller">${icon('plus', 16)} Add controller</a>
+          </div>
         </div>
         <div class="device-grid">${cards}</div>
       </section>
@@ -160,7 +165,7 @@ export const devicesView = {
         <div class="section-head" style="justify-content:flex-start">
           <h2 id="profiles-h" style="font-size:30px">Profiles</h2>
           <button type="button" class="btn primary" data-action="add-profile">${icon('plus', 18)} Add Profile</button>
-          ${hoverTip(`<a class="btn" href="#/profile/${ROUTINIST_ID}/keybinds">Edit ‘Habits’${routinistKeys(store).length + (store.routinistDpi ? 1 : 0) ? ` · ${routinistKeys(store).length + (store.routinistDpi ? 1 : 0)}` : ''}</a>`, 'habits-tip', HABITS_TIP)}
+          ${hoverTip(`<a class="btn" href="#/profile/${ROUTINIST_ID}/keybinds" aria-label="Edit Habits">Edit ${habitsMark(17)}${routinistKeys(store).length + (store.routinistDpi ? 1 : 0) ? ` · ${routinistKeys(store).length + (store.routinistDpi ? 1 : 0)}` : ''}</a>`, 'habits-tip', HABITS_TIP)}
           <span class="muted">Active: ${esc(active.name)}</span>
         </div>
         <div class="profile-grid">${tiles}</div>

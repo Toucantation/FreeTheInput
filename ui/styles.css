@@ -124,14 +124,30 @@ p { margin: 0; line-height: 1.5; }
 .error-card { max-width: 640px; }
 
 /* Buttons */
-.btn { min-height: 44px; padding: 0 18px; border-radius: var(--radius-sm); border: 1px solid var(--line-strong); background: transparent; color: #fff; font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; white-space: nowrap; }
-.btn:hover:not(:disabled) { border-color: #3D475C; background: #161B26; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 700; }
-.btn.primary:hover:not(:disabled) { background: #D4FF5A; border-color: #D4FF5A; }
+/* Every button is a bar, like a profile's Actions: an icon tile, its
+   words, and an arrow when it opens another page (ui.js barButtons adds
+   the tile and arrow). .option.bar are the full ones, with a line under
+   the title; .btn the compact ones, in tight places. */
+.btn { min-height: 46px; padding: 5px 16px 5px 6px; border-radius: 12px; border: 1px solid var(--line); background: var(--inset); color: #fff; font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; justify-content: flex-start; gap: 10px; text-align: left; text-decoration: none; white-space: nowrap; cursor: pointer; }
+.btn:hover:not(:disabled) { border-color: var(--line-strong); background: var(--raised); }
+.btn > .icon-tile { width: 34px; height: 34px; border-radius: 9px; }
+.btn > .go { margin-left: auto; padding-left: 6px; color: var(--muted); display: inline-flex; }
+.btn.primary { border-color: var(--accent); background: var(--raised); color: #fff; font-weight: 700; }
+.btn.primary > .icon-tile { background: var(--accent); color: var(--accent-ink); }
+.btn.primary:hover:not(:disabled) { background: #1E2533; border-color: #D4FF5A; }
 .btn.danger { color: var(--danger); border-color: #4A2530; }
+.btn.danger > .icon-tile { color: var(--danger); background: #2A1218; }
 .btn.danger.confirm { background: var(--danger); color: #1A0508; border-color: var(--danger); }
+.btn.danger.confirm > .icon-tile { background: #1A0508; color: var(--danger); }
 .btn.dashed { border-style: dashed; border-color: #3A4357; color: var(--text-soft); }
-.btn.small { min-height: 36px; padding: 0 12px; font-size: 13px; }
+.btn.small { min-height: 40px; padding: 4px 12px 4px 4px; font-size: 13px; gap: 8px; border-radius: 10px; }
+.btn.small > .icon-tile { width: 30px; height: 30px; border-radius: 8px; }
+.btn.tile-only { padding: 4px; gap: 0; }
+.btn.tile-only > .icon-tile { font-size: 16px; font-weight: 700; color: #fff; }
+.btn:disabled > .icon-tile { opacity: .5; }
+.btn > .icon-tile .rec-dot { margin: 0; }
+.habits-mark { display: inline-block; vertical-align: middle; width: auto; }
+.btn .habits-mark { margin: 0 -2px; }
 .icon-btn { width: 44px; height: 44px; flex-shrink: 0; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--panel); color: #fff; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 .icon-btn.small { width: 36px; height: 36px; border-radius: 9px; }
 .icon-btn:hover:not(:disabled) { border-color: #3D475C; }
@@ -195,6 +211,11 @@ a.device-card:hover, a.device-card:focus-visible { border-color: var(--accent); 
 .option.bar .icon-tile { width: 34px; height: 34px; border-radius: 9px; }
 .option.bar .title { font-size: 14px; }
 .option.bar .sub { font-size: 12px; }
+.option.bar.primary { border-color: var(--accent); }
+.option.bar.primary .icon-tile { background: var(--accent); color: var(--accent-ink); }
+.option.bar.danger .icon-tile { color: var(--danger); background: #2A1218; }
+.option.bar.danger .title { color: var(--danger); }
+.bar-list { display: flex; flex-direction: column; gap: 8px; }
 .device-shortcuts.flat > .stack { flex-direction: row; flex-wrap: wrap; }
 .device-shortcuts.flat .option.bar { flex: 1 1 240px; width: auto; }
 .device-card.is-hidden { opacity: .6; }
@@ -380,24 +401,12 @@ button.github-link { width: 100%; font: inherit; font-size: 14px; font-weight: 6
    each button's line. The drawing's own colours are replaced by the app's. */
 .mouse-art { position: relative; width: 100%; min-height: 260px; }
 .mouse-art svg { position: absolute; top: 4px; overflow: visible; }
-.flat-art .mouse-art svg * { stroke: #E7EAF0 !important; }
-.flat-art .mouse-art svg #Device * { fill: #151A24 !important; }
-/* Rendered drawings (the default): each part shaded and lit, a shadow
-   under the mouse, dark seams; colour from --fti-fill (mouseart.js
-   withColour), else dark. */
-body:not(.flat-art) :is(.mouse-art, .mouse-mini) svg #Device { filter: url(#fti-shadow); }
-body:not(.flat-art) :is(.mouse-art, .mouse-mini) svg #Device * { fill: var(--fti-fill, url(#fti-fill-dark)) !important; stroke: var(--fti-seam, #05070A) !important; stroke-width: 1.3px !important; vector-effect: non-scaling-stroke; filter: url(#fti-bevel); }
-body:not(.flat-art) :is(.mouse-art, .mouse-mini) svg #Device g { filter: none; }
-body:not(.flat-art) :is(.mouse-art, .mouse-mini) svg #Device .line { fill: none !important; stroke: #3A4356 !important; stroke-width: 2px !important; filter: none; }
-body:not(.flat-art) :is(.mouse-art, .mouse-mini) svg #Device .ink { fill: rgba(231, 234, 240, .5) !important; stroke: none !important; filter: none; }
-body:not(.flat-art) .mouse-art svg #Buttons *, body:not(.flat-art) .mouse-art svg [id$="-path"] { stroke: #3A4356 !important; }
+.mouse-art svg * { stroke: #E7EAF0 !important; }
+.mouse-art svg #Device * { fill: #151A24 !important; }
 .mouse-art svg #Device .ink, .mouse-mini svg #Device .ink { fill: #E7EAF0 !important; pointer-events: none; }
 .mouse-art svg #Device .line, .mouse-mini svg #Device .line { fill: none !important; pointer-events: none; }
 .mouse-art svg #Device [id^="button"] { cursor: pointer; }
-.flat-art .mouse-art svg #Device [id^="button"]:hover { fill: #232B3B !important; }
-body:not(.flat-art) .mouse-art svg #Device [id^="button"]:hover { filter: url(#fti-bevel) brightness(1.35); }
-body:not(.flat-art) .mouse-art svg #Device .is-picked, body:not(.flat-art) .mouse-art svg #Device .is-picked * { fill: var(--accent) !important; stroke: #3d4a12 !important; filter: url(#fti-bevel) drop-shadow(0 0 5px var(--accent)); }
-body:not(.flat-art) .mouse-art svg #Device .is-set { stroke: #9CC23A !important; stroke-width: 2px !important; }
+.mouse-art svg #Device [id^="button"]:hover { fill: #232B3B !important; }
 .mouse-art svg #LEDs, .mouse-art svg [id^="led"] { display: none !important; }
 .mouse-art svg [id$="-path"] * { fill: none !important; stroke: #3A4356 !important; }
 .mouse-art svg [id$="-path"] rect { fill: #3A4356 !important; }
@@ -434,8 +443,8 @@ body:not(.flat-art) .mouse-art svg #Device .is-set { stroke: #9CC23A !important;
 .kb-preview .kb-key span { inset: 1px; border-radius: 3px; border-bottom-width: 2px; font-size: 7px; font-weight: 600; }
 .mouse-mini { display: flex; justify-content: center; }
 .mouse-mini svg { width: auto; height: 190px; max-width: 100%; overflow: visible; }
-.flat-art .mouse-mini svg * { stroke: #E7EAF0 !important; }
-.flat-art .mouse-mini svg #Device * { fill: #151A24 !important; }
+.mouse-mini svg * { stroke: #E7EAF0 !important; }
+.mouse-mini svg #Device * { fill: #151A24 !important; }
 .mouse-mini svg #Buttons, .mouse-mini svg [id$="-path"], .mouse-mini svg #LEDs, .mouse-mini svg [id^="led"] { display: none !important; }
 
 /* Browse mice: the list beside the picked mouse's drawing. */
@@ -457,6 +466,5 @@ body:not(.flat-art) .mouse-art svg #Device .is-set { stroke: #9CC23A !important;
 .view-only .mouse-label .n { color: var(--text-soft); line-height: 16px; }
 .view-only .mouse-label:hover { border-color: var(--line); }
 .mouse-art.view-only svg #Device [id^="button"] { cursor: default; }
-.flat-art .mouse-art.view-only svg #Device [id^="button"]:hover { fill: #151A24 !important; }
-body:not(.flat-art) .mouse-art.view-only svg #Device [id^="button"]:hover { filter: url(#fti-bevel); }
+.mouse-art.view-only svg #Device [id^="button"]:hover { fill: #151A24 !important; }
 @media (max-width: 1180px) { .catalog { grid-template-columns: minmax(0, 1fr); } .catalog-list { max-height: 260px; } }

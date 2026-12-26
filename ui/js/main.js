@@ -17,6 +17,7 @@ import { sketchView } from './views/sketch.js';
 import { deviceView } from './views/device.js';
 import { addView } from './views/add.js';
 import { useFoundDrawings, useOwnDrawings } from './mouseart.js';
+import { watchButtons } from './ui.js';
 import { autodraw } from './autodraw.js';
 
 /** @typedef {import('./model.js').Store} Store */
@@ -244,7 +245,6 @@ function findFocus(key) {
 function render() {
   useOwnDrawings(ctx.store && ctx.store.settings ? ctx.store.settings.mouseDrawings : {});
   useFoundDrawings(ctx.store && ctx.store.settings ? ctx.store.settings.foundDrawings : {});
-  document.body.classList.toggle('flat-art', !!(ctx.store && ctx.store.settings && ctx.store.settings.plainPictures));
   const r = route();
   const sameScreen = r.view === currentView && JSON.stringify(r.params) === JSON.stringify(ctx.params);
   if (!sameScreen) {
@@ -446,6 +446,8 @@ function whatsNew() {
 }
 
 async function start() {
+  // Every button a bar, as screens and windows draw.
+  watchButtons();
   try {
     const [store, info] = await Promise.all([api.loadStore(), api.appInfo()]);
     ctx.store = store;

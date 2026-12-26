@@ -10,7 +10,7 @@
 import { fetchImage, lookupAvailable, lookupOutline, lookupPhotos, lookupReport, lookupShare } from './api.js';
 import { DEFAULT_MOUSE_BUTTONS, isBasic } from './model.js';
 import { FOUND, drawingFor, isGeneral, listReady, pickKey, slotOf } from './mouseart.js';
-import { bodyColour, buildDrawing, scorePhoto, standardButtons, trace, workingCopy } from './tracer.js';
+import { buildDrawing, scorePhoto, standardButtons, trace, workingCopy } from './tracer.js';
 
 /** @typedef {import('./main.js').Ctx} Ctx */
 /** @typedef {import('./model.js').Device} Device */
@@ -101,10 +101,10 @@ function dataUrl(blob) {
  * The best photo among those found, traced and scored; null if none is
  * good enough.
  * @param {string[][]} photos  each a list of addresses for one photo
- * @returns {Promise<{t: import('./tracer.js').Trace, score: number, photo: string, color: string} | null>}
+ * @returns {Promise<{t: import('./tracer.js').Trace, score: number, photo: string} | null>}
  */
 async function bestPhoto(photos) {
-  /** @type {{t: import('./tracer.js').Trace, score: number, photo: string, color: string} | null} */
+  /** @type {{t: import('./tracer.js').Trace, score: number, photo: string} | null} */
   let best = null;
   for (const urls of photos.slice(0, MAX_PHOTOS)) {
     if (rejected.has(urls[0])) continue;
@@ -116,7 +116,7 @@ async function bestPhoto(photos) {
         const ph = workingCopy(img);
         const t = trace(ph);
         const score = scorePhoto(t);
-        if (!best || score > best.score) best = { t, score, photo: urls[0], color: bodyColour(ph, t) };
+        if (!best || score > best.score) best = { t, score, photo: urls[0] };
         break;
       } catch {
         // This address didn't work: the photo's next one.
@@ -166,7 +166,7 @@ async function findFor(ctx, d, skipShared) {
         // The wheel and side buttons where they almost always are.
         const ids = buttons.map((b) => b.id);
         const placed = standardButtons(best.t, buttons.map((b) => ({ id: b.id, n: slotOf(b.id, ids), label: b.label })));
-        svg = buildDrawing(best.t, { name: d.name, split: 0.42, leftLabel: label('left', 'Left button'), rightLabel: label('right', 'Right button'), placed, color: best.color });
+        svg = buildDrawing(best.t, { name: d.name, split: 0.42, leftLabel: label('left', 'Left button'), rightLabel: label('right', 'Right button'), placed });
         photo = best.photo;
       }
     }

@@ -9,7 +9,7 @@ import { fetchImage, lookupShare, onMouseButton, saveMouseDrawing } from '../api
 import { REPO } from '../dialogs.js';
 import { DEFAULT_MOUSE_BUTTONS, isBasic } from '../model.js';
 import { FOUND, OWN, drawingFor, isGeneral, pickKey, placeLabels, slotOf } from '../mouseart.js';
-import { bodyColour, buildDrawing, buttonLines, scorePhoto, standardButtons, trace, workingCopy } from '../tracer.js';
+import { buildDrawing, buttonLines, scorePhoto, standardButtons, trace, workingCopy } from '../tracer.js';
 import { esc, icon, toast } from '../ui.js';
 
 /** @typedef {import('../main.js').Ctx} Ctx */
@@ -106,7 +106,6 @@ function drawing(ctx) {
     split: state.split / 100,
     leftLabel: label('left', 'Left button'),
     rightLabel: label('right', 'Right button'),
-    color: state.photo ? bodyColour(state.photo, t) : undefined,
     placed: Object.entries(state.placed)
       .filter(([id]) => ids.includes(id))
       .map(([id, p]) => ({ n: slotOf(id, ids), label: label(id, id), rect: p.rect, shape: p.shape, pts: p.pts, rot: p.rot, panel: p.panel })),
