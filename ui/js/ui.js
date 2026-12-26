@@ -198,19 +198,53 @@ function profilePages() {
 }
 
 /**
+ * Where a profile page was opened from, when it wasn't the profile itself:
+ * the Devices page ("/devices") or a device's page ("/device/<id>"), from
+ * the address's "from". Back and Done go there. Empty otherwise.
+ * @param {URLSearchParams} query
+ */
+export function openedFrom(query) {
+  const from = query.get('from') || '';
+  return /^\/(devices|device\/[^/?#&]+)$/.test(from) ? from : '';
+}
+
+/**
+ * An address with "from" added (see openedFrom), if there's one.
+ * @param {string} href
+ * @param {string} from
+ */
+export function withFrom(href, from) {
+  return from ? `${href}${href.includes('?') ? '&' : '?'}from=${encodeURIComponent(from)}` : href;
+}
+
+/**
+ * Back button settings for a profile page: back to where it was opened
+ * from (openedFrom), else to the profile.
+ * @param {URLSearchParams} query
+ * @param {string} base
+ */
+export function backFor(query, base) {
+  const from = openedFrom(query);
+  if (!from) return { back: base, backLabel: 'Back to Edit Profile' };
+  return { back: `#${from}`, backLabel: from === '/devices' ? 'Back to Devices & Profiles' : 'Back to the device' };
+}
+
+/**
  * Links to a profile's other pages and Done, for pageHeader's `nav`.
  * @param {string} base  The profile's address, e.g. "#/profile/default".
  * @param {'dpi'|'keybinds'|'macros'} current  The page shown now (left out).
+ * @param {string} [from]  Where it was opened from (openedFrom): kept on the
+ *   links, and Done goes back there.
  */
-export function profileNav(base, current) {
+export function profileNav(base, current, from = '') {
   // Keyboards and controllers have no DPI: no Manage DPI while one is
   // picked.
   const d = lastDevice();
   const hidden = d === 'mouse' ? [] : ['dpi'];
   return `${profilePages()
     .filter((p) => p.id !== current && !hidden.includes(p.id))
-    .map((p) => `<a class="btn small" href="${base}/${p.href}">${p.label}</a>`)
-    .join('')}<a class="btn small primary" href="${base}">Done</a>`;
+    .map((p) => `<a class="btn small" href="${withFrom(`${base}/${p.href}`, from)}">${p.label}</a>`)
+    .join('')}<a class="btn small primary" href="${from ? `#${from}` : base}">Done</a>`;
 }
 
 /**

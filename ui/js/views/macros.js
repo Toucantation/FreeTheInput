@@ -4,7 +4,7 @@
 import {
   DEFAULT_MOUSE_BUTTONS, allMacros, deleteMacroEverywhere, deleteMacroFromProfile, keyName, macroProfiles, macroUsage, newMacro, setMacroProfiles, uniqueName,
 } from '../model.js';
-import { esc, icon, pageHeader, profileNav, rememberDevice, segmented, toast } from '../ui.js';
+import { esc, icon, backFor, openedFrom, pageHeader, profileNav, rememberDevice, segmented, toast } from '../ui.js';
 
 /** @typedef {import('../model.js').Macro} Macro */
 /** @typedef {import('../model.js').MacroStep} MacroStep */
@@ -502,11 +502,10 @@ export const macrosView = {
 
     return `
       ${pageHeader({
-        back: base,
-        backLabel: 'Back to Edit Profile',
+        ...backFor(ctx.query, base),
         eyebrow: `Edit Profile (${p.name})`,
         title: 'Manage Macros',
-        nav: profileNav(base, 'macros'),
+        nav: profileNav(base, 'macros', openedFrom(ctx.query)),
       })}
       <div class="row wrap gap-24" style="align-items:flex-start">
         <section class="card" style="flex:0 1 280px;max-width:100%" aria-labelledby="lib-h">
