@@ -108,6 +108,54 @@ pub struct AppSettings {
     /// recognize: a mouse's USB id ("046d:4087") to the model's name, which
     /// picks its drawing. Only used by the UI.
     pub mouse_models: std::collections::BTreeMap<String, String>,
+    /// Drawings people made of their own mouse from a photo ("Make a
+    /// drawing of your mouse"): the mouse's key (as in mouse_models) to the
+    /// drawing's SVG. Only used by the UI.
+    pub mouse_drawings: std::collections::BTreeMap<String, String>,
+    /// Drawings FreeTheInput made by itself of mice it had none of (photos
+    /// found online through the lookup service, lookup.rs): the mouse's key
+    /// to the drawing's SVG. Only used by the UI.
+    pub found_drawings: std::collections::BTreeMap<String, String>,
+    /// Find pictures of new mice online (the lookup service).
+    pub lookup_online: bool,
+    /// Show mice as plain outlines instead of rendered (shaded) pictures.
+    /// Only used by the UI.
+    pub plain_pictures: bool,
+    /// Mice already looked up online, by key, with when (seconds since
+    /// 1970): not looked up again for a while. Only used by the UI.
+    pub lookup_tried: std::collections::BTreeMap<String, u64>,
+    /// Devices added by hand (Add mouse/keyboard/controller) because they
+    /// weren't found: shown with the others. Only used by the UI.
+    pub manual_devices: Vec<ManualDevice>,
+    /// Devices hidden from the Devices page, by their key (USB id, else
+    /// device id). Only used by the UI.
+    pub hidden_devices: Vec<String>,
+}
+
+/// A device added by hand.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ManualDevice {
+    /// "manual-…", made up when it's added.
+    pub id: String,
+    /// "mouse", "keyboard" or "controller".
+    pub kind: String,
+    pub name: String,
+}
+
+impl ManualDevice {
+    fn checked(mut self) -> Option<Self> {
+        self.name = self.name.trim().chars().take(80).collect();
+        let id_ok = self.id.starts_with("manual-")
+            && self.id.len() <= 64
+            && self
+                .id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-');
+        (id_ok
+            && matches!(self.kind.as_str(), "mouse" | "keyboard" | "controller")
+            && !self.name.is_empty())
+        .then_some(self)
+    }
 }
 
 /// The keyboard drawing in Map Keybinds: its size, and the keys once the
@@ -141,6 +189,18 @@ pub struct LayoutKey {
 pub const MAX_KEYBOARD_LAYOUTS: usize = 32;
 /// Mice picked by hand (Browse mice) that are remembered.
 const MAX_MOUSE_MODELS: usize = 50;
+/// Drawings of people's own mice that are kept.
+const MAX_MOUSE_DRAWINGS: usize = 16;
+/// Drawings found online that are kept.
+const MAX_FOUND_DRAWINGS: usize = 32;
+/// Mice looked up online that are remembered.
+const MAX_LOOKUP_TRIED: usize = 64;
+/// Devices added by hand that are kept.
+const MAX_MANUAL_DEVICES: usize = 16;
+/// Hidden devices that are remembered.
+const MAX_HIDDEN_DEVICES: usize = 32;
+/// Largest drawing kept, in bytes (they're about 5–15 KB).
+const MAX_MOUSE_DRAWING_LEN: usize = 64 * 1024;
 
 /// Most keys an edited layout may have.
 pub const MAX_LAYOUT_KEYS: usize = 300;
@@ -197,8 +257,79 @@ impl Default for AppSettings {
             keyboard_layout: None,
             keyboard_layouts: std::collections::BTreeMap::new(),
             mouse_models: std::collections::BTreeMap::new(),
+            mouse_drawings: std::collections::BTreeMap::new(),
+            found_drawings: std::collections::BTreeMap::new(),
+            lookup_online: true,
+            plain_pictures: false,
+            lookup_tried: std::collections::BTreeMap::new(),
+            manual_devices: Vec::new(),
+            hidden_devices: Vec::new(),
         }
     }
+}
+
+/// Whether a drawing someone made is a plain line drawing the UI can show:
+/// an <svg> of a sensible size with nothing that runs or loads anything.
+pub fn is_safe_drawing(svg: &str) -> bool {
+    let lower = svg.to_ascii_lowercase();
+    lower.starts_with("<svg")
+        && lower.trim_end().ends_with("</svg>")
+        && svg.len() <= MAX_MOUSE_DRAWING_LEN
+        && ![
+            "<script",
+            "<image",
+            "<foreignobject",
+            "href",
+            "url(",
+            "<!",
+            "javascript:",
+        ]
+        .iter()
+        .any(|bad| lower.contains(bad))
+        && !lower
+            .split(|c: char| c.is_whitespace())
+            .any(|w| w.starts_with("on") && w.contains('='))
+}
+
+/// A file name for a mouse's drawing: its name in lower case, letters and
+/// digits joined by dashes ("Razer Naga V2 Pro" → "razer-naga-v2-pro.svg").
+pub fn drawing_file_name(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.chars().flat_map(char::to_lowercase) {
+        if c.is_ascii_alphanumeric() {
+            out.push(c);
+        } else if !out.is_empty() && !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    let stem: String = out.trim_end_matches('-').chars().take(60).collect();
+    format!(
+        "{}.svg",
+        if stem.is_empty() {
+            "my-mouse"
+        } else {
+            stem.trim_end_matches('-')
+        }
+    )
+}
+
+/// Saves a drawing (checked first) into "drawings" beside the settings file.
+pub fn save_mouse_drawing(
+    settings_file: &std::path::Path,
+    name: &str,
+    svg: &str,
+) -> Result<std::path::PathBuf, String> {
+    if !is_safe_drawing(svg) {
+        return Err("That isn't a drawing FreeTheInput made.".into());
+    }
+    let dir = settings_file
+        .parent()
+        .ok_or("No settings folder.")?
+        .join("drawings");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Couldn't make the drawings folder: {e}"))?;
+    let path = dir.join(drawing_file_name(name));
+    std::fs::write(&path, svg).map_err(|e| format!("Couldn't save the drawing: {e}"))?;
+    Ok(path)
 }
 
 impl AppSettings {
@@ -217,6 +348,40 @@ impl AppSettings {
         while self.mouse_models.len() > MAX_MOUSE_MODELS {
             self.mouse_models.pop_last();
         }
+        self.mouse_drawings
+            .retain(|k, v| (1..=200).contains(&k.len()) && is_safe_drawing(v));
+        while self.mouse_drawings.len() > MAX_MOUSE_DRAWINGS {
+            self.mouse_drawings.pop_last();
+        }
+        self.found_drawings
+            .retain(|k, v| (1..=200).contains(&k.len()) && is_safe_drawing(v));
+        while self.found_drawings.len() > MAX_FOUND_DRAWINGS {
+            self.found_drawings.pop_last();
+        }
+        self.lookup_tried
+            .retain(|k, _| (1..=200).contains(&k.len()));
+        while self.lookup_tried.len() > MAX_LOOKUP_TRIED {
+            // The oldest go first.
+            let oldest = self
+                .lookup_tried
+                .iter()
+                .min_by_key(|(_, t)| **t)
+                .map(|(k, _)| k.clone());
+            if let Some(k) = oldest {
+                self.lookup_tried.remove(&k);
+            }
+        }
+        let mut ids = std::collections::BTreeSet::new();
+        self.manual_devices = std::mem::take(&mut self.manual_devices)
+            .into_iter()
+            .filter_map(ManualDevice::checked)
+            .filter(|d| ids.insert(d.id.clone()))
+            .take(MAX_MANUAL_DEVICES)
+            .collect();
+        let mut seen = std::collections::BTreeSet::new();
+        self.hidden_devices
+            .retain(|k| (1..=200).contains(&k.len()) && seen.insert(k.clone()));
+        self.hidden_devices.truncate(MAX_HIDDEN_DEVICES);
     }
 
     /// The DPI every profile uses, if "Always use one DPI" is on.
@@ -967,6 +1132,104 @@ mod tests {
         // Settings saved before this was added.
         let old: AppSettings = serde_json::from_str("{}").unwrap();
         assert!(old.mouse_models.is_empty());
+    }
+
+    #[test]
+    fn drawings_found_online_are_kept_sensible() {
+        let good = r#"<svg viewBox="0 0 1 1"><g id="Device"><path id="body" d="M0 0Z"/></g></svg>"#;
+        let mut s = AppSettings::default();
+        assert!(s.lookup_online, "on unless turned off");
+        s.found_drawings
+            .insert("razer viper v3 pro".into(), good.into());
+        s.found_drawings
+            .insert("bad".into(), "<svg><script/></svg>".into());
+        for i in 0..100u64 {
+            s.lookup_tried.insert(format!("mouse {i}"), i);
+        }
+        s.normalize();
+        assert_eq!(
+            s.found_drawings.keys().collect::<Vec<_>>(),
+            ["razer viper v3 pro"]
+        );
+        assert_eq!(s.lookup_tried.len(), MAX_LOOKUP_TRIED);
+        // The newest are the ones kept.
+        assert!(s.lookup_tried.contains_key("mouse 99") && !s.lookup_tried.contains_key("mouse 0"));
+        let old: AppSettings = serde_json::from_str("{}").unwrap();
+        assert!(old.lookup_online && old.found_drawings.is_empty());
+    }
+
+    #[test]
+    fn devices_added_by_hand_and_hidden_are_kept_sensible() {
+        let mut s: AppSettings = serde_json::from_str(
+            r#"{"manualDevices":[
+                {"id":"manual-1","kind":"mouse","name":"  My Mouse  "},
+                {"id":"manual-1","kind":"mouse","name":"Same id"},
+                {"id":"x","kind":"mouse","name":"Bad id"},
+                {"id":"manual-2","kind":"toaster","name":"Bad kind"},
+                {"id":"manual-3","kind":"keyboard","name":"   "},
+                {"id":"manual-4","kind":"controller","name":"Pad"}],
+              "hiddenDevices":["046d:c08b","046d:c08b",""]}"#,
+        )
+        .unwrap();
+        s.normalize();
+        let kept: Vec<_> = s
+            .manual_devices
+            .iter()
+            .map(|d| (d.id.as_str(), d.name.as_str()))
+            .collect();
+        assert_eq!(kept, [("manual-1", "My Mouse"), ("manual-4", "Pad")]);
+        assert_eq!(s.hidden_devices, ["046d:c08b"]);
+        let old: AppSettings = serde_json::from_str("{}").unwrap();
+        assert!(old.manual_devices.is_empty() && old.hidden_devices.is_empty());
+    }
+
+    #[test]
+    fn drawing_files_get_plain_names() {
+        assert_eq!(
+            drawing_file_name("Razer Naga V2 Pro"),
+            "razer-naga-v2-pro.svg"
+        );
+        assert_eq!(drawing_file_name("  G502 (HERO) / X  "), "g502-hero-x.svg");
+        assert_eq!(drawing_file_name("../.."), "my-mouse.svg");
+        assert_eq!(drawing_file_name(""), "my-mouse.svg");
+        let dir = std::env::temp_dir().join(format!("fti-drawing-{}", std::process::id()));
+        let svg = r#"<svg viewBox="0 0 1 1"></svg>"#;
+        let path = save_mouse_drawing(&dir.join("settings.json"), "My Mouse", svg).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), svg);
+        assert!(
+            save_mouse_drawing(&dir.join("settings.json"), "x", "<svg><script/></svg>").is_err()
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn own_mouse_drawings_are_kept_only_when_safe() {
+        let good = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><g id="Device"><path id="body" d="M1 1L9 9Z"/></g></svg>"#;
+        let mut s = AppSettings::default();
+        for (k, v) in [
+            ("046d:4087", good.to_string()),
+            ("a", r#"<svg><script>alert(1)</script></svg>"#.into()),
+            ("b", r#"<svg onload="x()"></svg>"#.into()),
+            ("c", r#"<svg><image href="x.png"/></svg>"#.into()),
+            ("d", r#"<svg><rect style="fill:url(#x)"/></svg>"#.into()),
+            ("e", "not a drawing".into()),
+            (
+                "f",
+                format!("<svg>{}</svg>", " ".repeat(MAX_MOUSE_DRAWING_LEN)),
+            ),
+            ("", good.into()),
+        ] {
+            s.mouse_drawings.insert(k.into(), v);
+        }
+        s.normalize();
+        assert_eq!(s.mouse_drawings.keys().collect::<Vec<_>>(), ["046d:4087"]);
+        for i in 0..40 {
+            s.mouse_drawings.insert(format!("{i:04x}"), good.into());
+        }
+        s.normalize();
+        assert_eq!(s.mouse_drawings.len(), MAX_MOUSE_DRAWINGS);
+        let old: AppSettings = serde_json::from_str("{}").unwrap();
+        assert!(old.mouse_drawings.is_empty());
     }
 
     #[test]

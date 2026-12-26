@@ -21,6 +21,37 @@ const pending = new Set();
 /** Called when something finishes loading, to draw it. */
 let onReady = () => {};
 
+/** Drawings people made of their own mouse (settings.mouseDrawings), by pickKey. */
+/** @type {Record<string, string>} */
+let own = {};
+
+/** What drawingFor returns for a mouse's own drawing: this, then its key. */
+export const OWN = 'own:';
+
+/** Drawings FreeTheInput made by itself from photos found online (settings.foundDrawings), by pickKey. */
+/** @type {Record<string, string>} */
+let found = {};
+
+/** What drawingFor returns for a drawing found online: this, then its key. */
+export const FOUND = 'found:';
+
+/**
+ * Drawings FreeTheInput made by itself of mice it had none of; used only
+ * when there's no better one (own, picked, in the list).
+ * @param {Record<string, string> | undefined} drawings  settings.foundDrawings
+ */
+export function useFoundDrawings(drawings) {
+  found = drawings || {};
+}
+
+/**
+ * The drawings people made of their own mice; they come before any other.
+ * @param {Record<string, string> | undefined} drawings  settings.mouseDrawings
+ */
+export function useOwnDrawings(drawings) {
+  own = drawings || {};
+}
+
 /** The drawing used when a mouse has none of its own. */
 export const FALLBACK = 'generic.svg';
 
@@ -64,6 +95,12 @@ function loadIndex() {
         onReady();
       });
   }
+}
+
+/** Resolves once the list of mice has loaded (or failed to). */
+export function listReady() {
+  loadIndex();
+  return /** @type {Promise<void>} */ (indexLoading);
 }
 
 /** Words that don't tell mice apart. */
@@ -141,17 +178,62 @@ function nameMatch(name) {
  * @returns {string | undefined}
  */
 export function drawingFor(mouse, picks) {
+  const key = pickKey({ id: '', ...mouse });
+  if (key && own[key]) return OWN + key;
   if (!index) {
     loadIndex();
     return undefined;
   }
-  const name = picks && picks[pickKey({ id: '', ...mouse })];
+  const name = picks && picks[key];
   const picked = name && index.mice.find((m) => m.name === name);
   if (picked) return picked.file;
   const byId = mouse.usbId && index.byUsbId[mouse.usbId.toLowerCase()];
   if (byId) return byId;
   const known = nameMatch(mouse.name);
-  return (known && index.byName[known]) || FALLBACK;
+  if (known && index.byName[known]) return index.byName[known];
+  return key && found[key] ? FOUND + key : FALLBACK;
+}
+
+/** @param {string} hex @param {string} to @param {number} k */
+function mix(hex, to, k) {
+  const a = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const b = [1, 3, 5].map((i) => parseInt(to.slice(i, i + 2), 16));
+  return `#${a.map((v, i) => Math.round(v + (b[i] - v) * k).toString(16).padStart(2, '0')).join('')}`;
+}
+
+/**
+ * A drawing ready to be shown rendered (styles.css, index.html's
+ * #art-defs): in its mouse's colour (data-color, from the photo it was made
+ * from) if it has one, else dark. A shading for that colour is added to the
+ * page once.
+ * @param {string} svg
+ */
+export function withColour(svg) {
+  const m = /^<svg\b[^>]*\sdata-color="(#[0-9a-fA-F]{6})"/.exec(svg);
+  if (!m) return svg;
+  const hex = m[1].toLowerCase();
+  const lum = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).reduce((t, v, i) => t + v * [0.299, 0.587, 0.114][i], 0) / 255;
+  // Near black: the usual dark shading looks better than a flat one.
+  if (lum < 0.14) return svg;
+  const id = `fti-fill-${hex.slice(1)}`;
+  const defs = document.querySelector('#art-defs defs');
+  if (defs && !document.getElementById(id)) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const g = document.createElementNS(ns, 'radialGradient');
+    g.id = id;
+    g.setAttribute('cx', '38%');
+    g.setAttribute('cy', '28%');
+    g.setAttribute('r', '80%');
+    for (const [o, c] of [['0', mix(hex, '#ffffff', 0.45)], ['.5', hex], ['1', mix(hex, '#000000', lum > 0.7 ? 0.32 : 0.55)]]) {
+      const s = document.createElementNS(ns, 'stop');
+      s.setAttribute('offset', o);
+      s.setAttribute('stop-color', c);
+      g.appendChild(s);
+    }
+    defs.appendChild(g);
+  }
+  const seam = lum > 0.7 ? '#6b727d' : '#05070a';
+  return svg.replace(/^<svg\b/, `<svg style="--fti-fill: url(#${id}); --fti-seam: ${seam}"`);
 }
 
 /**
@@ -160,6 +242,8 @@ export function drawingFor(mouse, picks) {
  * @returns {string | undefined}
  */
 export function drawingSvg(file) {
+  if (file.startsWith(OWN)) return withColour(own[file.slice(OWN.length)] || '');
+  if (file.startsWith(FOUND)) return withColour(found[file.slice(FOUND.length)] || '');
   const have = svgs.get(file);
   if (have !== undefined) return have;
   if (!pending.has(file)) {
@@ -210,6 +294,22 @@ export function slotId(n, ids = []) {
   // A mouse whose sixth button is its DPI button (not a G-key).
   if (n === 5 && ids.includes('dpi') && !ids.includes('g6')) return 'dpi';
   return ['left', 'right', 'middle', 'side_back', 'side_front'][n] || `g${n + 1}`;
+}
+
+/**
+ * The drawing's number for a button (buttonN), the other way round from
+ * slotId: left 0, right 1, wheel 2, back 3, forward 4, G6 5…
+ * @param {string} id
+ * @param {string[]} ids  All the mouse's button ids.
+ */
+export function slotOf(id, ids) {
+  const fixed = ['left', 'right', 'middle', 'side_back', 'side_front'].indexOf(id);
+  if (fixed >= 0) return fixed;
+  if (id === 'dpi' && !ids.includes('g6')) return 5;
+  const g = /^g(\d+)$/.exec(id);
+  if (g && Number(g[1]) >= 6) return Number(g[1]) - 1;
+  // Anything else gets a number no G-key uses.
+  return 40 + Math.max(0, ids.indexOf(id));
 }
 
 /** Room for a label beside the drawing, in pixels. */

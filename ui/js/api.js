@@ -267,6 +267,56 @@ export async function saveBugReport(report) {
   throw new Error('Reports can only be saved in the desktop app.');
 }
 
+/**
+ * Saves a drawing of the user's mouse as an .svg file and shows it in its
+ * folder; returns the file's name.
+ * @param {string} name  The mouse's name (for the file name).
+ * @param {string} svg
+ * @returns {Promise<string>}
+ */
+export async function saveMouseDrawing(name, svg) {
+  if (isDesktop) return invoke('save_mouse_drawing', { name, svg });
+  throw new Error('Drawings can only be saved as a file in the desktop app.');
+}
+
+/**
+ * Downloads a picture dragged in from a browser (its address); its bytes.
+ * @param {string} url
+ * @returns {Promise<ArrayBuffer>}
+ */
+export async function fetchImage(url) {
+  if (isDesktop) return invoke('fetch_image', { url });
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`Couldn't download the picture (${r.status}).`);
+  return r.arrayBuffer();
+}
+
+/** Whether this build can find pictures of new mice online (the lookup service). @returns {Promise<boolean>} */
+export async function lookupAvailable() {
+  if (isDesktop) return invoke('lookup_available');
+  return false;
+}
+
+/** A drawing another FreeTheInput already made of this mouse, or null. @param {string} name @returns {Promise<string|null>} */
+export async function lookupOutline(name) {
+  return isDesktop ? invoke('lookup_outline', { name }) : null;
+}
+
+/** Photos of this mouse to trace: each a list of addresses to try. @param {string} name @returns {Promise<string[][]>} */
+export async function lookupPhotos(name) {
+  return isDesktop ? invoke('lookup_photos', { name }) : [];
+}
+
+/** Shares a drawing made from a photo found online. @param {string} name @param {string} svg @param {string} photo */
+export async function lookupShare(name, svg, photo) {
+  if (isDesktop) await invoke('lookup_share', { name, svg, photo });
+}
+
+/** Reports a drawing found online as not this mouse. @param {string} name @param {string} photo */
+export async function lookupReport(name, photo) {
+  if (isDesktop) await invoke('lookup_report', { name, photo });
+}
+
 /** Installs the newer version and restarts FreeTheInput (throws on failure). */
 export async function updateInstall() {
   if (isDesktop) await invoke('update_install');

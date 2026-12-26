@@ -210,6 +210,63 @@ pub fn save_bug_report(
         .unwrap_or_default())
 }
 
+/// Saves a drawing someone made of their mouse as an .svg file (in
+/// "drawings" beside the settings) and shows it in its folder, to send in.
+/// Returns the file's name.
+#[tauri::command]
+pub fn save_mouse_drawing(
+    state: State<'_, AppState>,
+    name: String,
+    svg: String,
+) -> Result<String, String> {
+    let path = crate::model::save_mouse_drawing(&state.path, &name, &svg)?;
+    let _ = tauri_plugin_opener::reveal_item_in_dir(&path);
+    Ok(path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default())
+}
+
+/// Downloads a photo dragged in from a browser (its address), for "Make a
+/// drawing of your mouse". Returns the file's bytes.
+#[tauri::command]
+pub async fn fetch_image(url: String) -> Result<tauri::ipc::Response, String> {
+    crate::images::fetch(&url)
+        .await
+        .map(tauri::ipc::Response::new)
+}
+
+/// Whether this build can find pictures of new mice online.
+#[tauri::command]
+pub fn lookup_available() -> bool {
+    crate::lookup::address().is_some()
+}
+
+/// A drawing another FreeTheInput already made of this mouse (the lookup
+/// service), if there's one.
+#[tauri::command]
+pub async fn lookup_outline(name: String) -> Result<Option<String>, String> {
+    crate::lookup::outline(&name).await
+}
+
+/// Photos of this mouse to trace (the lookup service).
+#[tauri::command]
+pub async fn lookup_photos(name: String) -> Result<Vec<Vec<String>>, String> {
+    crate::lookup::photos(&name).await
+}
+
+/// Shares a drawing made from a photo found online.
+#[tauri::command]
+pub async fn lookup_share(name: String, svg: String, photo: String) -> Result<(), String> {
+    crate::lookup::share(&name, &svg, &photo).await
+}
+
+/// Reports a drawing found online as not this mouse.
+#[tauri::command]
+pub async fn lookup_report(name: String, photo: String) -> Result<(), String> {
+    crate::lookup::report(&name, &photo).await
+}
+
 #[tauri::command]
 pub fn app_info(app: tauri::AppHandle, state: State<'_, AppState>) -> AppInfo {
     AppInfo {
