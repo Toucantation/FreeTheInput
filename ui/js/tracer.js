@@ -501,7 +501,7 @@ const SIDE = 120;
 const SPACING = 40;
 
 /**
- * @typedef {{n: number, label: string, rect: [number, number, number, number], shape?: 'box' | 'oval' | 'path', pts?: [number, number][], rot?: number}} PlacedButton  A button placed on the photo (working pixels): a box, an oval in the box, or a shape drawn round it.
+ * @typedef {{n: number, label: string, rect: [number, number, number, number], shape?: 'box' | 'oval' | 'path', pts?: [number, number][], rot?: number, panel?: boolean}} PlacedButton  A button placed on the photo (working pixels): a box, an oval in the box, or a shape drawn round it.
  * @typedef {{
  *   name: string,
  *   split: number,          // where the left and right buttons end, 0–1 down the mouse
@@ -583,6 +583,28 @@ export function buildDrawing(t, o) {
     anchors.push([n, ax, ay, label]);
   }
 
+  // Keys in a panel beside the mouse: the panel's frame, behind them, and
+  // a line from it to the mouse's side.
+  const inPanel = o.placed.filter((b) => b.panel);
+  if (inPanel.length) {
+    const px0 = Math.min(...inPanel.map((b) => b.rect[0])), py0 = Math.min(...inPanel.map((b) => b.rect[1]));
+    const px1 = Math.max(...inPanel.map((b) => b.rect[2])), py1 = Math.max(...inPanel.map((b) => b.rect[3]));
+    const pad = (px1 - px0) * 0.06;
+    const [a, c] = tf(px0 - pad, py0 - pad);
+    const [e, f] = tf(px1 + pad, py1 + pad);
+    shapes.push(`<rect x="${a.toFixed(1)}" y="${c.toFixed(1)}" width="${(e - a).toFixed(1)}" height="${(f - c).toFixed(1)}" rx="${((e - a) * 0.08).toFixed(1)}" style="fill:${FILL};stroke:${STROKE};stroke-width:2.4"/>`);
+    // Where the mouse's side is, level with the panel's middle.
+    const my = Math.round((py0 + py1) / 2);
+    let mx = bx0;
+    for (let x = bx0; x <= bx1; x++) {
+      if (mask[my * w + x]) {
+        mx = x;
+        break;
+      }
+    }
+    const [lx, ly] = tf(mx, my);
+    shapes.push(`<path class="line" d="M${e.toFixed(1)} ${ly.toFixed(1)}H${lx.toFixed(1)}" style="fill:none;stroke:${STROKE};stroke-width:2"/>`);
+  }
   for (const b of o.placed) {
     const [a, c] = tf(b.rect[0], b.rect[1]);
     const [e, f] = tf(b.rect[2], b.rect[3]);
@@ -599,6 +621,8 @@ export function buildDrawing(t, o) {
     anchors.push([b.n, (a + e) / 2, (c + f) / 2, b.label]);
   }
 
+  const mouseMid = SIDE + ((bx0 + bx1) / 2 - minX) * s;
+  const panelKeys = new Set(o.placed.filter((b) => b.panel).map((b) => b.n));
   // Label lines, as trace.py draws them: each side top to bottom, at least
   // SPACING apart; a crowded side is spread evenly from the top.
   /** @type {string[]} */
@@ -606,7 +630,10 @@ export function buildDrawing(t, o) {
   let bottom = 20 + BODY_H;
   const gapY = Math.max(SPACING, (SPACING * cw) / 470);
   for (const side of ['l', 'r']) {
-    const mine = anchors.filter((a) => (a[1] < cw / 2) === (side === 'l'));
+    // Left or right of the mouse's middle (not the picture's: a panel
+    // beside the mouse widens the picture); panel keys always left.
+    // The wheel's label is always right, as on the built-in drawings.
+    const mine = anchors.filter((a) => (panelKeys.has(a[0]) || (a[0] !== 2 && a[1] < mouseMid)) === (side === 'l'));
     if (!mine.length) continue;
     const crowded = (mine.length - 1) * SPACING > 0.75 * BODY_H;
     mine.sort((p, q) => (crowded ? p[0] - q[0] : p[2] - q[2]));
@@ -731,18 +758,17 @@ export function standardButtons(t, buttons) {
   const standard = new Set(['left', 'right', 'middle', 'side_front', 'side_back']);
   const extra = buttons.filter((b) => !standard.has(b.id)).sort((a, b) => a.n - b.n);
   if (extra.length >= 8) {
-    // An MMO thumb grid: 3 across, where the thumb rests, clear of the
-    // back and forward buttons (which sit at the very edge).
+    // An MMO thumb grid: in a panel of its own beside the mouse (joined to
+    // its side by a line), 3 across in key order, as drawings of these mice
+    // show it, so the mouse itself stays clean.
     const cols = 3, rows = Math.ceil(extra.length / cols);
-    // Below the left button (which ends 42% down).
-    const top = y0 + bh * 0.45, height = bh * Math.min(0.4, 0.09 * rows);
-    const r = row(top + height / 2);
-    const left = (r ? r.left : x0) + bw * 0.075;
-    const cw = bw * 0.08, ch = height / rows;
+    const key = Math.min(bw * 0.15, (bh * 0.55) / rows);
+    const right = x0 - bw * 0.2;
+    const top = y0 + bh * 0.42 - (rows * key) / 2;
     extra.forEach((b, i) => {
       const c = i % cols, k = Math.floor(i / cols);
-      const x = left + c * cw, y = top + k * ch;
-      out.push({ n: b.n, label: b.label, rect: [x + cw * 0.1, y + ch * 0.1, x + cw * 0.9, y + ch * 0.9], shape: 'box' });
+      const x = right - (cols - c) * key, y = top + k * key;
+      out.push({ n: b.n, label: b.label, rect: [x + key * 0.08, y + key * 0.08, x + key * 0.92, y + key * 0.92], shape: 'box', panel: true });
     });
   } else {
     // Up to three down the middle behind the wheel (DPI buttons); more down

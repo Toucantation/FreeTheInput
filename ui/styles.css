@@ -388,6 +388,7 @@ button.github-link { width: 100%; font: inherit; font-size: 14px; font-weight: 6
 body:not(.flat-art) :is(.mouse-art, .mouse-mini) svg #Device { filter: url(#fti-shadow); }
 body:not(.flat-art) :is(.mouse-art, .mouse-mini) svg #Device * { fill: var(--fti-fill, url(#fti-fill-dark)) !important; stroke: var(--fti-seam, #05070A) !important; stroke-width: 1.3px !important; vector-effect: non-scaling-stroke; filter: url(#fti-bevel); }
 body:not(.flat-art) :is(.mouse-art, .mouse-mini) svg #Device g { filter: none; }
+body:not(.flat-art) :is(.mouse-art, .mouse-mini) svg #Device .line { fill: none !important; stroke: #3A4356 !important; stroke-width: 2px !important; filter: none; }
 body:not(.flat-art) :is(.mouse-art, .mouse-mini) svg #Device .ink { fill: rgba(231, 234, 240, .5) !important; stroke: none !important; filter: none; }
 body:not(.flat-art) .mouse-art svg #Buttons *, body:not(.flat-art) .mouse-art svg [id$="-path"] { stroke: #3A4356 !important; }
 .mouse-art svg #Device .ink, .mouse-mini svg #Device .ink { fill: #E7EAF0 !important; pointer-events: none; }

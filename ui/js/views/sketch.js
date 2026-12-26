@@ -16,7 +16,7 @@ import { esc, icon, toast } from '../ui.js';
 /** @typedef {import('../model.js').Device} Device */
 /** @typedef {[number, number, number, number]} Rect */
 /** @typedef {'box' | 'oval' | 'path'} Shape */
-/** @typedef {{rect: Rect, shape: Shape, pts?: [number, number][], rot?: number}} Placed  A button on the photo: its box, its shape in it, and how far it's turned (radians, round its middle). */
+/** @typedef {{rect: Rect, shape: Shape, pts?: [number, number][], rot?: number, panel?: boolean}} Placed  A button on the photo: its box, its shape in it, and how far it's turned (radians, round its middle). */
 /** @typedef {{img: HTMLImageElement, thumb: string, score: number}} Candidate  A photo to choose from, scored (scorePhoto). */
 
 /** Most photos to choose from at once. */
@@ -109,7 +109,7 @@ function drawing(ctx) {
     color: state.photo ? bodyColour(state.photo, t) : undefined,
     placed: Object.entries(state.placed)
       .filter(([id]) => ids.includes(id))
-      .map(([id, p]) => ({ n: slotOf(id, ids), label: label(id, id), rect: p.rect, shape: p.shape, pts: p.pts, rot: p.rot })),
+      .map(([id, p]) => ({ n: slotOf(id, ids), label: label(id, id), rect: p.rect, shape: p.shape, pts: p.pts, rot: p.rot, panel: p.panel })),
   });
 }
 
@@ -152,7 +152,7 @@ function preplace() {
   const placed = {};
   for (const p of standardButtons(t, buttons.map((b) => ({ id: b.id, n: slotOf(b.id, ids), label: b.label })))) {
     const b = buttons.find((x) => slotOf(x.id, ids) === p.n);
-    if (b) placed[b.id] = { rect: p.rect, shape: p.shape || 'box' };
+    if (b) placed[b.id] = { rect: p.rect, shape: p.shape || 'box', panel: p.panel };
   }
   state.placed = placed;
 }
