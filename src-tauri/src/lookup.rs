@@ -1,9 +1,11 @@
-//! The lookup service (tools/lookup-worker): for a mouse FreeTheInput has no
-//! drawing of, a drawing another FreeTheInput already made, or photos of it
-//! to trace (the UI traces them, ui/js/autodraw.js); and sharing a drawing
-//! made, or reporting a wrong one. Its address is built in
+//! The sketch service (tools/lookup-worker): for a mouse FreeTheInput has
+//! no drawing of, logs it for this user and tells its sketch (approved or a
+//! draft to vote on), takes the user's answer, and finds photos to trace
+//! (the UI traces them, ui/js/autodraw.js). Its address is built in
 //! (FTI_LOOKUP_URL, a repo variable in CI); without one, none of this runs.
-//! Only the mouse's name, a drawing and a photo's address are sent.
+//! Sent: the device's name, USB ID and what FreeTheInput can change on it,
+//! the answer and reason, a sketch and its photo's address, and the random
+//! install ID. Nothing else.
 
 use std::time::Duration;
 
@@ -57,18 +59,86 @@ async fn post_json(path: &str, body: serde_json::Value) -> Result<serde_json::Va
         .send()
         .await
         .map_err(|e| format!("Couldn't reach the lookup service: {e}"))?;
+    let status = resp.status();
     let text = resp.text().await.map_err(|e| e.to_string())?;
-    Ok(serde_json::from_str(&text).unwrap_or(serde_json::Value::Null))
+    if !status.is_success() {
+        return Err(format!("The lookup service said {status}."));
+    }
+    serde_json::from_str(&text).map_err(|e| e.to_string())
 }
 
-/// A drawing someone's FreeTheInput already made of this mouse, if it's a
-/// plain, safe drawing.
-pub async fn outline(name: &str) -> Result<Option<String>, String> {
-    let v = get_json(endpoint("/outline", &clean(name))?).await?;
-    Ok(v.get("svg")
-        .and_then(|s| s.as_str())
-        .filter(|s| crate::model::is_safe_drawing(s))
-        .map(str::to_string))
+/// Keeps a sketch from the service only if it's a plain, safe drawing.
+fn safe_state(mut v: serde_json::Value) -> serde_json::Value {
+    if let Some(svg) = v.pointer("/sketch/svg").and_then(|s| s.as_str()) {
+        if !crate::model::is_safe_drawing(svg) {
+            v["sketch"]["svg"] = serde_json::Value::Null;
+        }
+    }
+    v
+}
+
+/// What the UI sends about a device: logged for this user; the service
+/// answers with its sketch (approved or a draft) and this user's answer.
+#[derive(serde::Deserialize)]
+pub struct DeviceInfo {
+    pub install: String,
+    pub name: String,
+    pub usb: Option<String>,
+    pub kind: String,
+    pub dpi: bool,
+    pub buttons: bool,
+    pub macros: bool,
+}
+
+pub async fn device(d: DeviceInfo) -> Result<serde_json::Value, String> {
+    let v = post_json(
+        "/device",
+        serde_json::json!({
+            "install": d.install,
+            "name": clean(&d.name),
+            "usb": d.usb.unwrap_or_default(),
+            "kind": d.kind,
+            "can": { "dpi": d.dpi, "buttons": d.buttons, "macros": d.macros },
+        }),
+    )
+    .await?;
+    Ok(safe_state(v))
+}
+
+/// The user's answer to the prompt.
+#[derive(serde::Deserialize)]
+pub struct Answer {
+    pub install: String,
+    pub device: u64,
+    /// "shown", "good", "wrong" or "not_now".
+    pub answer: String,
+    /// The sketch they were shown (none: one their own FreeTheInput made).
+    pub sketch: Option<u64>,
+    pub svg: Option<String>,
+    pub photo: Option<String>,
+    pub reason: Option<String>,
+}
+
+pub async fn answer(a: Answer) -> Result<serde_json::Value, String> {
+    if let Some(svg) = &a.svg {
+        if !crate::model::is_safe_drawing(svg) {
+            return Err("Not a drawing FreeTheInput made.".into());
+        }
+    }
+    let v = post_json(
+        "/answer",
+        serde_json::json!({
+            "install": a.install,
+            "device": a.device,
+            "answer": a.answer,
+            "sketch": a.sketch,
+            "svg": a.svg,
+            "photo": a.photo,
+            "reason": a.reason,
+        }),
+    )
+    .await?;
+    Ok(safe_state(v))
 }
 
 /// Photos of this mouse to trace: for each, its addresses (Brave's copy
@@ -95,33 +165,21 @@ pub async fn photos(name: &str) -> Result<Vec<Vec<String>>, String> {
         .collect())
 }
 
-/// Shares a drawing FreeTheInput made, so the next person with this mouse
-/// gets it straight away.
-pub async fn share(name: &str, svg: &str, photo: &str) -> Result<(), String> {
-    if !crate::model::is_safe_drawing(svg) {
-        return Err("Not a drawing FreeTheInput made.".into());
-    }
-    post_json(
-        "/outline",
-        serde_json::json!({ "name": clean(name), "svg": svg, "photo": photo }),
-    )
-    .await?;
-    Ok(())
-}
-
-/// "This isn't my mouse": the photo it came from won't be offered again.
-pub async fn report(name: &str, photo: &str) -> Result<(), String> {
-    post_json(
-        "/report",
-        serde_json::json!({ "name": clean(name), "photo": photo }),
-    )
-    .await?;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unsafe_sketches_from_the_service_are_dropped() {
+        let v =
+            safe_state(serde_json::json!({ "sketch": { "id": 1, "svg": "<svg><script/></svg>" } }));
+        assert!(v["sketch"]["svg"].is_null());
+        let good = r#"<svg viewBox="0 0 1 1"><g id="Device"><path id="body" d="M0 0Z"/></g></svg>"#;
+        let v = safe_state(serde_json::json!({ "sketch": { "id": 1, "svg": good } }));
+        assert_eq!(v["sketch"]["svg"], good);
+        let v = safe_state(serde_json::json!({ "sketch": null }));
+        assert!(v["sketch"].is_null());
+    }
 
     #[test]
     fn names_are_kept_short() {

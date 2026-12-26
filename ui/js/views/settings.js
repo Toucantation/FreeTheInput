@@ -303,7 +303,7 @@ export const settingsView = {
           <div class="setting-row">
             <div class="stack gap-4">
               <span class="label" id="lookup-l">Find pictures of new mice online</span>
-              <span class="muted small">A mouse FreeTheInput has no drawing of gets one by itself: it looks up photos of it online, traces the best one and shares the outline (never the photo), so the next person with that mouse gets it straight away. Only the mouse's name is sent.</span>
+              <span class="muted small">For a mouse FreeTheInput has no picture of, it makes a sketch from a photo found online and asks you to check it; sketches reach everyone once 3 people say they look good, or FreeTheInput approves them. Sent: the device's name, USB ID and what FreeTheInput can change on it, your answers, the sketch, its photo's address, and a random ID made by FreeTheInput. Never your user name, profiles, macros or key presses. Off: nothing is sent.</span>
             </div>
             ${toggle({ action: 'lookup-online', checked: s.lookupOnline !== false, labelledBy: 'lookup-l' })}
           </div>

@@ -172,6 +172,12 @@ for (let n = 20; n < 23; n++) await vote(n, dev, 'good', { sketch: s.sketch.id }
 ok(s.sketch.approvedBy === 'reviewer', 'user votes don\'t change a sketch Toucantation approved');
 const bad = await review.act(env, form({ action: 'replace', device: dev, svg: '<svg onload="x()"><g id="Device"><path id="body"/></g></svg>' }));
 ok(/isn't/.test(bad), 'Replace refuses an unsafe file');
+const entity = await review.act(env, form({ action: 'replace', device: dev, svg: '<!DOCTYPE svg [<!ENTITY x "y">]><svg><g id="Device"><path id="body"/></g></svg>' }));
+ok(/isn't/.test(entity), 'Replace refuses a DOCTYPE or ENTITY');
+const traced = fs.readFileSync(path.join(here, '..', '..', 'ui', 'assets', 'mice', 'corsair-nightsword-rgb.svg'), 'utf8');
+const ok2 = await review.act(env, form({ action: 'replace', device: dev, svg: traced }));
+const stored = db.prepare("SELECT svg FROM sketches WHERE device_id = ? AND status = 'approved'").get(dev).svg;
+ok(/Replaced/.test(ok2) && !stored.includes('<!--') && stored.startsWith('<svg'), 'Replace takes a trace.py drawing (its licence comment taken out)');
 
 // Approve, Reject (photo not used again), Merge.
 await review.act(env, form({ action: 'approve', sketch: d2 }));

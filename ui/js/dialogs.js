@@ -20,7 +20,7 @@ export function bugIcon(size = 20) {
  * @param {string} html  The window's inside.
  * @param {{labelledBy: string, onClose?: () => void, wide?: boolean}} opts
  */
-function openWindow(html, opts) {
+export function openWindow(html, opts) {
   const box = document.createElement('div');
   box.className = 'modal-backdrop';
   box.innerHTML = `<div class="modal card${opts.wide ? ' wide' : ''}" role="dialog" aria-modal="true" aria-labelledby="${opts.labelledBy}">${html}</div>`;

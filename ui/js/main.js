@@ -19,6 +19,7 @@ import { addView } from './views/add.js';
 import { useFoundDrawings, useOwnDrawings } from './mouseart.js';
 import { watchButtons } from './ui.js';
 import { autodraw } from './autodraw.js';
+import { showLookupNotice, showNextPrompt } from './sketchprompt.js';
 
 /** @typedef {import('./model.js').Store} Store */
 /** @typedef {import('./model.js').Profile} Profile */
@@ -138,8 +139,9 @@ async function rescan(force = false) {
   }
   render();
   scheduleApply();
-  // Mice with no drawing: find a picture online (autodraw.js).
-  autodraw(ctx);
+  // Mice with no drawing: their sketches (autodraw.js), and the prompt
+  // when one waits.
+  autodraw(ctx, showNextPrompt);
 }
 
 /** Sends the active profile to the devices, at most a few times a second. */
@@ -402,13 +404,18 @@ window.addEventListener('focus', () => {
  * After an update: its patch notes, once, in a window ("What's new in
  * 0.1.2"). Closing it forgets them.
  */
-function whatsNew() {
+/** @param {() => void} [after]  Then this (also when there are no notes). */
+function whatsNew(after) {
   const n = ctx.store.settings.updateNotes;
-  if (!n) return;
+  if (!n) {
+    if (after) after();
+    return;
+  }
   if (n.version !== ctx.info.version) {
     // Notes for a version that didn't get installed.
     ctx.store.settings.updateNotes = null;
     commit();
+    if (after) after();
     return;
   }
   const box = document.createElement('div');
@@ -427,6 +434,7 @@ function whatsNew() {
     window.removeEventListener('keydown', onKey, true);
     ctx.store.settings.updateNotes = null;
     commit();
+    if (after) after();
   };
   /** @param {KeyboardEvent} e */
   const onKey = (e) => {
@@ -460,9 +468,12 @@ async function start() {
   if (version) version.textContent = `FTI Ver. ${ctx.info.version}`;
   if (!api.isDesktop) document.body.classList.add('browser-preview');
   render();
-  // First start: the welcome, then any update's notes.
-  if (!ctx.store.settings.welcomeSeen) openWelcome(ctx, true, whatsNew);
-  else whatsNew();
+  // First start: the welcome, then any update's notes, then (once, also
+  // after an update) the notice about the sketch service: nothing is sent
+  // to it before that.
+  const notice = () => showLookupNotice(ctx, () => autodraw(ctx, showNextPrompt));
+  if (!ctx.store.settings.welcomeSeen) openWelcome(ctx, true, () => whatsNew(notice));
+  else whatsNew(notice);
   const report = document.getElementById('report-bug');
   if (report) {
     report.insertAdjacentHTML('afterbegin', bugIcon(18));

@@ -242,29 +242,23 @@ pub fn lookup_available() -> bool {
     crate::lookup::address().is_some()
 }
 
-/// A drawing another FreeTheInput already made of this mouse (the lookup
-/// service), if there's one.
+/// Logs a device without a drawing with the sketch service; its sketch and
+/// this user's answer.
 #[tauri::command]
-pub async fn lookup_outline(name: String) -> Result<Option<String>, String> {
-    crate::lookup::outline(&name).await
+pub async fn lookup_device(device: crate::lookup::DeviceInfo) -> Result<serde_json::Value, String> {
+    crate::lookup::device(device).await
 }
 
-/// Photos of this mouse to trace (the lookup service).
+/// Sends the user's answer to the prompt.
+#[tauri::command]
+pub async fn lookup_answer(answer: crate::lookup::Answer) -> Result<serde_json::Value, String> {
+    crate::lookup::answer(answer).await
+}
+
+/// Photos of this mouse to trace (the sketch service).
 #[tauri::command]
 pub async fn lookup_photos(name: String) -> Result<Vec<Vec<String>>, String> {
     crate::lookup::photos(&name).await
-}
-
-/// Shares a drawing made from a photo found online.
-#[tauri::command]
-pub async fn lookup_share(name: String, svg: String, photo: String) -> Result<(), String> {
-    crate::lookup::share(&name, &svg, &photo).await
-}
-
-/// Reports a drawing found online as not this mouse.
-#[tauri::command]
-pub async fn lookup_report(name: String, photo: String) -> Result<(), String> {
-    crate::lookup::report(&name, &photo).await
 }
 
 #[tauri::command]

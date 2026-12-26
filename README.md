@@ -108,7 +108,7 @@ Profiles are saved to `profiles.json` in your user config folder, or next to the
 
 The installed version keeps itself up to date (Settings → **Updates**: check automatically, install automatically, or *Update and restart*); every update is signed and checked against the key built into the app. The portable version tells you when there's a new one, and you swap it in yourself.
 
-**Windows may warn you.** FreeTheInput isn't code-signed yet, so Windows SmartScreen may say "Windows protected your PC": click **More info**, then **Run anyway**. Some antivirus programs flag it too, because it watches keys and buttons in order to change what they do. It doesn't send anything anywhere (see [Privacy](#privacy)), all of its source code is here, and every download is built from it by GitHub Actions.
+**Windows may warn you.** FreeTheInput isn't code-signed yet, so Windows SmartScreen may say "Windows protected your PC": click **More info**, then **Run anyway**. Some antivirus programs flag it too, because it watches keys and buttons in order to change what they do. It sends nothing about you, your keys or your profiles (see [Privacy](#privacy) for the little it does send), all of its source code is here, and every download is built from it by GitHub Actions.
 
 **Want the newest changes?** The [latest build](https://github.com/Toucantation/FreeTheInput/releases/tag/latest-build) is made every time new code lands on `main`. It's for testing: it may be less stable, and it doesn't update itself. How releases are made, and the one-time signing key setup that switches updates on, is in [docs/RELEASING.md](docs/RELEASING.md). Every branch and pull request gets a test build too, as a pre-release named after it (`test-<branch>`) on the [releases page](https://github.com/Toucantation/FreeTheInput/releases). Installed copies of the people making FreeTheInput can follow a branch's test builds and update to them (Settings → Updates, behind a tester code: see [docs/RELEASING.md](docs/RELEASING.md#test-builds-for-testers)).
 
@@ -203,8 +203,9 @@ FreeTheInput is provided as is, without warranty of any kind (see sections 15 an
 
 ## Privacy
 
-FreeTheInput has no accounts, no ads and no tracking, and doesn't collect or send anything about you or your PC. Everything stays on your computer: your profiles and settings, and game pictures, which come from your own Steam folder or the game's icon. The only things it reaches over the network:
+FreeTheInput has no accounts, no ads and no tracking. Your profiles, settings, macros and keybinds stay on your computer, and game pictures come from your own Steam folder or the game's icon. What it reaches over the network:
 - **Updates** (installed copies of published versions, if you leave the setting on): it asks GitHub whether there's a newer version, like a browser opening a web page.
+- **Pictures of mice it doesn't know** (Settings → Devices → "Find pictures of new mice online", on unless you turn it off; explained the first time FreeTheInput starts, before anything is sent). When you connect a mouse FreeTheInput has no picture of, it asks FreeTheInput's sketch service about it, may download photos of it to make a sketch, and sends your answer when it asks you to check one. **Sent:** the device's name and USB ID, what FreeTheInput can change on it, your answer and its reason, the sketch and the web address of the photo it came from, and a random ID FreeTheInput makes (not based on your PC or you) so each person is counted once. **Never:** your Windows user name, serial numbers, profiles, macros or key presses. Your internet address is only used to limit how often anyone can ask, as a scrambled code that changes every day and is deleted the next. Turning the setting off stops all of it. (The service's code is in [`tools/lookup-worker`](tools/lookup-worker).)
 - Links you click (GitHub) open in your browser.
 
 ## Trademarks

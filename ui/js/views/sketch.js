@@ -5,7 +5,8 @@
 // clicking where it is. The drawing is kept in settings.mouseDrawings and used
 // in place of the general one; it can be saved as a file to send in.
 
-import { fetchImage, lookupShare, onMouseButton, saveMouseDrawing } from '../api.js';
+import { fetchImage, onMouseButton, saveMouseDrawing } from '../api.js';
+import { shareHandMade } from '../autodraw.js';
 import { REPO } from '../dialogs.js';
 import { DEFAULT_MOUSE_BUTTONS, isBasic } from '../model.js';
 import { FOUND, OWN, drawingFor, isGeneral, pickKey, placeLabels, slotOf } from '../mouseart.js';
@@ -856,7 +857,9 @@ export const sketchView = {
       // buttons placed).
       const { mouse } = mouseOf(ctx);
       const before = mouse ? drawingFor(mouse, ctx.store.settings.mouseModels) || '' : '';
-      if (mouse && ctx.store.settings.lookupOnline !== false && (isGeneral(before) || before.startsWith(FOUND))) lookupShare(mouse.name, svg, '').catch(() => {});
+      // Hand-made: stays on this PC, and becomes the shared draft (with
+      // this vote) only if the mouse has no draft, flagged or approved one.
+      if (mouse && (isGeneral(before) || before.startsWith(FOUND))) shareHandMade(ctx, mouse, svg);
       ctx.store.settings.mouseDrawings = { ...(ctx.store.settings.mouseDrawings || {}), [key]: svg };
       await ctx.commit();
       toast('Saved. Map Keybinds shows your drawing now.');

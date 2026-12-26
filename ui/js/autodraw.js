@@ -1,48 +1,65 @@
 // @ts-check
-// Plug and play pictures: a mouse FreeTheInput has no drawing of gets one by
-// itself. First a drawing another FreeTheInput already made (the lookup
-// service, tools/lookup-worker); else photos of it found online, each
-// downloaded, scored (a clean top-down shot?) and the best traced, here, the
-// same way as "Make a drawing of your mouse". Only the drawing is kept
-// (settings.foundDrawings) and shared, so the next person with that mouse
-// gets it straight away; the photo is thrown away.
+// Sketches for mice FreeTheInput has no drawing of, checked by the people
+// who have them (the sketch service, tools/lookup-worker). For each such
+// mouse, in this order:
+//   1. An approved sketch exists: it's used. No prompt.
+//   2. A draft exists: the prompt shows that draft (no other one is made).
+//   3. A flagged sketch exists: the general picture. No prompt, no new sketch.
+//   4. Nothing exists: photos of it found online are scored and the best
+//      traced, here (as "Make a drawing of your mouse" does), and the prompt
+//      shows it to this user ("We made a draft").
+//   5. No good photo, or the name is too vague: the general picture.
+// The mouse is logged as soon as it's connected, whatever the user answers.
+// Nothing reaches everyone without 3 "Looks good" from different users or
+// Toucantation's approval. Nothing is sent before the notice about it has
+// been shown (sketchprompt.js), or when it's turned off in Settings.
 
-import { fetchImage, lookupAvailable, lookupOutline, lookupPhotos, lookupReport, lookupShare } from './api.js';
+import { fetchImage, lookupAnswer, lookupAvailable, lookupDevice, lookupPhotos } from './api.js';
 import { DEFAULT_MOUSE_BUTTONS, isBasic } from './model.js';
 import { FOUND, drawingFor, isGeneral, listReady, pickKey, slotOf } from './mouseart.js';
 import { buildDrawing, scorePhoto, standardButtons, trace, workingCopy } from './tracer.js';
 
 /** @typedef {import('./main.js').Ctx} Ctx */
 /** @typedef {import('./model.js').Device} Device */
+/** @typedef {import('./model.js').SketchPrompt} SketchPrompt */
+/** @typedef {import('./api.js').SketchState} SketchState */
 
 /** A photo good enough to draw from (scorePhoto: real top-down photos score about 0.9–1). */
 export const GOOD_ENOUGH = 0.82;
 /** Photos tried for one mouse at most. */
 const MAX_PHOTOS = 8;
-/** How long before a mouse with no good photo is looked up again. */
-const RETRY_AFTER = 7 * 24 * 3600;
+const DAY = 24 * 3600;
+/** How often a mouse without an approved sketch is checked again. */
+const CHECK_EVERY = DAY;
+/** After "Not now" or closing the prompt, how long before asking again. */
+const ASK_AGAIN = 7 * DAY;
 
 /**
- * What's happening for each mouse (by pickKey), for the screens to say:
- * finding a picture, found one, or found none.
- * @type {Map<string, 'finding' | 'found' | 'none'>}
+ * What the screens say for each mouse (by pickKey) while it's worked on:
+ * finding a picture, or the prompt is waiting.
+ * @type {Map<string, 'finding' | 'asking'>}
  */
 export const status = new Map();
-/** The photo each drawing found online came from (to report it), by pickKey. */
-const from = new Map();
-/** Photos reported as not the mouse, not used again this session. */
-const rejected = new Set();
+
+/**
+ * A prompt to show: a sketch for one of the user's mice.
+ * @typedef {{key: string, device: Device, svg: string, sketch: number | null, votes: number, made: boolean, photo: string}} PromptItem
+ */
+/** @type {PromptItem[]} */
+export const queue = [];
+
 /** @type {boolean | null} */
 let available = null;
 let running = false;
+
+const now = () => Math.round(Date.now() / 1000);
 
 /** Words that don't say which mouse it is. */
 const NOISE = new Set(['gaming', 'mouse', 'wireless', 'wired', 'usb', 'receiver', 'with', 'w', 'the', 'edition', 'optical', 'hid', 'device', 'compliant', 'composite', '2', '4g', 'dongle', 'keyboard', 'and']);
 
 /**
  * Whether a name says which mouse it is ("Razer Viper V3 Pro", "G903"),
- * not just that it is one ("USB Optical Mouse", "2.4G Wireless Receiver").
- * The lookup service checks the same.
+ * not just that it is one ("USB Optical Mouse"). The service checks too.
  * @param {string} name
  */
 export function specificName(name) {
@@ -51,40 +68,166 @@ export function specificName(name) {
 }
 
 /**
- * Whether a mouse needs a picture found: it only has the general one, its
- * name says which mouse it is, and it wasn't looked up lately.
+ * Whether the sketch service may be used: this build has one, it's on in
+ * Settings, and the notice about it has been shown.
  * @param {Ctx} ctx
- * @param {Device} d
  */
-function needsPicture(ctx, d) {
-  if (d.kind !== 'mouse' || d.simulated) return false;
-  const file = drawingFor(d, ctx.store.settings.mouseModels);
-  // The general picture, or one found online (looked at again now and
-  // then, for a version with more buttons placed).
-  if (!file || !(isGeneral(file) || file.startsWith(FOUND))) return false;
-  if (!specificName(d.name)) return false;
-  const tried = (ctx.store.settings.lookupTried || {})[pickKey(d)];
-  return !tried || Date.now() / 1000 - tried > RETRY_AFTER;
+export async function serviceOn(ctx) {
+  const s = ctx.store.settings;
+  if (s.lookupOnline === false || !s.lookupNoticeSeen) return false;
+  if (available === null) available = await lookupAvailable().catch(() => false);
+  return available;
+}
+
+/** Whether this build has a sketch service at all. */
+export async function serviceBuiltIn() {
+  if (available === null) available = await lookupAvailable().catch(() => false);
+  return available;
 }
 
 /**
- * Looks for pictures for the connected mice that need one, one at a time.
- * Called after every scan; does nothing when it's turned off, this build
- * has no lookup service, or it's already busy.
+ * FreeTheInput's random install ID (made the first time it's needed: random,
+ * not from the PC or the person).
  * @param {Ctx} ctx
  */
-export async function autodraw(ctx) {
-  if (running || ctx.store.settings.lookupOnline === false) return;
-  if (available === null) available = await lookupAvailable().catch(() => false);
-  if (!available) return;
+function installId(ctx) {
+  const s = ctx.store.settings;
+  if (!s.installId) s.installId = crypto.randomUUID();
+  return s.installId;
+}
+
+/** @param {Ctx} ctx @param {string} key @returns {SketchPrompt} */
+function promptFor(ctx, key) {
+  return (ctx.store.settings.sketchPrompts || {})[key] || { device: 0, sketch: 0, status: '', votes: 0, answer: '', answered: 0, checked: 0, svg: '', photo: '' };
+}
+
+/** @param {Ctx} ctx @param {string} key @param {Partial<SketchPrompt>} change */
+function savePrompt(ctx, key, change) {
+  const s = ctx.store.settings;
+  s.sketchPrompts = { ...(s.sketchPrompts || {}), [key]: { ...promptFor(ctx, key), ...change } };
+}
+
+/** The sketch shown for a mouse (settings.foundDrawings), or none. @param {Ctx} ctx @param {string} key @param {string | null} svg */
+function useSketch(ctx, key, svg) {
+  const found = { ...(ctx.store.settings.foundDrawings || {}) };
+  if (svg) found[key] = svg;
+  else delete found[key];
+  ctx.store.settings.foundDrawings = found;
+}
+
+/**
+ * Whether a mouse is one to ask the service about: it has only the general
+ * picture or a sketch from the service, and wasn't checked today.
+ * @param {Ctx} ctx
+ * @param {Device} d
+ */
+function needsCheck(ctx, d) {
+  if (d.kind !== 'mouse' || d.simulated) return false;
+  const file = drawingFor(d, ctx.store.settings.mouseModels);
+  if (!file || !(isGeneral(file) || file.startsWith(FOUND))) return false;
+  const key = pickKey(d);
+  if (status.has(key)) return false;
+  return now() - promptFor(ctx, key).checked > CHECK_EVERY;
+}
+
+/**
+ * Checks the connected mice that need it, one at a time. Called after
+ * every scan; does nothing while the service is off or it's already busy.
+ * @param {Ctx} ctx
+ * @param {(ctx: Ctx) => void} [onPrompt]  Called when a prompt is waiting.
+ */
+export async function autodraw(ctx, onPrompt) {
+  if (running || !(await serviceOn(ctx))) return;
   running = true;
   try {
     // Which mice have a drawing is only known once the list has loaded.
     await listReady();
-    for (const d of ctx.devices.filter((x) => needsPicture(ctx, x))) await findFor(ctx, d, false);
+    for (const d of ctx.devices.filter((x) => needsCheck(ctx, x))) {
+      try {
+        await checkOne(ctx, d);
+      } catch {
+        // No internet, or the service is down: FreeTheInput carries on as
+        // before, and tries again another day.
+        savePrompt(ctx, pickKey(d), { checked: now() });
+      }
+    }
+    await ctx.commit();
+    if (queue.length && onPrompt) onPrompt(ctx);
   } finally {
     running = false;
   }
+}
+
+/**
+ * The buttons Map Keybinds lists for a mouse.
+ * @param {Device} d
+ */
+function buttonsOf(d) {
+  return d.buttons.length ? d.buttons : isBasic(d) ? DEFAULT_MOUSE_BUTTONS.filter((b) => b.id !== 'dpi') : DEFAULT_MOUSE_BUTTONS;
+}
+
+/**
+ * Asks the service about one mouse and acts on its answer (4.2's order).
+ * @param {Ctx} ctx
+ * @param {Device} d
+ */
+async function checkOne(ctx, d) {
+  const key = pickKey(d);
+  const st = await lookupDevice({
+    install: installId(ctx),
+    name: d.name,
+    usb: d.usbId || null,
+    kind: 'mouse',
+    dpi: !!d.supportsDpi,
+    buttons: !!d.supportsButtons,
+    macros: !!d.supportsMacros,
+  });
+  const before = promptFor(ctx, key);
+  const sk = st.sketch;
+  const answer = st.answer && st.answer !== 'none' ? st.answer : before.answer;
+  savePrompt(ctx, key, { device: st.device, sketch: sk ? sk.id : 0, status: sk ? sk.status : 'none', votes: sk ? sk.votes : 0, answer, checked: now() });
+  const waited = now() - before.answered >= ASK_AGAIN;
+  if (sk && sk.status === 'approved' && sk.svg) {
+    // 1. Approved: used, for everyone, whatever they answered.
+    useSketch(ctx, key, sk.svg);
+    savePrompt(ctx, key, { svg: '', photo: '' });
+  } else if (sk && sk.status === 'draft' && sk.svg) {
+    // 2. A draft: asked about it (not a new one).
+    if (answer === 'good') useSketch(ctx, key, sk.svg);
+    else if (answer !== 'wrong' && ((answer !== 'not_now' && answer !== 'shown') || waited)) ask(ctx, { key, device: d, svg: sk.svg, sketch: sk.id, votes: sk.votes, made: false, photo: '' });
+  } else if (sk && sk.status === 'flagged') {
+    // 3. Flagged: the general picture, unless they'd already accepted it
+    // (kept until a fixed one is approved).
+    if (answer !== 'good') useSketch(ctx, key, null);
+  } else {
+    // 4./5. Nothing: one made here, unless they said it was wrong (no
+    // replacement is made) or were asked lately.
+    useSketch(ctx, key, null);
+    if (answer === 'wrong' || ((answer === 'not_now' || answer === 'shown') && !waited)) return;
+    if (before.svg) {
+      ask(ctx, { key, device: d, svg: before.svg, sketch: null, votes: 0, made: true, photo: before.photo });
+      return;
+    }
+    if (!st.searchable || !specificName(d.name)) return;
+    status.set(key, 'finding');
+    ctx.rerender();
+    try {
+      const made = await makeSketch(d);
+      if (made) {
+        savePrompt(ctx, key, { svg: made.svg, photo: made.photo });
+        ask(ctx, { key, device: d, svg: made.svg, sketch: null, votes: 0, made: true, photo: made.photo });
+      }
+    } finally {
+      if (status.get(key) === 'finding') status.delete(key);
+    }
+  }
+}
+
+/** Puts a prompt in the queue (once per mouse). @param {Ctx} _ctx @param {PromptItem} item */
+function ask(_ctx, item) {
+  if (queue.some((q) => q.key === item.key)) return;
+  queue.push(item);
+  status.set(item.key, 'asking');
 }
 
 /** @param {Blob} blob @returns {Promise<string>} */
@@ -98,23 +241,21 @@ function dataUrl(blob) {
 }
 
 /**
- * The best photo among those found, traced and scored; null if none is
- * good enough.
- * @param {string[][]} photos  each a list of addresses for one photo
- * @returns {Promise<{t: import('./tracer.js').Trace, score: number, photo: string} | null>}
+ * A sketch from the best photo of a mouse found online, or null if none
+ * is good enough. Every button it has is placed where mice usually have it.
+ * @param {Device} d
+ * @returns {Promise<{svg: string, photo: string} | null>}
  */
-async function bestPhoto(photos) {
+async function makeSketch(d) {
   /** @type {{t: import('./tracer.js').Trace, score: number, photo: string} | null} */
   let best = null;
-  for (const urls of photos.slice(0, MAX_PHOTOS)) {
-    if (rejected.has(urls[0])) continue;
+  for (const urls of (await lookupPhotos(d.name)).slice(0, MAX_PHOTOS)) {
     for (const url of urls) {
       try {
         const img = new Image();
         img.src = await dataUrl(new Blob([await fetchImage(url)]));
         await img.decode();
-        const ph = workingCopy(img);
-        const t = trace(ph);
+        const t = trace(workingCopy(img));
         const score = scorePhoto(t);
         if (!best || score > best.score) best = { t, score, photo: urls[0] };
         break;
@@ -122,95 +263,124 @@ async function bestPhoto(photos) {
         // This address didn't work: the photo's next one.
       }
     }
-    // A clearly good one: no need to look further.
     if (best && best.score >= 0.95) break;
   }
-  return best && best.score >= GOOD_ENOUGH ? best : null;
+  if (!best || best.score < GOOD_ENOUGH) return null;
+  const buttons = buttonsOf(d);
+  const ids = buttons.map((b) => b.id);
+  const label = (/** @type {string} */ id, /** @type {string} */ or) => (buttons.find((b) => b.id === id) || { label: or }).label;
+  const placed = standardButtons(best.t, buttons.map((b) => ({ id: b.id, n: slotOf(b.id, ids), label: b.label })));
+  return { svg: buildDrawing(best.t, { name: d.name, split: 0.42, leftLabel: label('left', 'Left button'), rightLabel: label('right', 'Right button'), placed }), photo: best.photo };
 }
 
 /**
- * Finds a picture for one mouse and keeps it.
+ * Sends the user's answer to a prompt and acts on it.
+ *   good: one vote, and the sketch is used on their PC right away (the
+ *     first one uploads it as the shared draft).
+ *   wrong: stops the draft for review; the general picture; no replacement.
+ *   not_now / closed: no vote; asked again in a week (the sketch is kept
+ *     on the PC, so it isn't searched for and traced again).
+ * Returns another prompt when someone else's draft was saved first: the
+ * user is asked about that one instead.
  * @param {Ctx} ctx
- * @param {Device} d
- * @param {boolean} skipShared  Don't take the shared drawing (it was just reported).
+ * @param {PromptItem} item
+ * @param {'shown' | 'good' | 'wrong' | 'not_now'} kind
+ * @param {string} [reason]
+ * @returns {Promise<PromptItem | null>}
  */
-async function findFor(ctx, d, skipShared) {
-  const key = pickKey(d);
-  const had = (ctx.store.settings.foundDrawings || {})[key];
-  // Already has one found online: only a better shared one replaces it.
-  if (had) {
-    const shared = await lookupOutline(d.name).catch(() => null);
-    const count = (/** @type {string} */ s) => (s.match(/id="button\d+-leader"/g) || []).length;
-    const s = ctx.store.settings;
-    s.lookupTried = { ...(s.lookupTried || {}), [key]: Math.round(Date.now() / 1000) };
-    if (shared && count(shared) > count(had)) s.foundDrawings = { ...(s.foundDrawings || {}), [key]: shared };
+export async function sendAnswer(ctx, item, kind, reason) {
+  const key = item.key;
+  const p = promptFor(ctx, key);
+  /** @type {SketchState} */
+  const st = await lookupAnswer({
+    install: installId(ctx),
+    device: p.device,
+    answer: kind,
+    sketch: item.made ? null : item.sketch,
+    ...(item.made && kind !== 'shown' && kind !== 'not_now' ? { svg: item.svg, photo: item.photo || undefined } : {}),
+    ...(reason ? { reason } : {}),
+  });
+  const sk = st.sketch;
+  if (st.conflict && sk && sk.svg && kind !== 'shown' && kind !== 'not_now') {
+    // Someone else's was saved first: ask about that one.
+    savePrompt(ctx, key, { svg: '', photo: '', sketch: sk.id, status: sk.status, votes: sk.votes });
     await ctx.commit();
-    return;
+    return { key, device: item.device, svg: sk.svg, sketch: sk.id, votes: sk.votes, made: false, photo: '' };
   }
-  status.set(key, 'finding');
-  ctx.rerender();
-  /** @type {string | null} */
-  let svg = null;
-  let photo = '';
-  let shared = false;
-  try {
-    if (!skipShared) {
-      svg = await lookupOutline(d.name);
-      shared = !!svg;
-    }
-    if (!svg) {
-      const best = await bestPhoto(await lookupPhotos(d.name));
-      if (best) {
-        const buttons = d.buttons.length ? d.buttons : isBasic(d) ? DEFAULT_MOUSE_BUTTONS.filter((b) => b.id !== 'dpi') : DEFAULT_MOUSE_BUTTONS;
-        const label = (/** @type {string} */ id, /** @type {string} */ or) => (buttons.find((b) => b.id === id) || { label: or }).label;
-        // The wheel and side buttons where they almost always are.
-        const ids = buttons.map((b) => b.id);
-        const placed = standardButtons(best.t, buttons.map((b) => ({ id: b.id, n: slotOf(b.id, ids), label: b.label })));
-        svg = buildDrawing(best.t, { name: d.name, split: 0.42, leftLabel: label('left', 'Left button'), rightLabel: label('right', 'Right button'), placed });
-        photo = best.photo;
-      }
-    }
-  } catch {
-    svg = null;
-  }
-  const s = ctx.store.settings;
-  s.lookupTried = { ...(s.lookupTried || {}), [key]: Math.round(Date.now() / 1000) };
-  if (svg) {
-    s.foundDrawings = { ...(s.foundDrawings || {}), [key]: svg };
-    if (photo) from.set(key, photo);
-    status.set(key, 'found');
-    // Shared so the next person gets it straight away (not one that came
-    // from the shared database already).
-    if (!shared && photo) lookupShare(d.name, svg, photo).catch(() => {});
+  const change = /** @type {Partial<SketchPrompt>} */ ({ sketch: sk ? sk.id : 0, status: sk ? sk.status : 'none', votes: sk ? sk.votes : 0 });
+  if (kind === 'shown') {
+    savePrompt(ctx, key, { ...change, answer: p.answer || 'shown', answered: now() });
   } else {
-    status.set(key, 'none');
+    savePrompt(ctx, key, { ...change, answer: kind, answered: now(), ...(kind === 'not_now' ? {} : { svg: '', photo: '' }) });
+    if (kind === 'good') useSketch(ctx, key, sk && sk.status === 'approved' && sk.svg ? sk.svg : item.svg);
+    if (kind === 'wrong') useSketch(ctx, key, null);
   }
   await ctx.commit();
+  return null;
+}
+
+/** Takes a mouse's prompt off the queue. @param {string} key */
+export function done(key) {
+  const i = queue.findIndex((q) => q.key === key);
+  if (i >= 0) queue.splice(i, 1);
+  if (status.get(key) === 'asking') status.delete(key);
 }
 
 /**
- * "This isn't my mouse": the drawing goes, the photo it came from is
- * reported (and not used again), and the next-best photo is tried.
+ * The prompt for a mouse whose sketch the user has (device page:
+ * "Something's wrong"), or null.
+ * @param {Ctx} ctx
+ * @param {Device} d
+ * @returns {PromptItem | null}
+ */
+export function promptOf(ctx, d) {
+  const key = pickKey(d);
+  const p = promptFor(ctx, key);
+  const svg = (ctx.store.settings.foundDrawings || {})[key];
+  if (!p.device || !svg) return null;
+  return { key, device: d, svg, sketch: p.sketch || null, votes: p.votes, made: !p.sketch, photo: p.photo };
+}
+
+/**
+ * What the device page says about a mouse's sketch.
  * @param {Ctx} ctx
  * @param {Device} d
  */
-export async function notMyMouse(ctx, d) {
+export function sketchStatus(ctx, d) {
   const key = pickKey(d);
-  const photo = from.get(key) || '';
-  if (photo) rejected.add(photo);
-  lookupReport(d.name, photo).catch(() => {});
-  const found = { ...(ctx.store.settings.foundDrawings || {}) };
-  delete found[key];
-  ctx.store.settings.foundDrawings = found;
-  from.delete(key);
-  await ctx.commit();
-  await findFor(ctx, d, true);
+  if (status.get(key) === 'finding') return `Making a sketch of your ${d.name}…`;
+  const p = promptFor(ctx, key);
+  if (!p.device) return '';
+  if (p.status === 'approved') return 'Sketch checked and approved.';
+  if (p.status === 'draft') return `Draft sketch: ${p.votes} of 3 votes${p.answer === 'good' ? ' (yours included)' : ''}.`;
+  if (p.status === 'flagged') return 'This sketch is waiting for FreeTheInput\'s review.';
+  return '';
 }
 
 /**
- * Whether a mouse's drawing is one FreeTheInput found online.
+ * Whether a mouse's drawing is a sketch from the service.
  * @param {string | undefined} file  drawingFor's answer
  */
 export function isFound(file) {
   return !!file && file.startsWith(FOUND);
+}
+
+/**
+ * A sketch the user made by hand ("Make a drawing of your mouse"): it
+ * stays on their PC, and becomes the shared draft (with their vote) only
+ * if the mouse has no draft, flagged or approved sketch.
+ * @param {Ctx} ctx
+ * @param {Device} d
+ * @param {string} svg
+ */
+export async function shareHandMade(ctx, d, svg) {
+  if (!(await serviceOn(ctx))) return;
+  try {
+    const st = await lookupDevice({ install: installId(ctx), name: d.name, usb: d.usbId || null, kind: 'mouse', dpi: !!d.supportsDpi, buttons: !!d.supportsButtons, macros: !!d.supportsMacros });
+    savePrompt(ctx, pickKey(d), { device: st.device, checked: now() });
+    if (!st.sketch) await lookupAnswer({ install: installId(ctx), device: st.device, answer: 'good', sketch: null, svg });
+    await ctx.commit();
+  } catch {
+    // Offline: it stays on this PC.
+  }
 }

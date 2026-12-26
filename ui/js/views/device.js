@@ -9,7 +9,8 @@ import { bar, batteryBadge, controllerSvg, esc, icon } from '../ui.js';
 import { OWN, drawingButtons, drawingFor, drawingLabel, drawingSvg, isGeneral, markButtons, modelFor, pickKey, placeLabels, slotId, whenLoaded } from '../mouseart.js';
 import { layoutKeys } from '../keyboard-layout.js';
 import { deviceArt, deviceStatus, shortcuts } from './devices.js';
-import { isFound, notMyMouse, status as lookupStatus } from '../autodraw.js';
+import { isFound, promptOf, sketchStatus } from '../autodraw.js';
+import { showPrompt } from '../sketchprompt.js';
 
 /** @typedef {import('../model.js').Device} Device */
 /** @typedef {import('../main.js').Ctx} Ctx */
@@ -41,8 +42,8 @@ function mouseButtons(d) {
  */
 function drawingSource(ctx, d, file) {
   if (file.startsWith(OWN)) return 'The drawing you made of this mouse.';
-  if (isFound(file)) return 'FreeTheInput found a photo of this mouse online and drew it.';
-  if (lookupStatus.get(pickKey(d)) === 'finding') return `Finding a picture of your ${esc(d.name)}…`;
+  if (isFound(file)) return `A sketch made from a photo found online. ${esc(sketchStatus(ctx, d))}`;
+  if (sketchStatus(ctx, d)) return esc(sketchStatus(ctx, d));
   const found = modelFor(d, ctx.store.settings.mouseModels);
   if (found && found.picked) return `The drawing of the <b>${esc(found.model.name)}</b>, which you chose.`;
   if (found && !isGeneral(file)) return `The drawing of the <b>${esc(found.model.name)}</b>.`;
@@ -81,7 +82,7 @@ function pictureCard(ctx, d, back, setup) {
         <div class="bar-list">
           ${bar({ href: '#/mice', icon: 'search', title: found && found.picked ? 'Choose another model' : 'Choose its model from the list', sub: 'Pick this mouse from FreeTheInput\'s list to use its drawing' })}
           ${own ? bar({ action: 'device-forget-drawing', value: pickKey(d), icon: 'refresh', title: 'Go back to the usual drawing', sub: 'Stop using the drawing you made' }) : ''}
-          ${isFound(file) ? bar({ action: 'device-not-mine', value: d.id, icon: 'close', title: 'This isn\'t my mouse', sub: 'The drawing found online is the wrong mouse' }) : ''}
+          ${isFound(file) && promptOf(ctx, d) ? bar({ action: 'device-wrong', value: d.id, icon: 'close', title: "Something's wrong", sub: 'Send this sketch to FreeTheInput for review' }) : ''}
           ${found && found.picked && !own ? bar({ action: 'device-forget-model', value: pickKey(d), icon: 'trash', title: 'Forget the chosen model', sub: 'Back to the drawing FreeTheInput picks by itself' }) : ''}
         </div>
       </section>`;
@@ -263,9 +264,10 @@ export const deviceView = {
       ctx.store.settings.mouseDrawings = own;
       await ctx.commit();
     },
-    async 'device-not-mine'(el, ctx) {
+    'device-wrong'(el, ctx) {
       const d = ctx.devices.find((x) => x.id === el.dataset.value);
-      if (d) await notMyMouse(ctx, d);
+      const item = d && promptOf(ctx, d);
+      if (item) showPrompt(ctx, item, true);
     },
     async 'device-forget-model'(el, ctx) {
       const picks = { ...(ctx.store.settings.mouseModels || {}) };

@@ -146,7 +146,11 @@ async function act(env, f) {
   }
   if (action === 'replace') {
     const file = f.get('svg');
-    const svg = file && typeof file === 'object' && 'text' in file ? await /** @type {File} */ (file).text() : String(file || '');
+    const raw = file && typeof file === 'object' && 'text' in file ? await /** @type {File} */ (file).text() : String(file || '');
+    // Drawings from tools/mice/trace.py start with a licence comment:
+    // comments are harmless and taken out (a DOCTYPE or ENTITY still isn't
+    // allowed), and an XML declaration before it too.
+    const svg = raw.replace(/<!--[\s\S]*?-->/g, '').replace(/^\s*<\?xml[^>]*\?>/i, '').trim();
     if (!safeDrawing(svg)) return "That file isn't a plain FreeTheInput drawing.";
     // The old one retired and the new one approved in one batch: a new
     // sketch with its own id, so votes start again at 0.
@@ -309,13 +313,13 @@ function page(rows, who, done) {
         <div class="info">
           <div class="head"><h2>${esc(r.name)}</h2><span class="tag">#${Number(r.id)} · ${esc(r.kind)}</span>${r.needs ? '<span class="pill">Needs a sketch</span>' : ''}<span class="pill st">${esc(status(r))}</span></div>
           <pre class="ids">${esc(r.ids || '')}</pre>
-          <p><b>${r.users}</b> users · <b>${Number(r.new7)}</b> new this week · FreeTheInput can change: ${esc(can)}</p>
+          <p><b>${r.users}</b> ${r.users === 1 ? 'user' : 'users'} · <b>${Number(r.new7)}</b> new this week · FreeTheInput can change: ${esc(can)}</p>
           <p class="clicks">Looks good <b>${Number(r.a_good)}</b> · Something's wrong <b>${Number(r.a_wrong)}</b> · Not now <b>${Number(r.a_notnow)}</b> · Saw it, didn't answer <b>${Number(r.a_shown)}</b> · Never saw it <b>${Number(r.a_none)}</b></p>
           <div class="bars">
             ${r.sketch && r.status !== 'approved' ? barBtn('approve', 'Approve', 'Live for everyone right away', { sketch: r.sketch }, 'primary') : ''}
             <form method="post" enctype="multipart/form-data" class="bar-form"><input type="hidden" name="action" value="replace"><input type="hidden" name="device" value="${Number(r.id)}"><label class="bar"><span class="tile">↻</span><span class="grow"><b>Replace</b><small>Upload a corrected SVG: live right away</small></span><input type="file" name="svg" accept=".svg,image/svg+xml" required onchange="this.form.submit()"></label></form>
             ${r.sketch ? barBtn('reject', 'Reject', 'Remove it; its photo isn\'t used again', { sketch: r.sketch }, 'danger') : ''}
-            <form method="post" class="bar-form merge"><input type="hidden" name="action" value="merge"><input type="hidden" name="device" value="${Number(r.id)}"><span class="bar"><span class="tile">⇄</span><span class="grow"><b>Merge with another</b><small>Same mouse under another name or USB ID: its #</small></span><input name="into" inputmode="numeric" pattern="[0-9]+" placeholder="#" required><button>Merge</button></span></form>
+            <form method="post" class="bar-form merge"><input type="hidden" name="action" value="merge"><input type="hidden" name="device" value="${Number(r.id)}"><span class="bar"><span class="tile">⇄</span><span class="grow"><b>Merge with another</b><small>The same mouse as #</small></span><input name="into" inputmode="numeric" pattern="[0-9]+" placeholder="#" required><button>Merge</button></span></form>
             ${r.sketch ? `<a class="bar" href="/sketch/${Number(r.sketch)}.svg?download"><span class="tile">↓</span><span class="grow"><b>Download SVG</b><small>To check or trace over</small></span></a>` : ''}
           </div>
         </div>

@@ -297,24 +297,34 @@ export async function lookupAvailable() {
   return false;
 }
 
-/** A drawing another FreeTheInput already made of this mouse, or null. @param {string} name @returns {Promise<string|null>} */
-export async function lookupOutline(name) {
-  return isDesktop ? invoke('lookup_outline', { name }) : null;
-}
-
 /** Photos of this mouse to trace: each a list of addresses to try. @param {string} name @returns {Promise<string[][]>} */
 export async function lookupPhotos(name) {
   return isDesktop ? invoke('lookup_photos', { name }) : [];
 }
 
-/** Shares a drawing made from a photo found online. @param {string} name @param {string} svg @param {string} photo */
-export async function lookupShare(name, svg, photo) {
-  if (isDesktop) await invoke('lookup_share', { name, svg, photo });
+/**
+ * @typedef {{id: number, status: 'draft'|'flagged'|'approved', votes: number, needed: number, approvedBy: string|null, myVote: string|null, svg: string|null}} ServerSketch
+ * @typedef {{device: number, answer: string, sketch: ServerSketch|null, searchable?: boolean, conflict?: boolean}} SketchState
+ */
+
+/**
+ * Logs a mouse without a drawing with the sketch service; its sketch and this user's answer.
+ * @param {{install: string, name: string, usb: string|null, kind: string, dpi: boolean, buttons: boolean, macros: boolean}} device
+ * @returns {Promise<SketchState>}
+ */
+export async function lookupDevice(device) {
+  if (isDesktop) return invoke('lookup_device', { device });
+  throw new Error('No sketch service here.');
 }
 
-/** Reports a drawing found online as not this mouse. @param {string} name @param {string} photo */
-export async function lookupReport(name, photo) {
-  if (isDesktop) await invoke('lookup_report', { name, photo });
+/**
+ * Sends the user's answer to the prompt.
+ * @param {{install: string, device: number, answer: 'shown'|'good'|'wrong'|'not_now', sketch?: number|null, svg?: string, photo?: string, reason?: string}} answer
+ * @returns {Promise<SketchState>}
+ */
+export async function lookupAnswer(answer) {
+  if (isDesktop) return invoke('lookup_answer', { answer });
+  throw new Error('No sketch service here.');
 }
 
 /** Installs the newer version and restarts FreeTheInput (throws on failure). */
