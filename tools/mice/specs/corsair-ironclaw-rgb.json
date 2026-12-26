@@ -1,0 +1,159 @@
+{
+ "name": "Corsair Ironclaw RGB",
+ "photo": "ironclaw-rgb",
+ "resize": 0.677,
+ "grabcut": [
+  14,
+  14,
+  689,
+  986
+ ],
+ "seam": [
+  300,
+  415
+ ],
+ "split": [
+  [
+   0,
+   420
+  ],
+  [
+   170,
+   420
+  ],
+  [
+   300,
+   410
+  ],
+  [
+   415,
+   410
+  ],
+  [
+   560,
+   420
+  ],
+  [
+   703,
+   420
+  ]
+ ],
+ "clip_left": [
+  [
+   165,
+   0
+  ],
+  [
+   165,
+   200
+  ],
+  [
+   170,
+   420
+  ]
+ ],
+ "clip_right": [
+  [
+   555,
+   0
+  ],
+  [
+   560,
+   100
+  ],
+  [
+   555,
+   420
+  ]
+ ],
+ "parts": [
+  {
+   "rect": [
+    300,
+    80,
+    415,
+    410
+   ],
+   "rx": 14
+  }
+ ],
+ "buttons": [
+  {
+   "n": 0,
+   "label": "Left button",
+   "auto": true,
+   "anchor": [
+    235,
+    250
+   ]
+  },
+  {
+   "n": 1,
+   "label": "Right button",
+   "auto": true,
+   "anchor": [
+    485,
+    250
+   ]
+  },
+  {
+   "n": 2,
+   "label": "Wheel click",
+   "rect": [
+    320,
+    100,
+    405,
+    305
+   ],
+   "rx": 28,
+   "side": "r"
+  },
+  {
+   "n": 5,
+   "label": "DPI up",
+   "rect": [
+    335,
+    330,
+    390,
+    415
+   ],
+   "rx": 6,
+   "side": "r"
+  },
+  {
+   "n": 6,
+   "label": "DPI down",
+   "rect": [
+    335,
+    425,
+    390,
+    520
+   ],
+   "rx": 6,
+   "side": "r"
+  },
+  {
+   "n": 4,
+   "label": "Side button – front",
+   "rect": [
+    125,
+    420,
+    195,
+    498
+   ],
+   "rx": 8
+  },
+  {
+   "n": 3,
+   "label": "Side button – back",
+   "rect": [
+    130,
+    502,
+    195,
+    580
+   ],
+   "rx": 8
+  }
+ ],
+ "file": "ui/assets/mice/corsair-ironclaw-rgb.svg"
+}

@@ -1,0 +1,257 @@
+{
+ "name": "Corsair Vengeance M95",
+ "photo": "vengeance-m95",
+ "cable": true,
+ "room_left": 170,
+ "seam": [
+  325,
+  420
+ ],
+ "split": [
+  [
+   0,
+   470
+  ],
+  [
+   210,
+   470
+  ],
+  [
+   325,
+   470
+  ],
+  [
+   420,
+   470
+  ],
+  [
+   560,
+   470
+  ],
+  [
+   707,
+   470
+  ]
+ ],
+ "clip_left": [
+  [
+   215,
+   0
+  ],
+  [
+   215,
+   200
+  ],
+  [
+   180,
+   470
+  ]
+ ],
+ "parts": [
+  {
+   "rect": [
+    325,
+    60,
+    420,
+    470
+   ],
+   "rx": 12
+  },
+  {
+   "rect": [
+    -160,
+    250,
+    -20,
+    410
+   ],
+   "rx": 12
+  },
+  {
+   "line": [
+    [
+     -20,
+     330
+    ],
+    [
+     125,
+     330
+    ]
+   ]
+  }
+ ],
+ "buttons": [
+  {
+   "n": 0,
+   "label": "Left button",
+   "auto": true,
+   "anchor": [
+    270,
+    250
+   ]
+  },
+  {
+   "n": 1,
+   "label": "Right button",
+   "auto": true,
+   "anchor": [
+    480,
+    250
+   ]
+  },
+  {
+   "n": 2,
+   "label": "Wheel click",
+   "rect": [
+    335,
+    135,
+    400,
+    260
+   ],
+   "rx": 22,
+   "side": "r"
+  },
+  {
+   "n": 5,
+   "label": "DPI up",
+   "rect": [
+    175,
+    45,
+    215,
+    110
+   ],
+   "rx": 6
+  },
+  {
+   "n": 6,
+   "label": "DPI down",
+   "rect": [
+    165,
+    112,
+    210,
+    200
+   ],
+   "rx": 6
+  },
+  {
+   "n": 7,
+   "label": "Button behind wheel",
+   "rect": [
+    340,
+    375,
+    395,
+    465
+   ],
+   "rx": 6,
+   "side": "r"
+  },
+  {
+   "n": 8,
+   "label": "Side button 1",
+   "rect": [
+    -150,
+    260,
+    -114,
+    306
+   ],
+   "rx": 6,
+   "side": "l"
+  },
+  {
+   "n": 9,
+   "label": "Side button 2",
+   "rect": [
+    -108,
+    260,
+    -72,
+    306
+   ],
+   "rx": 6,
+   "side": "l"
+  },
+  {
+   "n": 10,
+   "label": "Side button 3",
+   "rect": [
+    -66,
+    260,
+    -30,
+    306
+   ],
+   "rx": 6,
+   "side": "l"
+  },
+  {
+   "n": 11,
+   "label": "Side button 4",
+   "rect": [
+    -150,
+    312,
+    -114,
+    358
+   ],
+   "rx": 6,
+   "side": "l"
+  },
+  {
+   "n": 12,
+   "label": "Side button 5",
+   "rect": [
+    -108,
+    312,
+    -72,
+    358
+   ],
+   "rx": 6,
+   "side": "l"
+  },
+  {
+   "n": 13,
+   "label": "Side button 6",
+   "rect": [
+    -66,
+    312,
+    -30,
+    358
+   ],
+   "rx": 6,
+   "side": "l"
+  },
+  {
+   "n": 14,
+   "label": "Side button 7",
+   "rect": [
+    -150,
+    364,
+    -114,
+    410
+   ],
+   "rx": 6,
+   "side": "l"
+  },
+  {
+   "n": 15,
+   "label": "Side button 8",
+   "rect": [
+    -108,
+    364,
+    -72,
+    410
+   ],
+   "rx": 6,
+   "side": "l"
+  },
+  {
+   "n": 16,
+   "label": "Side button 9",
+   "rect": [
+    -66,
+    364,
+    -30,
+    410
+   ],
+   "rx": 6,
+   "side": "l"
+  }
+ ],
+ "file": "ui/assets/mice/corsair-vengeance-m95.svg"
+}

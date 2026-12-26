@@ -1,0 +1,146 @@
+{
+ "name": "Corsair M55 RGB Pro",
+ "photo": "m55-rgb-pro",
+ "cable": true,
+ "seam": [
+  392,
+  462
+ ],
+ "split": [
+  [
+   0,
+   500
+  ],
+  [
+   240,
+   500
+  ],
+  [
+   392,
+   470
+  ],
+  [
+   462,
+   470
+  ],
+  [
+   610,
+   500
+  ],
+  [
+   874,
+   500
+  ]
+ ],
+ "parts": [
+  {
+   "rect": [
+    392,
+    80,
+    462,
+    455
+   ],
+   "rx": 12
+  },
+  {
+   "rect": [
+    418,
+    285,
+    438,
+    312
+   ],
+   "rx": 8
+  }
+ ],
+ "buttons": [
+  {
+   "n": 0,
+   "label": "Left button",
+   "auto": true,
+   "anchor": [
+    300,
+    280
+   ]
+  },
+  {
+   "n": 1,
+   "label": "Right button",
+   "auto": true,
+   "anchor": [
+    550,
+    280
+   ]
+  },
+  {
+   "n": 2,
+   "label": "Wheel click",
+   "rect": [
+    400,
+    150,
+    455,
+    265
+   ],
+   "rx": 18,
+   "side": "r"
+  },
+  {
+   "n": 5,
+   "label": "Button behind wheel",
+   "rect": [
+    395,
+    335,
+    460,
+    450
+   ],
+   "rx": 10,
+   "side": "r"
+  },
+  {
+   "n": 4,
+   "label": "Side button – front",
+   "rect": [
+    235,
+    310,
+    252,
+    410
+   ],
+   "rx": 5
+  },
+  {
+   "n": 3,
+   "label": "Side button – back",
+   "rect": [
+    235,
+    415,
+    252,
+    540
+   ],
+   "rx": 5
+  },
+  {
+   "n": 6,
+   "label": "Right side – front",
+   "rect": [
+    599,
+    310,
+    617,
+    410
+   ],
+   "rx": 5,
+   "side": "r"
+  },
+  {
+   "n": 7,
+   "label": "Right side – back",
+   "rect": [
+    599,
+    415,
+    617,
+    540
+   ],
+   "rx": 5,
+   "side": "r"
+  }
+ ],
+ "file": "ui/assets/mice/corsair-m55-rgb-pro.svg"
+}

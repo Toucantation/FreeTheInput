@@ -33,7 +33,11 @@ gets Piper's drawing. Those drawings are:
   `corsair-scimitar-elite-wireless.svg` (its thumb keys, which a top view can't show, in a panel beside it),
   `corsair-dark-core-rgb-pro.svg`, `corsair-m75-wireless.svg`, `corsair-sabre-v2-pro.svg`,
   `corsair-harpoon.svg`, `steelseries-rival-3-gen-2.svg`,
-  `steelseries-aerox-3.svg`, `steelseries-aerox-5.svg`, `steelseries-rival-5.svg`. Made by
+  `steelseries-aerox-3.svg`, `steelseries-aerox-5.svg`, `steelseries-rival-5.svg`. Also `corsair-glaive-rgb.svg`, `corsair-glaive-rgb-pro.svg`,
+  `corsair-ironclaw-rgb.svg`, `corsair-katar-pro.svg`, `corsair-m55-rgb-pro.svg`,
+  `corsair-nightsword-rgb.svg`, `corsair-nightsword-v2.svg`,
+  `corsair-vengeance-m95.svg`, `razer-cobra-pro.svg`, `razer-deathadder-v3.svg`,
+  `razer-orochi-v2.svg`. Made by
   `tools/mice/trace.py` from the mouse's outline in a top-down reference photo
   (outline only: no logos, lighting or surface detail; the photos aren't part
   of FreeTheInput). Where the buttons are is in `tools/mice/specs/`.

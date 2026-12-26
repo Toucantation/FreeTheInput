@@ -11,12 +11,16 @@ with no logos, lighting or surface detail.
 
 A spec:
   name, file          the mouse's name and the drawing's file name
+  resize              optional: the coordinates are for the photo scaled by this
   crop                optional [x0, y0, x1, y1] of the photo to use
   ignore              optional rectangles left out of the outline (a cable)
   fill                optional polygons that are mouse though the photo shows
                       them nearly white (a bright reflection)
   grabcut             optional [x0, y0, x1, y1]: for a dark mouse on a dark
                       background, find it inside this box instead
+  cable               optional true: drops the cable at the top
+  open                optional: strips bits thinner than this many pixels off
+                      the outline (a cable)
   dark, close         optional: only pixels darker than "dark" are mouse (for
                       RGB glow around it), holes up to "close" px are closed
   seam                optional: the line between the left/right buttons
@@ -65,6 +69,10 @@ def silhouette(img, spec=None):
         mask = np.where((m == cv2.GC_FGD) | (m == cv2.GC_PR_FGD), 255, 0).astype(np.uint8)
         mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((15, 15), np.uint8))
         mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((9, 9), np.uint8))
+        for poly in spec.get("fill", []):
+            cv2.fillPoly(mask, [np.array(poly, np.int32)], 255)
+        for x0, y0, x1, y1 in spec.get("ignore", []):
+            mask[y0:y1, x0:x1] = 0
         n, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
         biggest = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
         mask = (labels == biggest).astype(np.uint8) * 255
@@ -92,6 +100,20 @@ def silhouette(img, spec=None):
     n, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
     biggest = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
     return (labels == biggest).astype(np.uint8) * 255
+
+
+def cut_cable(mask):
+    """Drops the cable: rows from the top (and bottom) that are much
+    narrower than the mouse."""
+    widths = (mask > 0).sum(1)
+    top = int(np.argmax(widths > 0))
+    limit = 0.12 * widths.max()
+    y = top
+    while y < len(widths) and 0 < widths[y] < limit:
+        mask[y] = 0
+        y += 1
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
+    return (labels == 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))).astype(np.uint8) * 255
 
 
 def outline(mask, eps=1.0):
@@ -124,10 +146,21 @@ def main():
     img = cv2.imread(sys.argv[2], cv2.IMREAD_COLOR)
     if img is None:
         sys.exit(f"Can't read {sys.argv[2]}")
+    if "resize" in spec:
+        # The spec's coordinates are for the photo scaled by this much.
+        img = cv2.resize(img, None, fx=spec["resize"], fy=spec["resize"], interpolation=cv2.INTER_AREA)
     if "crop" in spec:
         x0, y0, x1, y1 = spec["crop"]
         img = img[y0:y1, x0:x1]
     sil = silhouette(img, spec)
+    if spec.get("cable"):
+        sil = cut_cable(sil)
+    if spec.get("open"):
+        # Strips thin bits off the outline (a cable), keeping the mouse.
+        k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (spec["open"], spec["open"]))
+        sil = cv2.morphologyEx(sil, cv2.MORPH_OPEN, k)
+        n, labels, stats, _ = cv2.connectedComponentsWithStats(sil)
+        sil = (labels == 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))).astype(np.uint8) * 255
     H, W = sil.shape
     ys, xs = np.nonzero(sil)
     bx0, bx1, by0, by1 = xs.min(), xs.max(), ys.min(), ys.max()
