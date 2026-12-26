@@ -4,7 +4,7 @@
 import * as api from './api.js';
 import { esc, notesHtml, toast } from './ui.js';
 import { bugIcon, openBugReport, openWelcome } from './dialogs.js';
-import { ROUTINIST_ID, ensureRoutinist } from './model.js';
+import { ROUTINIST_ID, ensureRoutinist, manualDevices } from './model.js';
 import { devicesView } from './views/devices.js';
 import { catalogView } from './views/catalog.js';
 import { profileView } from './views/profile.js';
@@ -13,6 +13,10 @@ import { keybindsView } from './views/keybinds.js';
 import { macrosView } from './views/macros.js';
 import { forgetUpdateStatus, settingsView } from './views/settings.js';
 import { aboutView } from './views/about.js';
+import { sketchView } from './views/sketch.js';
+import { deviceView } from './views/device.js';
+import { addView } from './views/add.js';
+import { useOwnDrawings } from './mouseart.js';
 
 /** @typedef {import('./model.js').Store} Store */
 /** @typedef {import('./model.js').Profile} Profile */
@@ -52,6 +56,9 @@ const ROUTES = [
   { pattern: /^\/profile\/([^/]+)\/dpi$/, keys: ['id'], view: dpiView },
   { pattern: /^\/profile\/([^/]+)\/keybinds$/, keys: ['id'], view: keybindsView },
   { pattern: /^\/profile\/([^/]+)\/macros$/, keys: ['id'], view: macrosView },
+  { pattern: /^\/sketch$/, keys: [], view: sketchView },
+  { pattern: /^\/device\/([^/]+)$/, keys: ['device'], view: deviceView },
+  { pattern: /^\/add\/(mouse|keyboard|controller)$/, keys: ['kind'], view: addView },
   { pattern: /^\/settings$/, keys: [], view: settingsView },
   { pattern: /^\/about$/, keys: [], view: aboutView },
 ];
@@ -121,7 +128,8 @@ async function rescan(force = false) {
   try {
     const scan = await api.scanDevices(ctx.store.settings, force);
     // Real devices first, so screens that show "the mouse" pick a real one.
-    ctx.devices = [...scan.devices].sort((a, b) => Number(a.simulated) - Number(b.simulated));
+    // Then devices added by hand, then pretend ones.
+    ctx.devices = [...scan.devices, ...manualDevices(ctx.store.settings)].sort((a, b) => Number(a.simulated) - Number(b.simulated));
     ctx.sources = scan.sources;
   } catch (err) {
     toast(`Couldn't look for devices: ${err}`, 'error');
@@ -231,6 +239,7 @@ function findFocus(key) {
 }
 
 function render() {
+  useOwnDrawings(ctx.store && ctx.store.settings ? ctx.store.settings.mouseDrawings : {});
   const r = route();
   const sameScreen = r.view === currentView && JSON.stringify(r.params) === JSON.stringify(ctx.params);
   if (!sameScreen) {

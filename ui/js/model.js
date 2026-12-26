@@ -100,6 +100,9 @@
  * @property {{size: string, keys: import('./keyboard-layout.js').LayoutKey[] | null} | null} [keyboardLayout]  The layout earlier versions saved; still used for Logitech keyboards without their own.
  * @property {Record<string, {size: string, keys: import('./keyboard-layout.js').LayoutKey[] | null}>} [keyboardLayouts]  Each keyboard's drawing in Map Keybinds, by device id.
  * @property {Record<string, string>} [mouseModels]  Mice picked by hand in Browse mice, for ones FreeTheInput doesn't recognize: a mouse's USB id to the model's name.
+ * @property {{id: string, kind: 'mouse'|'keyboard'|'controller', name: string}[]} [manualDevices]  Devices added by hand because they weren't found.
+ * @property {string[]} [hiddenDevices]  Devices hidden from the Devices page, by deviceKey.
+ * @property {Record<string, string>} [mouseDrawings]  Drawings made of people's own mice from a photo: a mouse's key (pickKey) to the drawing's SVG.
  * @property {number[]} gkeyIds  The number each G-key sends (G1 first), learned with "Set up G-keys". Empty: the usual ones.
  */
 
@@ -133,11 +136,56 @@
  * @property {{code: string, label: string}[]} [extraKeys]  Keys beyond the usual ones that type a key of their own (a Razer BlackWidow's M1–M5 type F13–F17), drawn in Map Keybinds.
  * @property {{percent: number|null, charging: boolean, full: boolean, powered?: boolean} | null} [battery]  Last battery reading (wireless devices).
  * @property {boolean} simulated
- * @property {'logitech'|'hid'|'demo'} source  Where it was found: "hid" is any other keyboard or mouse.
+ * @property {'logitech'|'hid'|'demo'|'manual'} source  Where it was found: "hid" is any other keyboard or mouse; "manual" was added by hand (Add mouse…).
  * @property {string|null} [usbId]  USB vendor and product id, e.g. "046d:4087" (picks the mouse's drawing).
  * @property {boolean} [asleep]  A wireless device that's asleep: shown as it was; moving it wakes it.
  * @property {Recognized|null} [recognized]  What libratbag's list says about a "hid" device.
  */
+
+/**
+ * Whether FreeTheInput only has a device's standard buttons (found as any
+ * mouse, or added by hand): what Windows sends for any mouse can be
+ * changed, the left button always clicks.
+ * @param {Device} d
+ */
+export function isBasic(d) {
+  return d.source === 'hid' || d.source === 'manual';
+}
+
+/**
+ * What a device is remembered by (hidden, picked model): its USB id, the
+ * same however many are plugged in, else its device id.
+ * @param {{usbId?: string|null, id: string}} d
+ */
+export function deviceKey(d) {
+  return (d.usbId || d.id).toLowerCase();
+}
+
+/**
+ * Devices added by hand, as devices.
+ * @param {AppSettings} s
+ * @returns {Device[]}
+ */
+export function manualDevices(s) {
+  return (s.manualDevices || []).map((m) => ({
+    id: m.id,
+    kind: m.kind,
+    name: m.name,
+    vendor: '',
+    connection: '',
+    maxDpi: null,
+    minDpi: null,
+    dpiStep: null,
+    pollingRates: [],
+    buttons: [],
+    supportsDpi: false,
+    supportsButtons: false,
+    supportsMacros: false,
+    simulated: false,
+    source: /** @type {'manual'} */ ('manual'),
+    usbId: null,
+  }));
+}
 
 /**
  * A device in libratbag's list, which FreeTheInput can't control yet.
@@ -286,7 +334,7 @@ export function newMacro(name) {
 
 /** @returns {AppSettings} */
 export function defaultSettings() {
-  return { demoDevices: true, logitechEnabled: true, logitechDpiTakeover: true, autoAddGames: true, closeToTray: true, startWithComputer: false, notifyProfileChange: true, gameOverlay: false, overlayPosition: null, gkeyIds: [], gkeysAsFkeys: false, alwaysDpi: false, alwaysDpiValue: 800, checkUpdates: true, installUpdates: false, tester: false, testChannel: null, welcomeSeen: false, keyboardLayout: null, keyboardLayouts: {}, mouseModels: {} };
+  return { demoDevices: true, logitechEnabled: true, logitechDpiTakeover: true, autoAddGames: true, closeToTray: true, startWithComputer: false, notifyProfileChange: true, gameOverlay: false, overlayPosition: null, gkeyIds: [], gkeysAsFkeys: false, alwaysDpi: false, alwaysDpiValue: 800, checkUpdates: true, installUpdates: false, tester: false, testChannel: null, welcomeSeen: false, keyboardLayout: null, keyboardLayouts: {}, mouseModels: {}, mouseDrawings: {}, manualDevices: [], hiddenDevices: [] };
 }
 
 /** @returns {Store} */

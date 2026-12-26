@@ -6,6 +6,7 @@ import {
   CONTROLLER_BUTTONS, DEFAULT_MOUSE_BUTTONS, MEDIA_FUNCTIONS, MOUSE_FUNCTIONS, ROUTINIST_ID, controllerBindings,
   allMacros, bindingsOf, canCopyAction, codeLabel, copyBinding, describeAction, dpiStagesText, ensureRoutinist, getBinding, keyName, macroIds,
   recognizedSummary, setBinding, shortName,
+  isBasic,
 } from '../model.js';
 import { gkeyLearnHeard, gkeyLearnStart, gkeyLearnStop, onMouseButton } from '../api.js';
 import { keyboardMap, layoutKeys } from '../keyboard-layout.js';
@@ -14,8 +15,8 @@ import {
   addKeyToLayout, editing, editorActions, editorCard, editorChanges, editorGkey, editorKey, leaveEditor, mountEditor, openEditor, savedLayout,
   sizePrompt, useKeyboard,
 } from './layout-editor.js';
-import { drawingButtons, drawingFor, drawingLabel, drawingSvg, isGeneral, markButtons, placeLabels, slotId, whenLoaded } from '../mouseart.js';
-import { controllerSvg, esc, icon, infoTip, pageHeader, profileNav, rememberDevice, takeoverCard, toast, toggle } from '../ui.js';
+import { OWN, drawingButtons, drawingFor, drawingLabel, drawingSvg, isGeneral, markButtons, placeLabels, slotId, whenLoaded } from '../mouseart.js';
+import { controllerSvg, esc, icon, infoTip, backFor, openedFrom, pageHeader, profileNav, withFrom, rememberDevice, takeoverCard, toast, toggle } from '../ui.js';
 
 /** @typedef {import('../model.js').Profile} Profile */
 
@@ -416,7 +417,7 @@ function context(ctx) {
   // (the DPI button only works on a controlled mouse).
   const buttons = mouse && mouse.buttons.length
     ? mouse.buttons
-    : mouse && mouse.source === 'hid' ? DEFAULT_MOUSE_BUTTONS.filter((b) => b.id !== 'dpi') : DEFAULT_MOUSE_BUTTONS;
+    : mouse && isBasic(mouse) ? DEFAULT_MOUSE_BUTTONS.filter((b) => b.id !== 'dpi') : DEFAULT_MOUSE_BUTTONS;
   if (device === 'mouse' && !buttons.some((b) => b.id === state.mouseSel)) state.mouseSel = buttons[0].id;
   const list = device === 'mouse' ? p.mouse.bindings : device === 'controller' ? controllerBindings(p) : p.keyboard.remaps;
   const input = device === 'mouse' ? state.mouseSel : device === 'controller' ? state.padSel : state.keySel;
@@ -566,7 +567,7 @@ export const keybindsView = {
     } else if (device === 'mouse' && mouseDrawing(ctx, mouse)) {
       // The mouse's own drawing, each button labelled at the end of its line.
       const art = /** @type {{file: string, svg: string}} */ (mouseDrawing(ctx, mouse));
-      const fixedLeft = !!(logitech || (mouse && mouse.source === 'hid'));
+      const fixedLeft = !!(logitech || (mouse && isBasic(mouse)));
       const nums = drawingButtons(art.svg);
       const ids = buttons.map((b) => b.id);
       const onDrawing = new Set(nums.map((n) => slotId(n, ids)));
@@ -587,9 +588,13 @@ export const keybindsView = {
       left = `
         <section class="card" aria-labelledby="btns-h">
           <div class="card-head"><h2 id="btns-h">Buttons</h2><span class="row wrap gap-12" style="align-items:center">${devicePicker(ctx, 'mouse')}<span class="muted small">Click a button or its label, or press it on your mouse</span></span></div>
-          ${mouse && mouse.source === 'hid' ? `<div class="notice">Your ${esc(shortName(mouse.name))}${recognizedSummary(mouse) ? ` (${esc(recognizedSummary(mouse))})` : ''}: its right button, wheel click and side buttons can be changed, like on any mouse (Windows). The left button always clicks. Extra buttons beyond these need FreeTheInput to support this mouse.</div>` : ''}
+          ${mouse && isBasic(mouse) ? `<div class="notice">Your ${esc(shortName(mouse.name))}${recognizedSummary(mouse) ? ` (${esc(recognizedSummary(mouse))})` : ''}: its right button, wheel click and side buttons can be changed, like on any mouse (Windows). The left button always clicks. Extra buttons beyond these need FreeTheInput to support this mouse.</div>` : ''}
           <div class="mouse-art" role="radiogroup" aria-labelledby="btns-h">${art.svg}${labels}</div>
-          ${isGeneral(art.file) && mouse && !mouse.simulated ? '<p class="muted small" style="margin:0;text-align:center">There\'s no drawing of this mouse yet, so this is a general one. <a href="#/mice">Browse mice</a></p>' : ''}
+          ${mouse && !mouse.simulated ? `<p class="muted small" style="margin:0;text-align:center">${art.file.startsWith(OWN)
+            ? `This is the drawing you made of this mouse. <a href="${`#/sketch?mouse=${encodeURIComponent(mouse.id)}&back=${encodeURIComponent(location.hash)}`}">Make it again</a>`
+            : isGeneral(art.file)
+              ? `There's no drawing of this mouse yet, so this is a general one. <a href="${`#/sketch?mouse=${encodeURIComponent(mouse.id)}&back=${encodeURIComponent(location.hash)}`}">Make one from a photo</a> · <a href="#/mice">Browse mice</a>`
+              : `Drawing not right? <a href="${`#/sketch?mouse=${encodeURIComponent(mouse.id)}&back=${encodeURIComponent(location.hash)}`}">Make your own from a photo</a>`}</p>` : ''}
           ${more.length ? `<div class="stack gap-8"><span class="eyebrow">More buttons</span><div class="rows-2">${moreRows}</div></div>` : ''}
         </section>`;
     } else if (device === 'mouse') {
@@ -601,7 +606,7 @@ export const keybindsView = {
         })
         .join('');
       // The left button always clicks on mice FreeTheInput handles.
-      const fixedLeft = !!(logitech || (mouse && mouse.source === 'hid'));
+      const fixedLeft = !!(logitech || (mouse && isBasic(mouse)));
       const rows = buttons
         .map(
           (b, i) => `
@@ -615,7 +620,7 @@ export const keybindsView = {
       left = `
         <section class="card" aria-labelledby="btns-h">
           <div class="card-head"><h2 id="btns-h">Buttons</h2><span class="row wrap gap-12" style="align-items:center">${devicePicker(ctx, 'mouse')}<span class="muted small">${logitech && takeover ? 'Pick a button, or press it on your mouse' : 'Pick a button, or press it on your mouse (left: click an empty spot)'}</span></span></div>
-          ${mouse && mouse.source === 'hid' ? `<div class="notice">Your ${esc(shortName(mouse.name))}${recognizedSummary(mouse) ? ` (${esc(recognizedSummary(mouse))})` : ''}: its right button, wheel click and side buttons can be changed, like on any mouse (Windows). The left button always clicks. Extra buttons beyond these need FreeTheInput to support this mouse.</div>` : ''}
+          ${mouse && isBasic(mouse) ? `<div class="notice">Your ${esc(shortName(mouse.name))}${recognizedSummary(mouse) ? ` (${esc(recognizedSummary(mouse))})` : ''}: its right button, wheel click and side buttons can be changed, like on any mouse (Windows). The left button always clicks. Extra buttons beyond these need FreeTheInput to support this mouse.</div>` : ''}
           <div class="row wrap gap-24">
             <div class="mouse-map">
               <svg aria-hidden="true" width="200" height="300" viewBox="0 0 200 300" fill="none">
@@ -663,7 +668,7 @@ export const keybindsView = {
 
     // Right side: what the selected input does.
     let right;
-    if ((logitech || (mouse && mouse.source === 'hid')) && input === 'left') {
+    if ((logitech || (mouse && isBasic(mouse))) && input === 'left') {
       right = `<section class="card"><span class="eyebrow">Assign</span><h2>Left button</h2><p style="color:var(--danger);margin:0">This button can't be reassigned.</p><p class="muted">The left button always clicks, so you can never lose it. Pick another button to change it.</p></section>`;
     } else if (!input) {
       right = `<section class="card"><h2>Assign</h2><p class="muted">Click a key on the keyboard above, or use “Change a key” and press it.</p></section>`;
@@ -759,15 +764,14 @@ export const keybindsView = {
 
     return `
       ${pageHeader({
-        back: routine ? '#/devices' : base,
-        backLabel: routine ? 'Back to Devices & Profiles' : 'Back to Edit Profile',
+        ...(routine ? { back: '#/devices', backLabel: 'Back to Devices & Profiles' } : backFor(ctx.query, base)),
         eyebrow: routine ? '‘Habits’' : `Edit Profile (${p.name})`,
         title: 'Map Keybinds',
-        nav: routine ? '<a class="btn small primary" href="#/devices">Done</a>' : profileNav(base, 'keybinds'),
+        nav: routine ? '<a class="btn small primary" href="#/devices">Done</a>' : profileNav(base, 'keybinds', openedFrom(ctx.query)),
         right: `<div class="seg" role="radiogroup" aria-label="Device">
-          <a role="radio" aria-checked="${device === 'mouse'}" href="${base}/keybinds?device=mouse" style="display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:9px;text-decoration:none;font-weight:600;font-size:14px;color:${device === 'mouse' ? '#fff' : 'var(--muted-2)'};background:${device === 'mouse' ? '#232B3B' : 'transparent'}">Mouse</a>
-          <a role="radio" aria-checked="${device === 'keyboard'}" href="${base}/keybinds?device=keyboard" style="display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:9px;text-decoration:none;font-weight:600;font-size:14px;color:${device === 'keyboard' ? '#fff' : 'var(--muted-2)'};background:${device === 'keyboard' ? '#232B3B' : 'transparent'}">Keyboard</a>
-          ${device === 'controller' || ctx.devices.some((d) => d.kind === 'controller') || controllerBindings(p).length ? `<a role="radio" aria-checked="${device === 'controller'}" href="${base}/keybinds?device=controller" style="display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:9px;text-decoration:none;font-weight:600;font-size:14px;color:${device === 'controller' ? '#fff' : 'var(--muted-2)'};background:${device === 'controller' ? '#232B3B' : 'transparent'}">Controller</a>` : ''}
+          <a role="radio" aria-checked="${device === 'mouse'}" href="${withFrom(`${base}/keybinds?device=mouse`, openedFrom(ctx.query))}" style="display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:9px;text-decoration:none;font-weight:600;font-size:14px;color:${device === 'mouse' ? '#fff' : 'var(--muted-2)'};background:${device === 'mouse' ? '#232B3B' : 'transparent'}">Mouse</a>
+          <a role="radio" aria-checked="${device === 'keyboard'}" href="${withFrom(`${base}/keybinds?device=keyboard`, openedFrom(ctx.query))}" style="display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:9px;text-decoration:none;font-weight:600;font-size:14px;color:${device === 'keyboard' ? '#fff' : 'var(--muted-2)'};background:${device === 'keyboard' ? '#232B3B' : 'transparent'}">Keyboard</a>
+          ${device === 'controller' || ctx.devices.some((d) => d.kind === 'controller') || controllerBindings(p).length ? `<a role="radio" aria-checked="${device === 'controller'}" href="${withFrom(`${base}/keybinds?device=controller`, openedFrom(ctx.query))}" style="display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:9px;text-decoration:none;font-weight:600;font-size:14px;color:${device === 'controller' ? '#fff' : 'var(--muted-2)'};background:${device === 'controller' ? '#232B3B' : 'transparent'}">Controller</a>` : ''}
         </div>`,
       })}
       ${routine ? `<section class="card" style="gap:10px"><div class="row between wrap gap-12"><div class="stack gap-4"><h2 style="font-size:18px;margin:0">DPI stages</h2><span class="muted small">${ctx.store.routinistDpi && ctx.store.routinist ? `In your ‘Habits’: <b style="color:#fff">${esc(dpiStagesText(ctx.store.routinist.mouse))}</b>. Applying them sets a profile's DPI stages too.` : 'Not in your ‘Habits’. To add them, use <b>Copy to ‘Habits’</b> on any profile\'s Manage DPI page.'}</span></div>${ctx.store.routinistDpi ? '<button type="button" class="btn small" data-action="dpi-out">Take out of ‘Habits’</button>' : ''}</div></section>` : ''}
@@ -1039,6 +1043,13 @@ export const keybindsView = {
 
   // Listens for key presses while a capture box is waiting for one.
   mount(root, ctx) {
+    // Opened with "Edit its layout" from a keyboard's page: the editor opens
+    // (once: the address loses the request).
+    if (ctx.query.get('edit') === 'layout' && context(ctx).device === 'keyboard' && !editing()) {
+      history.replaceState(null, '', location.hash.replace(/([?&])edit=layout(&|$)/, (_m, a, b) => (b ? a : '')));
+      openEditor(ctx, gkeyCount(ctx), extraKeys(ctx));
+      queueMicrotask(() => ctx.rerender());
+    }
     /** @param {KeyboardEvent} e */
     const onKey = (e) => {
       // The "Copy to other profiles" window: Escape closes it; nothing else here.
