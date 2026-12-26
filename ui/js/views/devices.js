@@ -64,10 +64,11 @@ const view = { showHidden: false };
  */
 export function shortcuts(d, active, base, from) {
   const id = `&id=${encodeURIComponent(d.id)}`;
+  // In the same order as a profile's Actions: DPI first on a mouse.
   const bars = [
+    ...(d.kind === 'mouse' && d.supportsDpi ? [{ title: 'Manage DPI', desc: 'Sensitivity stages and sniper mode', icon: 'dpi', href: `dpi?device=mouse${id}` }] : []),
     { title: 'Map Keybinds', desc: d.kind === 'keyboard' ? 'Remap or disable any key' : 'Change what each button does', icon: 'keys', href: `keybinds?device=${d.kind}${id}` },
     { title: 'Manage Macros', desc: 'Record and assign key sequences', icon: 'macros', href: `macros?device=${d.kind}${id}` },
-    ...(d.kind === 'mouse' && d.supportsDpi ? [{ title: 'Manage DPI', desc: 'Sensitivity stages and sniper mode', icon: 'dpi', href: `dpi?device=mouse${id}` }] : []),
   ];
   return `
     <div class="device-shortcuts">
