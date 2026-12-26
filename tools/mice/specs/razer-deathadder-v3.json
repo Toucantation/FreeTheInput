@@ -1,0 +1,131 @@
+{
+ "name": "Razer DeathAdder V3",
+ "photo": "razer-deathadder-v3",
+ "grabcut": [
+  9,
+  9,
+  426,
+  734
+ ],
+ "cable": true,
+ "seam": [
+  208,
+  213
+ ],
+ "split": [
+  [
+   0,
+   378
+  ],
+  [
+   75,
+   378
+  ],
+  [
+   210,
+   381
+  ],
+  [
+   360,
+   378
+  ],
+  [
+   435,
+   378
+  ]
+ ],
+ "clip_left": [
+  [
+   48,
+   0
+  ],
+  [
+   48,
+   100
+  ],
+  [
+   75,
+   375
+  ]
+ ],
+ "clip_right": [
+  [
+   380,
+   0
+  ],
+  [
+   378,
+   100
+  ],
+  [
+   360,
+   375
+  ]
+ ],
+ "parts": [
+  {
+   "rect": [
+    185,
+    40,
+    238,
+    218
+   ],
+   "rx": 12
+  }
+ ],
+ "buttons": [
+  {
+   "n": 0,
+   "label": "Left button",
+   "auto": true,
+   "anchor": [
+    130,
+    230
+   ]
+  },
+  {
+   "n": 1,
+   "label": "Right button",
+   "auto": true,
+   "anchor": [
+    290,
+    230
+   ]
+  },
+  {
+   "n": 2,
+   "label": "Wheel click",
+   "rect": [
+    190,
+    95,
+    232,
+    215
+   ],
+   "rx": 18,
+   "side": "r"
+  },
+  {
+   "n": 4,
+   "label": "Side button – front",
+   "rect": [
+    42,
+    240,
+    55,
+    350
+   ],
+   "rx": 5
+  },
+  {
+   "n": 3,
+   "label": "Side button – back",
+   "rect": [
+    42,
+    355,
+    55,
+    460
+   ],
+   "rx": 5
+  }
+ ],
+ "file": "ui/assets/mice/razer-deathadder-v3.svg"
+}

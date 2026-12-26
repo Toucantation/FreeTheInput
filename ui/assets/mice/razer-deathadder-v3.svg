@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="460" height="450" viewBox="0 0 460.3 450.0">
+ <!-- Razer DeathAdder V3: traced for FreeTheInput from a top-down photo (outline only, no logos), in the format of Piper's drawings (tools/mice/trace.py). GPL-3.0-or-later. -->
+ <g id="Device">
+  <path id="body" d="M248.4 20.2 L205.8 21.1 L154.7 34.4 L136.0 41.7 L126.3 50.9 L124.4 57.1 L127.9 143.6 L125.5 158.8 L126.7 275.0 L120.0 335.3 L123.2 366.3 L127.7 380.3 L133.7 392.5 L143.0 405.3 L153.5 415.4 L168.7 425.8 L182.7 432.3 L197.9 436.9 L216.2 439.8 L243.0 437.3 L263.7 430.4 L284.3 418.3 L302.4 401.7 L316.1 383.4 L327.8 360.3 L335.5 335.3 L339.9 306.7 L339.8 270.2 L334.0 211.1 L331.8 171.6 L334.3 85.7 L332.9 62.6 L321.9 49.2 L311.1 43.0 L270.3 25.6Z" style="fill:#151a24;stroke:#e7eaf0;stroke-width:3.2;stroke-linejoin:round"/>
+  <path id="button1" d="M233.1 20.5 L231.1 22.1 L230.2 25.5 L230.7 230.7 L232.7 233.0 L235.7 233.7 L316.7 231.3 L319.0 229.3 L319.9 226.3 L330.1 70.5 L330.1 59.9 L327.1 54.9 L319.7 47.6 L306.3 40.7 L278.9 28.8 L267.3 24.5 L253.3 20.8 L245.4 20.0Z" style="fill:#151a24;stroke:#e7eaf0;stroke-width:2.4;stroke-linejoin:round"/>
+  <path id="button0" d="M224.2 20.5 L204.0 21.3 L154.7 34.4 L137.1 41.0 L132.6 45.0 L131.0 47.7 L129.7 53.5 L130.1 66.3 L146.3 228.5 L149.5 231.5 L221.7 233.7 L225.0 232.8 L226.8 230.3 L227.1 25.5 L226.2 22.1Z" style="fill:#151a24;stroke:#e7eaf0;stroke-width:2.4;stroke-linejoin:round"/>
+  <rect x="213.1" y="26.1" width="32.3" height="108.3" rx="7.3" style="fill:#151a24;stroke:#e7eaf0;stroke-width:2.4;stroke-linejoin:round"/>
+  <rect id="button2" x="216.2" y="59.6" width="25.6" height="73.0" rx="11.0" style="fill:#151a24;stroke:#e7eaf0;stroke-width:2.4;stroke-linejoin:round"/>
+  <rect id="button4" x="126.1" y="147.8" width="7.9" height="67.0" rx="3.0" style="fill:#151a24;stroke:#e7eaf0;stroke-width:2.4;stroke-linejoin:round"/>
+  <rect id="button3" x="126.1" y="217.8" width="7.9" height="63.9" rx="3.0" style="fill:#151a24;stroke:#e7eaf0;stroke-width:2.4;stroke-linejoin:round"/>
+ </g>
+ <g id="Buttons">
+  <g id="button0-path"><rect x="176.2" y="138.2" width="7" height="7" style="fill:#3a4356"/><path d="M179.7 141.7L102.0 141.7H0.0" style="fill:none;stroke:#3a4356;stroke-width:1"/><rect id="button0-leader" x="0.0" y="141.2" width="1" height="1" style="fill:none;text-align:end" data-label="Left button"/></g>
+  <g id="button4-path"><rect x="126.5" y="177.8" width="7" height="7" style="fill:#3a4356"/><path d="M130.0 181.3L102.0 181.7H0.0" style="fill:none;stroke:#3a4356;stroke-width:1"/><rect id="button4-leader" x="0.0" y="181.2" width="1" height="1" style="fill:none;text-align:end" data-label="Side button – front"/></g>
+  <g id="button3-path"><rect x="126.5" y="246.3" width="7" height="7" style="fill:#3a4356"/><path d="M130.0 249.8L102.0 249.8H0.0" style="fill:none;stroke:#3a4356;stroke-width:1"/><rect id="button3-leader" x="0.0" y="249.3" width="1" height="1" style="fill:none;text-align:end" data-label="Side button – back"/></g>
+  <g id="button2-path"><rect x="225.5" y="92.6" width="7" height="7" style="fill:#3a4356"/><path d="M229.0 96.1L358.3 96.1H460.3" style="fill:none;stroke:#3a4356;stroke-width:1"/><rect id="button2-leader" x="459.3" y="95.6" width="1" height="1" style="fill:none;text-align:start" data-label="Wheel click"/></g>
+  <g id="button1-path"><rect x="273.5" y="138.2" width="7" height="7" style="fill:#3a4356"/><path d="M277.0 141.7L358.3 141.7H460.3" style="fill:none;stroke:#3a4356;stroke-width:1"/><rect id="button1-leader" x="459.3" y="141.2" width="1" height="1" style="fill:none;text-align:start" data-label="Right button"/></g>
+ </g>
+</svg>

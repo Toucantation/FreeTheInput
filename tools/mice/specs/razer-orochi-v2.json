@@ -1,0 +1,114 @@
+{
+ "name": "Razer Orochi V2",
+ "photo": "razer-orochi-v2",
+ "grabcut": [
+  30,
+  9,
+  488,
+  841
+ ],
+ "seam": [
+  255,
+  260
+ ],
+ "split": [
+  [
+   0,
+   390
+  ],
+  [
+   220,
+   390
+  ],
+  [
+   257,
+   395
+  ],
+  [
+   295,
+   390
+  ],
+  [
+   496,
+   390
+  ]
+ ],
+ "parts": [
+  {
+   "rect": [
+    220,
+    40,
+    295,
+    390
+   ],
+   "rx": 14
+  }
+ ],
+ "buttons": [
+  {
+   "n": 0,
+   "label": "Left button",
+   "auto": true,
+   "anchor": [
+    130,
+    230
+   ]
+  },
+  {
+   "n": 1,
+   "label": "Right button",
+   "auto": true,
+   "anchor": [
+    390,
+    230
+   ]
+  },
+  {
+   "n": 2,
+   "label": "Wheel click",
+   "rect": [
+    230,
+    95,
+    285,
+    220
+   ],
+   "rx": 20,
+   "side": "r"
+  },
+  {
+   "n": 5,
+   "label": "DPI button",
+   "rect": [
+    240,
+    268,
+    275,
+    330
+   ],
+   "rx": 8,
+   "side": "r"
+  },
+  {
+   "n": 4,
+   "label": "Side button – front",
+   "rect": [
+    30,
+    265,
+    45,
+    350
+   ],
+   "rx": 5
+  },
+  {
+   "n": 3,
+   "label": "Side button – back",
+   "rect": [
+    30,
+    365,
+    45,
+    460
+   ],
+   "rx": 5
+  }
+ ],
+ "file": "ui/assets/mice/razer-orochi-v2.svg"
+}
