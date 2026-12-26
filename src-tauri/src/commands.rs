@@ -210,6 +210,32 @@ pub fn save_bug_report(
         .unwrap_or_default())
 }
 
+/// Saves a drawing someone made of their mouse as an .svg file (in
+/// "drawings" beside the settings) and shows it in its folder, to send in.
+/// Returns the file's name.
+#[tauri::command]
+pub fn save_mouse_drawing(
+    state: State<'_, AppState>,
+    name: String,
+    svg: String,
+) -> Result<String, String> {
+    let path = crate::model::save_mouse_drawing(&state.path, &name, &svg)?;
+    let _ = tauri_plugin_opener::reveal_item_in_dir(&path);
+    Ok(path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default())
+}
+
+/// Downloads a photo dragged in from a browser (its address), for "Make a
+/// drawing of your mouse". Returns the file's bytes.
+#[tauri::command]
+pub async fn fetch_image(url: String) -> Result<tauri::ipc::Response, String> {
+    crate::images::fetch(&url)
+        .await
+        .map(tauri::ipc::Response::new)
+}
+
 #[tauri::command]
 pub fn app_info(app: tauri::AppHandle, state: State<'_, AppState>) -> AppInfo {
     AppInfo {

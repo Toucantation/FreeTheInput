@@ -21,6 +21,21 @@ const pending = new Set();
 /** Called when something finishes loading, to draw it. */
 let onReady = () => {};
 
+/** Drawings people made of their own mouse (settings.mouseDrawings), by pickKey. */
+/** @type {Record<string, string>} */
+let own = {};
+
+/** What drawingFor returns for a mouse's own drawing: this, then its key. */
+export const OWN = 'own:';
+
+/**
+ * The drawings people made of their own mice; they come before any other.
+ * @param {Record<string, string> | undefined} drawings  settings.mouseDrawings
+ */
+export function useOwnDrawings(drawings) {
+  own = drawings || {};
+}
+
 /** The drawing used when a mouse has none of its own. */
 export const FALLBACK = 'generic.svg';
 
@@ -141,11 +156,13 @@ function nameMatch(name) {
  * @returns {string | undefined}
  */
 export function drawingFor(mouse, picks) {
+  const key = pickKey({ id: '', ...mouse });
+  if (key && own[key]) return OWN + key;
   if (!index) {
     loadIndex();
     return undefined;
   }
-  const name = picks && picks[pickKey({ id: '', ...mouse })];
+  const name = picks && picks[key];
   const picked = name && index.mice.find((m) => m.name === name);
   if (picked) return picked.file;
   const byId = mouse.usbId && index.byUsbId[mouse.usbId.toLowerCase()];
@@ -160,6 +177,7 @@ export function drawingFor(mouse, picks) {
  * @returns {string | undefined}
  */
 export function drawingSvg(file) {
+  if (file.startsWith(OWN)) return own[file.slice(OWN.length)] || '';
   const have = svgs.get(file);
   if (have !== undefined) return have;
   if (!pending.has(file)) {

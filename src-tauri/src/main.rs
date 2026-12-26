@@ -12,6 +12,7 @@ mod games;
 mod hangwatch;
 mod hidlist;
 mod hidpp;
+mod images;
 mod inject;
 mod inputs;
 mod kbhook;
@@ -164,6 +165,8 @@ fn main() {
             commands::apply_profile,
             commands::app_info,
             commands::save_bug_report,
+            commands::save_mouse_drawing,
+            commands::fetch_image,
             commands::third_party_notices,
             commands::logitech_diagnostics,
             commands::logitech_listen,

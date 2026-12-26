@@ -401,6 +401,15 @@ button.github-link { width: 100%; font: inherit; font-size: 14px; font-weight: 6
 .catalog-list .option { min-height: 52px; padding: 8px 12px; }
 .catalog-list .option[aria-current="true"] { border-color: var(--accent); background: var(--raised); }
 .catalog-list .on { color: var(--accent); font-weight: 600; }
+.sketch { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+@media (max-width: 1000px) { .sketch { grid-template-columns: 1fr; } }
+.sketch-canvas { display: block; width: auto; height: auto; max-width: 100%; max-height: 62vh; margin: 0 auto; object-fit: contain; border-radius: 10px; background: #0b0e14; touch-action: none; }
+.sketch .option[aria-current="true"] { border-color: var(--accent); background: var(--raised); }
+.sketch-cand { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text-soft); font-size: 12px; cursor: pointer; }
+.sketch-cand img { width: 72px; height: 72px; object-fit: contain; border-radius: 6px; background: #fff; }
+.sketch-cand[aria-checked="true"] { border-color: var(--accent); color: var(--text); }
+.dragging .card { outline: 2px dashed var(--accent); outline-offset: 4px; }
+.sketch .on { color: var(--accent); font-weight: 600; }
 .view-only .mouse-label { width: 136px; padding: 2px 8px; border-radius: 7px; cursor: default; }
 .view-only .mouse-label .n { color: var(--text-soft); line-height: 16px; }
 .view-only .mouse-label:hover { border-color: var(--line); }
