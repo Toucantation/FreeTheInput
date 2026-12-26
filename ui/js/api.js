@@ -279,6 +279,18 @@ export async function saveMouseDrawing(name, svg) {
   throw new Error('Drawings can only be saved as a file in the desktop app.');
 }
 
+/**
+ * Downloads a picture dragged in from a browser (its address); its bytes.
+ * @param {string} url
+ * @returns {Promise<ArrayBuffer>}
+ */
+export async function fetchImage(url) {
+  if (isDesktop) return invoke('fetch_image', { url });
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`Couldn't download the picture (${r.status}).`);
+  return r.arrayBuffer();
+}
+
 /** Installs the newer version and restarts FreeTheInput (throws on failure). */
 export async function updateInstall() {
   if (isDesktop) await invoke('update_install');

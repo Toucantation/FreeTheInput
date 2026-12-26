@@ -5,19 +5,27 @@
 // clicking where it is. The drawing is kept in settings.mouseDrawings and used
 // in place of the general one; it can be saved as a file to send in.
 
-import { onMouseButton, saveMouseDrawing } from '../api.js';
+import { fetchImage, onMouseButton, saveMouseDrawing } from '../api.js';
 import { REPO } from '../dialogs.js';
 import { DEFAULT_MOUSE_BUTTONS } from '../model.js';
 import { OWN, drawingFor, pickKey, placeLabels } from '../mouseart.js';
-import { buildDrawing, buttonLines, trace, workingCopy } from '../tracer.js';
+import { buildDrawing, buttonLines, scorePhoto, trace, workingCopy } from '../tracer.js';
 import { esc, icon, toast } from '../ui.js';
 
 /** @typedef {import('../main.js').Ctx} Ctx */
 /** @typedef {import('../model.js').Device} Device */
 /** @typedef {[number, number, number, number]} Rect */
+/** @typedef {{img: HTMLImageElement, thumb: string, score: number}} Candidate  A photo to choose from, scored (scorePhoto). */
+
+/** Most photos to choose from at once. */
+const MAX_CANDIDATES = 5;
 
 const state = {
   mouseId: '',
+  /** @type {Candidate[]} */
+  candidates: [],
+  /** The candidate in use. */
+  chosen: -1,
   /** @type {HTMLImageElement | null} */
   img: null,
   /** @type {ReturnType<typeof workingCopy> | null} */
@@ -44,7 +52,7 @@ const state = {
 };
 
 function reset() {
-  Object.assign(state, { img: null, photo: null, trace: null, sensitivity: 50, box: null, strokes: [], tool: 'box', brush: 12, split: 42, placed: {}, picking: '', shared: '', loading: false });
+  Object.assign(state, { candidates: [], chosen: -1, img: null, photo: null, trace: null, sensitivity: 50, box: null, strokes: [], tool: 'box', brush: 12, split: 42, placed: {}, picking: '', shared: '', loading: false });
 }
 
 /** Whether this screen is open (pressing a mouse button then picks it). */
@@ -127,12 +135,139 @@ function defaultSize(id) {
   return [bw * 0.08, bh * 0.07];
 }
 
+/**
+ * Starts work on a photo: clears what was drawn on the last one.
+ * @param {number} i  Which candidate.
+ */
+function useCandidate(i) {
+  const c = state.candidates[i];
+  if (!c) return;
+  Object.assign(state, { chosen: i, img: c.img, photo: workingCopy(c.img), sensitivity: 50, box: null, strokes: [], tool: 'box', placed: {}, picking: '', shared: '' });
+  retrace();
+}
+
+/** @param {Blob} blob @returns {Promise<string>} */
+function dataUrl(blob) {
+  return new Promise((ok, fail) => {
+    const r = new FileReader();
+    r.onload = () => ok(String(r.result));
+    r.onerror = () => fail(r.error);
+    r.readAsDataURL(blob);
+  });
+}
+
+/**
+ * The picture at an address: a data: address as it is, a web one
+ * downloaded by FreeTheInput (the window itself may not fetch it).
+ * @param {string} url
+ */
+async function fromUrl(url) {
+  if (/^data:image\//i.test(url)) return url;
+  const bytes = await fetchImage(url);
+  return dataUrl(new Blob([bytes]));
+}
+
+/**
+ * Where a picture dragged from a browser can be found, best first: the
+ * photo a Google result links to, an address that is a picture, the <img>
+ * dragged, the link.
+ * @param {DataTransfer} dt
+ */
+export function addressesIn(dt) {
+  const uri = (dt.getData('text/uri-list') || '').split(/\r?\n/).find((l) => l && !l.startsWith('#')) || dt.getData('text/plain').trim();
+  const html = dt.getData('text/html');
+  /** @type {string[]} */
+  const out = [];
+  try {
+    const u = new URL(uri);
+    const real = u.searchParams.get('imgurl') || u.searchParams.get('mediaurl');
+    if (real) out.push(real);
+  } catch {
+    // Not an address.
+  }
+  if (/^https?:\/\/\S+\.(png|jpe?g|webp|gif|bmp|avif)(\?\S*)?$/i.test(uri)) out.push(uri);
+  const img = html && /<img[^>]+src="([^"]+)"/i.exec(html);
+  if (img) out.push(img[1].replace(/&amp;/g, '&'));
+  if (/^(https?:|data:image\/)/i.test(uri)) out.push(uri);
+  return [...new Set(out)];
+}
+
+/**
+ * Adds photos to choose from (scored, the best MAX_CANDIDATES kept) and
+ * uses the best one.
+ * @param {string[]} srcs  data: addresses
+ */
+async function addPhotos(srcs) {
+  for (const src of srcs) {
+    const img = new Image();
+    img.src = src;
+    try {
+      await img.decode();
+    } catch {
+      continue;
+    }
+    const score = scorePhoto(trace(workingCopy(img)));
+    // A small copy for the list (the photo itself can be megabytes).
+    const c = document.createElement('canvas');
+    const k = 96 / Math.max(img.naturalWidth, img.naturalHeight);
+    c.width = Math.max(1, Math.round(img.naturalWidth * k));
+    c.height = Math.max(1, Math.round(img.naturalHeight * k));
+    const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d'));
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, c.width, c.height);
+    g.drawImage(img, 0, 0, c.width, c.height);
+    state.candidates.push({ img, thumb: c.toDataURL('image/jpeg', 0.8), score });
+  }
+  state.candidates = state.candidates.sort((a, b) => b.score - a.score).slice(0, MAX_CANDIDATES);
+  if (state.candidates.length) useCandidate(0);
+}
+
+/**
+ * Takes in photos however they came: files, or pictures and addresses
+ * from a browser (dropped or pasted).
+ * @param {Ctx} ctx
+ * @param {File[]} files
+ * @param {DataTransfer | null} dt
+ */
+async function takeIn(ctx, files, dt) {
+  const pictures = files.filter((f) => f.type.startsWith('image/')).slice(0, MAX_CANDIDATES);
+  if (!pictures.length && !dt) return;
+  state.loading = true;
+  ctx.rerender();
+  /** @type {string[]} */
+  const srcs = [];
+  let problem = '';
+  for (const f of pictures) {
+    if (f.size > 40 * 1024 * 1024) problem = 'That photo is too big (over 40 MB).';
+    else srcs.push(await dataUrl(f));
+  }
+  if (!pictures.length && dt) {
+    const tries = addressesIn(dt);
+    for (const url of tries) {
+      try {
+        srcs.push(await fromUrl(url));
+        problem = '';
+        break;
+      } catch (err) {
+        problem = String(err);
+      }
+    }
+    if (!tries.length) problem = "That wasn't a picture. Drag the picture itself, or right-click it, choose Copy image and press Ctrl+V here.";
+  }
+  const before = state.candidates.length;
+  await addPhotos(srcs);
+  state.loading = false;
+  if (state.candidates.length === before && srcs.length) problem = "Couldn't read that picture. Try another, or a PNG or JPEG file.";
+  if (problem) toast(problem, 'error');
+  ctx.rerender();
+}
+
 /** The tips for taking the photo. */
 const TIPS = `
   <ul class="muted small" style="margin:0;padding-left:18px;line-height:1.6">
-    <li>From straight above, with the whole mouse in the photo.</li>
-    <li>On something plain that's lighter or darker than the mouse (a sheet of paper works for a dark mouse).</li>
-    <li>The cable can stay; it's cut off.</li>
+    <li>Seen from straight above, with the whole mouse in the picture.</li>
+    <li>On a plain background that's lighter or darker than the mouse.</li>
+    <li>Your own photo works too (a sheet of paper behind a dark mouse). A cable can stay: it's cut off.</li>
   </ul>`;
 
 /** @type {import('../main.js').View} */
@@ -159,21 +294,33 @@ export const sketchView = {
     const ownNote = hasOwn
       ? `<div class="notice row wrap gap-12" style="align-items:center"><span class="grow">Map Keybinds shows the drawing you made of this mouse. A new one replaces it.</span><button type="button" class="btn small" data-action="sketch-forget" data-value="${esc(key)}">Go back to the usual drawing</button></div>`
       : '';
+    const search = `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(`${mouse.name} top view`)}`;
+    const find = `<a class="btn ${state.photo ? 'small' : 'primary'}" data-external href="${esc(search)}">Find a photo online ${icon('external', 14)}</a>`;
     const picker = `
-      <label class="btn ${state.photo ? 'small' : 'primary'}" style="cursor:pointer">
-        ${state.photo ? 'Use another photo' : 'Choose a photo'}
-        <input type="file" accept="image/png,image/jpeg,image/webp,image/bmp" data-change="sketch-photo" style="display:none">
+      <label class="btn ${state.photo ? 'small' : ''}" style="cursor:pointer">
+        Choose files
+        <input type="file" multiple accept="image/png,image/jpeg,image/webp,image/bmp,image/gif,image/avif" data-change="sketch-photo" style="display:none">
       </label>`;
+    const choices = state.candidates.length > 1
+      ? `<div class="row wrap gap-8" role="radiogroup" aria-label="Photos">${state.candidates
+          .map((c, i) => `<button type="button" class="sketch-cand" role="radio" aria-checked="${i === state.chosen}" data-action="sketch-use" data-index="${i}" title="Fit: ${Math.round(c.score * 100)}%"><img src="${c.thumb}" alt=""><span>${i === 0 ? 'Best fit' : `${Math.round(c.score * 100)}%`}</span></button>`)
+          .join('')}</div>`
+      : '';
 
     if (!state.photo) {
       return `
         <section class="stack gap-20" aria-labelledby="sketch-h">
           ${head}
           ${ownNote}
-          <section class="card stack gap-16" style="max-width:640px">
-            <p style="margin:0">Your <b>${esc(mouse.name)}</b> has no drawing yet. Choose a photo of it and FreeTheInput draws its outline, in the same style as the others. The photo stays on this computer: only the drawing is kept.</p>
+          <section class="card stack gap-16 sketch-drop" style="max-width:680px">
+            <p style="margin:0">FreeTheInput can draw your <b>${esc(mouse.name)}</b> from a picture of it, in the same style as the other drawings. Only the drawing is kept, never the picture.</p>
+            <ol style="margin:0;padding-left:20px;line-height:1.7">
+              <li><b>Find a photo online</b> opens an image search in your browser.</li>
+              <li>Drag up to ${MAX_CANDIDATES} pictures you like into this window. Or right-click one, choose <b>Copy image</b> and press <b>Ctrl+V</b> here.</li>
+              <li>FreeTheInput picks the one that works best. You can switch to another.</li>
+            </ol>
             ${TIPS}
-            <div class="row gap-12">${picker}${state.loading ? '<span class="muted" role="status">Reading the photo…</span>' : ''}</div>
+            <div class="row wrap gap-12" style="align-items:center">${find}${picker}${state.loading ? '<span class="muted" role="status">Reading the pictures…</span>' : ''}</div>
           </section>
         </section>`;
     }
@@ -212,7 +359,9 @@ export const sketchView = {
         ${ownNote}
         <div class="sketch">
           <section class="card stack gap-12" aria-labelledby="outline-h">
-            <div class="card-head"><h2 id="outline-h">1. Outline</h2>${picker}</div>
+            <div class="card-head"><h2 id="outline-h">1. Outline</h2><span class="row gap-8">${find}${picker}</span></div>
+            ${choices}
+            ${state.loading ? '<span class="muted small" role="status">Reading the pictures…</span>' : state.candidates.length < MAX_CANDIDATES ? '<p class="muted small" style="margin:0">Drag in more pictures (or paste one) and FreeTheInput picks the best.</p>' : ''}
             <p class="muted small" style="margin:0">${state.picking
               ? 'Click where the button is, or drag a box over it.'
               : state.tool === 'box'
@@ -255,9 +404,37 @@ export const sketchView = {
     const lay = () => placeLabels(root, 110);
     lay();
     window.addEventListener('resize', lay);
+    // Pictures dragged in (from a browser or files) or pasted.
+    const over = (/** @type {DragEvent} */ e) => {
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+      root.classList.add('dragging');
+    };
+    const out = () => root.classList.remove('dragging');
+    const drop = (/** @type {DragEvent} */ e) => {
+      e.preventDefault();
+      out();
+      if (e.dataTransfer) takeIn(ctx, [...e.dataTransfer.files], e.dataTransfer);
+    };
+    const paste = (/** @type {ClipboardEvent} */ e) => {
+      const t = e.target;
+      if (!e.clipboardData || (t instanceof HTMLInputElement && t.type !== 'range' && t.type !== 'file') || t instanceof HTMLTextAreaElement) return;
+      e.preventDefault();
+      const files = [...e.clipboardData.items].filter((i) => i.kind === 'file').map((i) => i.getAsFile()).filter((f) => !!f);
+      takeIn(ctx, /** @type {File[]} */ (files), files.length ? null : e.clipboardData);
+    };
+    window.addEventListener('dragover', over);
+    window.addEventListener('dragleave', out);
+    window.addEventListener('drop', drop);
+    window.addEventListener('paste', paste);
     const cleanup = () => {
       open = false;
       window.removeEventListener('resize', lay);
+      window.removeEventListener('dragover', over);
+      window.removeEventListener('dragleave', out);
+      window.removeEventListener('drop', drop);
+      window.removeEventListener('paste', paste);
+      out();
     };
     if (!(canvas instanceof HTMLCanvasElement) || !state.img || !state.photo) return cleanup;
     const g = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
@@ -402,35 +579,12 @@ export const sketchView = {
   actions: {
     'sketch-photo'(el, ctx) {
       const input = /** @type {HTMLInputElement} */ (el);
-      const file = input.files && input.files[0];
-      if (!file) return;
-      if (file.size > 40 * 1024 * 1024) {
-        toast('That photo is too big (over 40 MB).', 'error');
-        return;
-      }
-      state.loading = true;
+      takeIn(ctx, [...(input.files || [])], null);
+      input.value = '';
+    },
+    'sketch-use'(el, ctx) {
+      useCandidate(Number(el.dataset.index));
       ctx.rerender();
-      const reader = new FileReader();
-      reader.onload = async () => {
-        const img = new Image();
-        img.src = String(reader.result);
-        try {
-          await img.decode();
-        } catch {
-          state.loading = false;
-          toast("Couldn't read that photo. Try a PNG or JPEG.", 'error');
-          ctx.rerender();
-          return;
-        }
-        const keep = state.mouseId;
-        reset();
-        state.mouseId = keep;
-        state.img = img;
-        state.photo = workingCopy(img);
-        retrace();
-        ctx.rerender();
-      };
-      reader.readAsDataURL(file);
     },
     'sketch-tool'(el, ctx) {
       state.tool = /** @type {'box' | 'add' | 'erase'} */ (el.dataset.value);

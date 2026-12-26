@@ -227,6 +227,15 @@ pub fn save_mouse_drawing(
         .unwrap_or_default())
 }
 
+/// Downloads a photo dragged in from a browser (its address), for "Make a
+/// drawing of your mouse". Returns the file's bytes.
+#[tauri::command]
+pub async fn fetch_image(url: String) -> Result<tauri::ipc::Response, String> {
+    crate::images::fetch(&url)
+        .await
+        .map(tauri::ipc::Response::new)
+}
+
 #[tauri::command]
 pub fn app_info(app: tauri::AppHandle, state: State<'_, AppState>) -> AppInfo {
     AppInfo {

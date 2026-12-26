@@ -22,6 +22,9 @@ tauri-plugin-notification = "2"
 # Updates from GitHub Releases, signed (updater.rs). Only switched on in
 # release builds made with the signing key.
 tauri-plugin-updater = "2"
+# Downloading a photo dragged in from a browser ("Make a drawing of your
+# mouse", images.rs). Already built in for the updater: no new code.
+reqwest = { version = "0.13", default-features = false }
 # Comparing a release with a test build's version (updater.rs).
 semver = "1"
 serde = { version = "1", features = ["derive"] }

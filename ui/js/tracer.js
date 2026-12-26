@@ -591,3 +591,40 @@ export function buildDrawing(t, o) {
 </svg>
 `;
 }
+
+/**
+ * How good a photo is for a drawing, 0–1: one mouse seen from straight
+ * above, whole, on a plain background. Top-down photos of mice are taller
+ * than wide and close to mirror images left to right; side and angled shots
+ * are wide or lopsided; a cropped mouse touches the photo's edge.
+ * @param {Trace} t
+ */
+export function scorePhoto(t) {
+  const { w, h, mask } = t;
+  const [x0, y0, x1, y1] = t.bounds;
+  const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+  let area = 0;
+  for (const v of mask) area += v;
+  if (area < 200 || bw < 10 || bh < 10) return 0;
+  // Mirror image: the mask against itself flipped about its middle.
+  let both = 0, either = 0;
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) {
+      const a = mask[y * w + x], b = mask[y * w + (x0 + x1 - x)];
+      both += a & b;
+      either += a | b;
+    }
+  }
+  const mirror = either ? both / either : 0;
+  // Taller than wide, about 1.4–2.2 times (or lying on its side).
+  const ratio = Math.max(bh / bw, bw / bh);
+  const shape = ratio < 1.15 ? 0 : ratio < 1.4 ? (ratio - 1.15) / 0.25 : ratio <= 2.3 ? 1 : Math.max(0, 1 - (ratio - 2.3) / 0.7);
+  const upright = bh >= bw ? 1 : 0.6;
+  // Touching the photo's edge: cut off.
+  const edge = x0 <= 1 || y0 <= 1 || x1 >= w - 2 || y1 >= h - 2 ? 0 : 1;
+  // Fills a fair part of the photo, and fills its own box (not a thin wisp).
+  const frac = area / (w * h);
+  const size = frac < 0.04 ? frac / 0.04 : frac > 0.8 ? 0 : 1;
+  const solid = Math.min(1, area / (bw * bh) / 0.6);
+  return Math.round(100 * (0.35 * mirror + 0.25 * shape * upright + 0.2 * edge + 0.1 * size + 0.1 * solid)) / 100;
+}
