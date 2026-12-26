@@ -1,0 +1,14 @@
+# FreeTheInput's lookup service (see README.md here).
+name = "fti-lookup"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+# Where the shared drawings and search results are kept. Make it with
+#   npx wrangler kv namespace create FTI
+# and put the id it prints here.
+[[kv_namespaces]]
+binding = "FTI"
+id = "PUT-THE-KV-NAMESPACE-ID-HERE"
+
+# The Brave Search key is a secret, never written here:
+#   npx wrangler secret put BRAVE_API_KEY

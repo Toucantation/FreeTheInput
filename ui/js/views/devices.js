@@ -4,7 +4,8 @@
 import { ROUTINIST_ID, TILE_COLORS, deviceKey, newProfile, profileArt, recognizedSummary, routinistKeys, shortName, uniqueName } from '../model.js';
 import { HABITS_TIP, batteryBadge, controllerSvg, esc, hoverTip, icon, keyboardSvg, mouseSvg, withFrom } from '../ui.js';
 import { keyboardPreview, layoutKeys } from '../keyboard-layout.js';
-import { FALLBACK, drawingFor, drawingSvg, whenLoaded } from '../mouseart.js';
+import { FALLBACK, drawingFor, drawingSvg, pickKey, whenLoaded } from '../mouseart.js';
+import { status as lookupStatus } from '../autodraw.js';
 
 /**
  * The line at the bottom of a device card: how it's connected and what
@@ -118,6 +119,7 @@ export const devicesView = {
             </div>
             <div class="device-art">${art}</div>
             <span class="status"><span class="dot${d.asleep ? ' asleep' : ''}"></span>${deviceStatus(d)}</span>
+            ${d.kind === 'mouse' && lookupStatus.get(pickKey(d)) === 'finding' ? `<span class="muted small finding">Finding a picture of your ${esc(shortName(d.name))}…</span>` : ''}
           </a>
           ${shortcuts(d, active, base, '/devices')}
         </div>`;

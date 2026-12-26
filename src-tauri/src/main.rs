@@ -18,6 +18,7 @@ mod inputs;
 mod kbhook;
 mod keys;
 mod logitech;
+mod lookup;
 mod model;
 mod mousehook;
 mod notify;
@@ -167,6 +168,11 @@ fn main() {
             commands::save_bug_report,
             commands::save_mouse_drawing,
             commands::fetch_image,
+            commands::lookup_available,
+            commands::lookup_outline,
+            commands::lookup_photos,
+            commands::lookup_share,
+            commands::lookup_report,
             commands::third_party_notices,
             commands::logitech_diagnostics,
             commands::logitech_listen,

@@ -291,6 +291,32 @@ export async function fetchImage(url) {
   return r.arrayBuffer();
 }
 
+/** Whether this build can find pictures of new mice online (the lookup service). @returns {Promise<boolean>} */
+export async function lookupAvailable() {
+  if (isDesktop) return invoke('lookup_available');
+  return false;
+}
+
+/** A drawing another FreeTheInput already made of this mouse, or null. @param {string} name @returns {Promise<string|null>} */
+export async function lookupOutline(name) {
+  return isDesktop ? invoke('lookup_outline', { name }) : null;
+}
+
+/** Photos of this mouse to trace: each a list of addresses to try. @param {string} name @returns {Promise<string[][]>} */
+export async function lookupPhotos(name) {
+  return isDesktop ? invoke('lookup_photos', { name }) : [];
+}
+
+/** Shares a drawing made from a photo found online. @param {string} name @param {string} svg @param {string} photo */
+export async function lookupShare(name, svg, photo) {
+  if (isDesktop) await invoke('lookup_share', { name, svg, photo });
+}
+
+/** Reports a drawing found online as not this mouse. @param {string} name @param {string} photo */
+export async function lookupReport(name, photo) {
+  if (isDesktop) await invoke('lookup_report', { name, photo });
+}
+
 /** Installs the newer version and restarts FreeTheInput (throws on failure). */
 export async function updateInstall() {
   if (isDesktop) await invoke('update_install');
