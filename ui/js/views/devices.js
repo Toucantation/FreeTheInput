@@ -6,6 +6,7 @@ import { HABITS_TIP, batteryBadge, controllerSvg, esc, habitsMark, hoverTip, ico
 import { keyboardPreview, layoutKeys } from '../keyboard-layout.js';
 import { FALLBACK, drawingFor, drawingSvg, pickKey, whenLoaded } from '../mouseart.js';
 import { status as lookupStatus } from '../autodraw.js';
+import { plated } from '../plates.js';
 
 /**
  * The line at the bottom of a device card: how it's connected and what
@@ -39,7 +40,7 @@ export function deviceArt(ctx, d, active) {
   if (d.kind === 'mouse') {
     const file = drawingFor(d, ctx.store.settings.mouseModels);
     const svg = file ? drawingSvg(file) || (file !== FALLBACK ? drawingSvg(FALLBACK) : '') : '';
-    return svg ? `<div class="mouse-mini" aria-hidden="true">${svg}</div>` : mouseSvg();
+    return svg ? `<div class="mouse-mini" aria-hidden="true">${plated(svg, d, ctx.store.settings)}</div>` : mouseSvg();
   }
   const s = ctx.store.settings;
   const layout = (s.keyboardLayouts && s.keyboardLayouts[d.id]) || (d.source === 'logitech' ? s.keyboardLayout : null);

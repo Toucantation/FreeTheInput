@@ -16,6 +16,7 @@ import {
   sizePrompt, useKeyboard,
 } from './layout-editor.js';
 import { OWN, drawingButtons, drawingFor, drawingLabel, drawingSvg, isGeneral, markButtons, placeLabels, slotId, whenLoaded } from '../mouseart.js';
+import { plated } from '../plates.js';
 import { habitsMark, controllerSvg, esc, icon, infoTip, backFor, openedFrom, pageHeader, profileNav, withFrom, rememberDevice, takeoverCard, toast, toggle } from '../ui.js';
 
 /** @typedef {import('../model.js').Profile} Profile */
@@ -381,7 +382,7 @@ function gkeyNote(ctx) {
 function mouseDrawing(ctx, mouse) {
   const file = drawingFor(mouse || { name: '', usbId: null }, ctx.store.settings.mouseModels);
   if (!file) return null;
-  const svg = drawingSvg(file);
+  const svg = plated(drawingSvg(file), mouse, ctx.store.settings);
   return svg ? { file, svg } : null;
 }
 

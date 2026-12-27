@@ -6,6 +6,7 @@
 import { openWindow } from './dialogs.js';
 import { asksSideButtons, done, laidOut, queue, sendAnswer, serviceBuiltIn } from './autodraw.js';
 import { placeLabels } from './mouseart.js';
+import { plateOn, platesOf, setPlate } from './plates.js';
 import { bar, esc, toast } from './ui.js';
 
 /** @typedef {import('./main.js').Ctx} Ctx */
@@ -25,7 +26,7 @@ const REASONS = /** @type {[string, string][]} */ ([
  * @param {Ctx} ctx
  */
 export function showNextPrompt(ctx) {
-  if (open || !queue.length || !/^#\/devices$|^#?$|^#\/$/.test(location.hash)) return;
+  if (open || document.querySelector('.modal-backdrop') || !queue.length || !/^#\/devices$|^#?$|^#\/$/.test(location.hash)) return;
   showPrompt(ctx, queue[0]);
 }
 
@@ -62,6 +63,22 @@ export function showPrompt(ctx, item, wrongFirst = false) {
   /** How many side buttons they said it has. @type {number | null} */
   let side = null;
   const plain = item;
+  const plates = platesOf(item.device);
+  // Already said which plate is on: shown with it.
+  const known = asks && !wrongFirst ? plateOn(ctx.store.settings, item.device) : null;
+  if (known !== null && !item.plateOnly) {
+    side = known;
+    item = laidOut(plain, known);
+  }
+  const plateChoice = () => `
+    <div class="stack gap-4">
+      <span class="eyebrow">${esc(item.device.name)}</span>
+      <h2 id="sp-h" style="margin:0">Which side plate is on your mouse?</h2>
+    </div>
+    <p class="muted" style="margin:0">This mouse can't tell FreeTheInput which plate it has. Pick the one that's on now, and its picture will match. You can change it any time on the mouse's page.</p>
+    <div class="bar-list">
+      ${plates.map((n) => bar({ action: 'sp-sides', value: String(n), icon: 'close', tile: String(n), title: `${n} buttons`, sub: n > 3 ? 'Shown as a grid beside the mouse' : 'Back and forward' })).join('')}
+    </div>`;
   const sides = () => `
     <div class="stack gap-4">
       <span class="eyebrow">${esc(item.device.name)}</span>
@@ -77,6 +94,7 @@ export function showPrompt(ctx, item, wrongFirst = false) {
       <input id="sp-count" class="input" type="number" inputmode="numeric" min="0" max="20" step="1" required style="width:84px">
       <button type="submit" class="btn">Use it</button>
     </form>`;
+  const pick = () => (plates.length ? plateChoice() : sides());
   const first = () => `
     <div class="stack gap-4">
       <span class="eyebrow">${esc(item.device.name)}</span>
@@ -103,7 +121,7 @@ export function showPrompt(ctx, item, wrongFirst = false) {
       ${bar({ action: 'sp-send', icon: 'check', kind: 'primary', title: 'Send for review', sub: 'Use the standard picture meanwhile' })}
       ${bar({ action: 'sp-back', icon: 'back', title: 'Back', sub: wrongFirst ? 'Keep the sketch' : 'To the sketch' })}
     </div>`;
-  const win = openWindow(`<div class="stack gap-16" data-sp>${wrongFirst ? wrong() : asks ? sides() : first()}</div>`, {
+  const win = openWindow(`<div class="stack gap-16" data-sp>${wrongFirst ? wrong() : item.plateOnly ? plateChoice() : asks && side === null ? pick() : first()}</div>`, {
     labelledBy: 'sp-h',
     onClose: () => {
       open = false;
@@ -121,8 +139,17 @@ export function showPrompt(ctx, item, wrongFirst = false) {
   const fit = () => placeLabels(body);
   fit();
   // Seen: counted as "saw it" until answered.
-  const seen = wrongFirst ? Promise.resolve() : sendAnswer(ctx, item, 'shown').catch(() => {});
+  const seen = wrongFirst || item.plateOnly ? Promise.resolve() : sendAnswer(ctx, item, 'shown').catch(() => {});
   const count = (/** @type {number} */ n) => {
+    if (plates.length) {
+      // This PC's plate, whatever the vote.
+      setPlate(ctx.store.settings, item.device, n);
+      ctx.commit();
+    }
+    if (item.plateOnly) {
+      win.close();
+      return;
+    }
     side = n;
     item = laidOut(plain, n);
     body.innerHTML = first();
@@ -140,7 +167,7 @@ export function showPrompt(ctx, item, wrongFirst = false) {
     if (a === 'sp-good') finish('good');
     else if (a === 'sp-later') finish('not_now');
     else if (a === 'sp-sides') count(Number(t.dataset.value));
-    else if (a === 'sp-recount') body.innerHTML = sides();
+    else if (a === 'sp-recount') body.innerHTML = pick();
     else if (a === 'sp-wrong') body.innerHTML = wrong();
     else if (a === 'sp-reason') {
       reason = reason === t.dataset.value ? '' : t.dataset.value || '';

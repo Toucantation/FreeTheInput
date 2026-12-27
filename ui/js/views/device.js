@@ -10,6 +10,7 @@ import { OWN, drawingButtons, drawingFor, drawingLabel, drawingSvg, isGeneral, m
 import { layoutKeys } from '../keyboard-layout.js';
 import { deviceArt, deviceStatus, shortcuts } from './devices.js';
 import { isFound, promptOf, serviceState, sketchStatus, whyGeneral } from '../autodraw.js';
+import { canLayOut, plateOn, plated, platesOf } from '../plates.js';
 import { showLookupNotice, showPrompt } from '../sketchprompt.js';
 
 /** @typedef {import('../model.js').Device} Device */
@@ -62,7 +63,7 @@ function pictureCard(ctx, d, back, setup) {
   const title = setup ? '2. Its picture' : 'Picture';
   if (d.kind === 'mouse') {
     const file = drawingFor(d, ctx.store.settings.mouseModels);
-    const svg = file ? drawingSvg(file) : undefined;
+    const svg = file ? plated(drawingSvg(file), d, ctx.store.settings) : undefined;
     const ids = mouseButtons(d).map((b) => b.id);
     const labels = svg
       ? drawingButtons(svg)
@@ -82,6 +83,7 @@ function pictureCard(ctx, d, back, setup) {
         <div class="bar-list">
           ${file && isGeneral(file) && !d.simulated && serviceState(ctx) === 'notice' ? bar({ action: 'device-lookup', icon: 'image', kind: 'primary', title: 'Find its picture online', sub: 'Shows what is sent first, and you choose' }) : ''}
           ${bar({ href: '#/mice', icon: 'search', title: found && found.picked ? 'Choose another model' : 'Choose its model from the list', sub: 'Pick this mouse from FreeTheInput\'s list to use its drawing' })}
+          ${svg && canLayOut(svg) && platesOf(d).length ? bar({ action: 'device-plate', value: d.id, icon: 'swap', tile: plateOn(ctx.store.settings, d) === null ? '?' : String(plateOn(ctx.store.settings, d)), title: 'Change its side plate', sub: plateOn(ctx.store.settings, d) === null ? "Say which one is on, so the picture matches" : `The ${plateOn(ctx.store.settings, d)}-button plate is on` }) : ''}
           ${own ? bar({ action: 'device-forget-drawing', value: pickKey(d), icon: 'refresh', title: 'Go back to the usual drawing', sub: 'Stop using the drawing you made' }) : ''}
           ${isFound(file) && promptOf(ctx, d) ? bar({ action: 'device-wrong', value: d.id, icon: 'close', title: "Something's wrong", sub: 'Send this sketch to FreeTheInput for review' }) : ''}
           ${found && found.picked && !own ? bar({ action: 'device-forget-model', value: pickKey(d), icon: 'trash', title: 'Forget the chosen model', sub: 'Back to the drawing FreeTheInput picks by itself' }) : ''}
@@ -122,7 +124,7 @@ function buttonsCard(ctx, d, back, setup) {
   if (d.kind === 'mouse') {
     const buttons = mouseButtons(d);
     const file = drawingFor(d, ctx.store.settings.mouseModels);
-    const svg = file ? drawingSvg(file) : undefined;
+    const svg = file ? plated(drawingSvg(file), d, ctx.store.settings) : undefined;
     const ids = buttons.map((b) => b.id);
     const onDrawing = new Set(svg ? drawingButtons(svg).map((n) => slotId(n, ids)) : []);
     const missing = buttons.filter((b) => !onDrawing.has(b.id));
@@ -267,6 +269,10 @@ export const deviceView = {
     },
     'device-lookup'(_el, ctx) {
       showLookupNotice(ctx, () => ctx.rescan());
+    },
+    'device-plate'(el, ctx) {
+      const d = ctx.devices.find((x) => x.id === el.dataset.value);
+      if (d) showPrompt(ctx, { key: pickKey(d), device: d, svg: '', sketch: null, votes: 0, made: false, plateOnly: true });
     },
     'device-wrong'(el, ctx) {
       const d = ctx.devices.find((x) => x.id === el.dataset.value);

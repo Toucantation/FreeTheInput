@@ -16,8 +16,9 @@
 
 import { cutOut, fetchImage, lookupAnswer, lookupAvailable, lookupDevice, lookupNote, lookupPhotos } from './api.js';
 import { DEFAULT_MOUSE_BUTTONS, isBasic } from './model.js';
-import { FOUND, drawingFor, isGeneral, listReady, pickKey, slotOf } from './mouseart.js';
-import { CUT, TRACER, alike, buildDrawing, findSplit, scorePhoto, standardButtons, trace, traceBest, withSideButtons, workingCopy } from './tracer.js';
+import { FOUND, drawingFor, drawingSvg, isGeneral, listReady, pickKey } from './mouseart.js';
+import { canLayOut, layOut, numbered, plateOn, platesOf } from './plates.js';
+import { CUT, TRACER, alike, buildDrawing, findSplit, scorePhoto, standardButtons, trace, traceBest, workingCopy } from './tracer.js';
 
 /** @typedef {import('./main.js').Ctx} Ctx */
 /** @typedef {import('./model.js').Device} Device */
@@ -47,7 +48,8 @@ export const status = new Map();
 
 /**
  * A prompt to show: a sketch for one of the user's mice.
- * @typedef {{key: string, device: Device, svg: string, sketch: number | null, votes: number, made: boolean}} PromptItem
+ * @typedef {{key: string, device: Device, svg: string, sketch: number | null, votes: number, made: boolean, plateOnly?: boolean}} PromptItem
+ * plateOnly: only asks which side plate the mouse has; there's nothing to vote on.
  */
 /** @type {PromptItem[]} */
 export const queue = [];
@@ -449,12 +451,6 @@ export async function sendAnswer(ctx, item, kind, reason) {
   return null;
 }
 
-/** A mouse's buttons with their numbers in a drawing. @param {Device} d */
-function numbered(d) {
-  const buttons = buttonsOf(d), ids = buttons.map((b) => b.id);
-  return buttons.map((b) => ({ id: b.id, n: slotOf(b.id, ids), label: b.label }));
-}
-
 /**
  * Whether to ask how many buttons the mouse has on its left side: for a
  * sketch made here. Nothing tells FreeTheInput where buttons are, and for a
@@ -462,12 +458,42 @@ function numbered(d) {
  * @param {PromptItem} item
  */
 export function asksSideButtons(item) {
+  // Everyone with a mouse with side plates says which one theirs has.
+  if (platesOf(item.device).length) return canLayOut(item.svg);
   return item.made && buttonsOf(item.device).some((b) => !['left', 'right', 'middle'].includes(b.id));
 }
 
 /** The prompt's sketch for a mouse with `side` buttons on its left side. @param {PromptItem} item @param {number} side */
 export function laidOut(item, side) {
-  return { ...item, svg: withSideButtons(item.svg, item.device.name, numbered(item.device), side) };
+  return { ...item, svg: layOut(item.svg, item.device, side) };
+}
+
+/** Mice asked about their side plate since FreeTheInput started. @type {Set<string>} */
+const askedPlate = new Set();
+
+/**
+ * Asks which side plate a mouse has, once its drawing can show it (a draft's
+ * own prompt asks by itself). Nothing is sent.
+ * @param {Ctx} ctx
+ * @param {(ctx: Ctx) => void} onPrompt  Called when there's one to ask.
+ */
+export async function askPlates(ctx, onPrompt) {
+  if (!ctx.devices.some((d) => platesOf(d).length)) return;
+  await listReady();
+  for (const d of ctx.devices) {
+    if (d.kind !== 'mouse' || d.simulated || !platesOf(d).length || plateOn(ctx.store.settings, d) !== null) continue;
+    const key = pickKey(d), file = drawingFor(d, ctx.store.settings.mouseModels);
+    let svg = file && drawingSvg(file);
+    // The drawing may still be loading.
+    for (let i = 0; file && svg === undefined && i < 20; i++) {
+      await new Promise((r) => setTimeout(r, 150));
+      svg = drawingSvg(file);
+    }
+    if (askedPlate.has(key) || !svg || isGeneral(file) || !canLayOut(svg) || queue.some((q) => q.key === key)) continue;
+    askedPlate.add(key);
+    queue.push({ key, device: d, svg, sketch: null, votes: 0, made: false, plateOnly: true });
+    onPrompt(ctx);
+  }
 }
 
 /** Takes a mouse's prompt off the queue. @param {string} key */

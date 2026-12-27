@@ -129,6 +129,9 @@ pub struct AppSettings {
     /// The notice about the sketch service (what's sent, the off switch)
     /// has been shown; nothing is sent before.
     pub lookup_notice_seen: bool,
+    /// Mice whose side plate comes off (Razer Naga Pro), by name: how many
+    /// buttons the plate that's on has. Only used by the UI (plates.js).
+    pub side_plates: std::collections::BTreeMap<String, u8>,
     /// Devices added by hand (Add mouse/keyboard/controller) because they
     /// weren't found: shown with the others. Only used by the UI.
     pub manual_devices: Vec<ManualDevice>,
@@ -316,6 +319,7 @@ impl Default for AppSettings {
             sketch_prompts: std::collections::BTreeMap::new(),
             install_id: String::new(),
             lookup_notice_seen: false,
+            side_plates: std::collections::BTreeMap::new(),
             manual_devices: Vec::new(),
             hidden_devices: Vec::new(),
         }
@@ -436,6 +440,11 @@ impl AppSettings {
         if !is_install_id(&self.install_id) {
             // Made again by the UI (a random one) when it's needed.
             self.install_id.clear();
+        }
+        self.side_plates
+            .retain(|k, n| (1..=100).contains(&k.len()) && *n <= 20);
+        while self.side_plates.len() > MAX_MOUSE_MODELS {
+            self.side_plates.pop_last();
         }
         let mut ids = std::collections::BTreeSet::new();
         self.manual_devices = std::mem::take(&mut self.manual_devices)
@@ -1198,6 +1207,15 @@ mod tests {
         // Settings saved before this was added.
         let old: AppSettings = serde_json::from_str("{}").unwrap();
         assert!(old.mouse_models.is_empty());
+    }
+
+    #[test]
+    fn side_plates_are_kept_sensible() {
+        let mut s: AppSettings =
+            serde_json::from_str(r#"{"sidePlates":{"razer naga pro":12,"":2,"odd":200}}"#).unwrap();
+        s.normalize();
+        assert_eq!(s.side_plates.len(), 1);
+        assert_eq!(s.side_plates["razer naga pro"], 12);
     }
 
     #[test]

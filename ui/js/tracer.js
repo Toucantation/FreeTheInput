@@ -1006,6 +1006,7 @@ const SPACING = 40;
  * @typedef {{
  *   name: string,
  *   split: number,          // where the left and right buttons end, 0–1 down the mouse, in the middle
+ *   side?: number,          // how many buttons its left side has, when the user said
  *   slope?: number,         // how far that line drops per pixel outwards (0: level)
  *   gap?: [number, number] | null,  // the gap between them (x from–to); default: the wheel, else the middle
  *   leftLabel: string,
@@ -1156,7 +1157,7 @@ export function buildDrawing(t, o) {
   const ch = bottom + 10;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${cw.toFixed(0)}" height="${ch.toFixed(0)}" viewBox="0 0 ${cw.toFixed(1)} ${ch.toFixed(1)}">
  <desc>${attr(o.name)}: drawn in FreeTheInput from a photo (outline only, ${TRACER}). GPL-3.0-or-later.</desc>
- <g id="Device" data-line="${o.split.toFixed(4)} ${(o.slope || 0).toFixed(4)}">
+ <g id="Device" data-line="${o.split.toFixed(4)} ${(o.slope || 0).toFixed(4)}"${o.side === undefined ? '' : ` data-side="${o.side}"`}>
   ${shapes.join('\n  ')}
  </g>
  <g id="Buttons">
@@ -1459,5 +1460,5 @@ export function withSideButtons(svg, name, buttons, side) {
   /** @type {Trace} */
   const t = { w, h, mask: filled(outline, w, h), outline, bounds: [x0, y0, x1, y1], cropped: false, sharp: 0 };
   const label = (/** @type {string} */ id, /** @type {string} */ or) => (buttons.find((b) => b.id === id) || { label: or }).label;
-  return buildDrawing(t, { name, split: Number(line[1]), slope: Number(line[2]), leftLabel: label('left', 'Left button'), rightLabel: label('right', 'Right button'), placed: standardButtons(t, buttons, side) });
+  return buildDrawing(t, { name, split: Number(line[1]), slope: Number(line[2]), leftLabel: label('left', 'Left button'), rightLabel: label('right', 'Right button'), side, placed: standardButtons(t, buttons, side) });
 }

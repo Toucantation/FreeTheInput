@@ -17,7 +17,7 @@ import { deviceView } from './views/device.js';
 import { addView } from './views/add.js';
 import { useFoundDrawings, useOwnDrawings } from './mouseart.js';
 import { watchButtons } from './ui.js';
-import { autodraw, serviceBuiltIn } from './autodraw.js';
+import { askPlates, autodraw, serviceBuiltIn } from './autodraw.js';
 import { showLookupNotice, showNextPrompt } from './sketchprompt.js';
 
 /** @typedef {import('./model.js').Store} Store */
@@ -140,6 +140,7 @@ async function rescan(force = false) {
   scheduleApply();
   // Mice with no drawing: their sketches (autodraw.js), and the prompt
   // when one waits.
+  askPlates(ctx, showNextPrompt);
   autodraw(ctx, showNextPrompt, force);
 }
 
