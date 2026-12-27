@@ -42,14 +42,18 @@ export function showPrompt(ctx, item, wrongFirst = false) {
   let reason = '';
   const finish = async (/** @type {'good' | 'wrong' | 'not_now'} */ kind) => {
     answered = true;
+    // Off the list before the window closes: closing it shows the next one
+    // waiting, and the answer below can take a while to arrive.
+    done(item.key);
     win.close();
     try {
+      // "Saw it" first, so it can't arrive after the answer and undo it.
+      await seen;
       const next = await sendAnswer(ctx, item, kind, kind === 'wrong' ? reason || undefined : undefined);
-      done(item.key);
       if (next) queue.unshift(next);
       toast(kind === 'good' ? 'Thanks! Your vote is in, and the sketch is on.' : kind === 'wrong' ? 'Thanks: sent to FreeTheInput for review.' : 'OK: the standard picture for now.');
+      if (next) showNextPrompt(ctx);
     } catch {
-      done(item.key);
       toast("Couldn't reach FreeTheInput's sketch service. It will ask again later.", 'error');
     }
     ctx.rerender();
@@ -117,7 +121,7 @@ export function showPrompt(ctx, item, wrongFirst = false) {
   const fit = () => placeLabels(body);
   fit();
   // Seen: counted as "saw it" until answered.
-  if (!wrongFirst) sendAnswer(ctx, item, 'shown').catch(() => {});
+  const seen = wrongFirst ? Promise.resolve() : sendAnswer(ctx, item, 'shown').catch(() => {});
   const count = (/** @type {number} */ n) => {
     side = n;
     item = laidOut(plain, n);
