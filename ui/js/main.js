@@ -18,7 +18,7 @@ import { deviceView } from './views/device.js';
 import { addView } from './views/add.js';
 import { useFoundDrawings, useOwnDrawings } from './mouseart.js';
 import { watchButtons } from './ui.js';
-import { autodraw } from './autodraw.js';
+import { autodraw, serviceBuiltIn } from './autodraw.js';
 import { showLookupNotice, showNextPrompt } from './sketchprompt.js';
 
 /** @typedef {import('./model.js').Store} Store */
@@ -465,7 +465,8 @@ async function start() {
     return;
   }
   const version = document.getElementById('version');
-  if (version) version.textContent = `FTI Ver. ${ctx.info.version}`;
+  if (version) version.textContent = `FTI Ver. ${ctx.info.version}${ctx.info.build ? ` · ${ctx.info.build}` : ''}`;
+  await serviceBuiltIn();
   if (!api.isDesktop) document.body.classList.add('browser-preview');
   render();
   // First start: the welcome, then any update's notes, then (once, also

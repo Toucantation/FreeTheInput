@@ -383,12 +383,36 @@ export function sketchStatus(ctx, d) {
   if (status.get(key) === 'finding') return `Making a sketch of your ${d.name}…`;
   if (status.get(key) === 'asking') return 'A draft sketch is ready: open the Devices page to see it and vote.';
   const p = promptFor(ctx, key);
-  if (WHY[p.why || '']) return WHY[p.why || ''];
   if (!p.device) return '';
   if (p.status === 'approved') return 'Sketch checked and approved.';
   if (p.status === 'draft') return `Draft sketch: ${p.votes} of 3 votes${p.answer === 'good' ? ' (yours included)' : ''}.`;
   if (p.status === 'flagged') return 'This sketch is waiting for FreeTheInput\'s review.';
   return '';
+}
+
+/**
+ * Whether this user's FreeTheInput asks the sketch service: "none" (this
+ * build has none), "off" (in Settings), "notice" (the notice about it
+ * hasn't been answered, so nothing is sent yet) or "on".
+ * @param {Ctx} ctx
+ */
+export function serviceState(ctx) {
+  if (!available) return 'none';
+  if (ctx.store.settings.lookupOnline === false) return 'off';
+  return ctx.store.settings.lookupNoticeSeen ? 'on' : 'notice';
+}
+
+/**
+ * Why a mouse has the general picture, or '' if that's not known.
+ * @param {Ctx} ctx
+ * @param {Device} d
+ */
+export function whyGeneral(ctx, d) {
+  const state = serviceState(ctx);
+  if (state === 'off') return 'This is a general picture. Finding pictures of new mice online is turned off in Settings.';
+  if (state === 'notice') return "This is a general picture. FreeTheInput hasn't looked for this mouse online yet: it asks you first.";
+  if (state === 'on' && !promptFor(ctx, pickKey(d)).checked) return 'This is a general picture. FreeTheInput is about to look for this mouse online.';
+  return WHY[promptFor(ctx, pickKey(d)).why || ''] || '';
 }
 
 /**

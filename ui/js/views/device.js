@@ -9,8 +9,8 @@ import { bar, batteryBadge, controllerSvg, esc, icon } from '../ui.js';
 import { OWN, drawingButtons, drawingFor, drawingLabel, drawingSvg, isGeneral, markButtons, modelFor, pickKey, placeLabels, slotId, whenLoaded } from '../mouseart.js';
 import { layoutKeys } from '../keyboard-layout.js';
 import { deviceArt, deviceStatus, shortcuts } from './devices.js';
-import { isFound, promptOf, sketchStatus } from '../autodraw.js';
-import { showPrompt } from '../sketchprompt.js';
+import { isFound, promptOf, serviceState, sketchStatus, whyGeneral } from '../autodraw.js';
+import { showLookupNotice, showPrompt } from '../sketchprompt.js';
 
 /** @typedef {import('../model.js').Device} Device */
 /** @typedef {import('../main.js').Ctx} Ctx */
@@ -47,7 +47,7 @@ function drawingSource(ctx, d, file) {
   const found = modelFor(d, ctx.store.settings.mouseModels);
   if (found && found.picked) return `The drawing of the <b>${esc(found.model.name)}</b>, which you chose.`;
   if (found && !isGeneral(file)) return `The drawing of the <b>${esc(found.model.name)}</b>.`;
-  return "There's no drawing of this mouse yet, so this is a general one.";
+  return esc(whyGeneral(ctx, d)) || "There's no drawing of this mouse yet, so this is a general one.";
 }
 
 /**
@@ -80,6 +80,7 @@ function pictureCard(ctx, d, back, setup) {
         ${svg ? `<div class="mouse-art view-only">${svg}${labels}</div>` : '<div class="empty">Loading…</div>'}
         <p class="muted small" style="margin:0">${file ? drawingSource(ctx, d, file) : ''}</p>
         <div class="bar-list">
+          ${file && isGeneral(file) && !d.simulated && serviceState(ctx) === 'notice' ? bar({ action: 'device-lookup', icon: 'image', kind: 'primary', title: 'Find its picture online', sub: 'Shows what is sent first, and you choose' }) : ''}
           ${bar({ href: '#/mice', icon: 'search', title: found && found.picked ? 'Choose another model' : 'Choose its model from the list', sub: 'Pick this mouse from FreeTheInput\'s list to use its drawing' })}
           ${own ? bar({ action: 'device-forget-drawing', value: pickKey(d), icon: 'refresh', title: 'Go back to the usual drawing', sub: 'Stop using the drawing you made' }) : ''}
           ${isFound(file) && promptOf(ctx, d) ? bar({ action: 'device-wrong', value: d.id, icon: 'close', title: "Something's wrong", sub: 'Send this sketch to FreeTheInput for review' }) : ''}
@@ -263,6 +264,9 @@ export const deviceView = {
       delete own[el.dataset.value || ''];
       ctx.store.settings.mouseDrawings = own;
       await ctx.commit();
+    },
+    'device-lookup'(_el, ctx) {
+      showLookupNotice(ctx, () => ctx.rescan());
     },
     'device-wrong'(el, ctx) {
       const d = ctx.devices.find((x) => x.id === el.dataset.value);

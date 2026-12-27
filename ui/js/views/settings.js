@@ -1,6 +1,7 @@
 // @ts-check
 // Settings: device sources (Logitech, demo devices), where data lives, backup/restore.
 
+import { serviceState } from '../autodraw.js';
 import * as api from '../api.js';
 import { MAX_DPI, MIN_DPI, defaultStore } from '../model.js';
 import { esc, icon, notesHtml, toast, toggle } from '../ui.js';
@@ -305,7 +306,7 @@ export const settingsView = {
               <span class="label" id="lookup-l">Find pictures of new mice online</span>
               <span class="muted small">For a mouse FreeTheInput has no picture of, it makes a sketch from a photo found online and asks you to check it; sketches reach everyone once 3 people say they look good, or FreeTheInput approves them. Sent: the device's name, USB ID and what FreeTheInput can change on it, your answers, the sketch, and a random ID made by FreeTheInput. Photos found are never saved. Never your user name, profiles, macros or key presses. Off: nothing is sent.</span>
             </div>
-            ${toggle({ action: 'lookup-online', checked: s.lookupOnline !== false, labelledBy: 'lookup-l' })}
+            ${toggle({ action: 'lookup-online', checked: s.lookupOnline !== false && serviceState(ctx) !== 'notice', labelledBy: 'lookup-l' })}
           </div>
 
           <div class="setting-row">
@@ -659,7 +660,10 @@ export const settingsView = {
       await ctx.commit();
     },
     async 'lookup-online'(_el, ctx) {
-      ctx.store.settings.lookupOnline = ctx.store.settings.lookupOnline === false;
+      const state = serviceState(ctx);
+      ctx.store.settings.lookupOnline = state === 'notice' || ctx.store.settings.lookupOnline === false;
+      // The text beside the switch says what's sent, as the notice does.
+      if (state !== 'none') ctx.store.settings.lookupNoticeSeen = true;
       await ctx.commit();
       if (ctx.store.settings.lookupOnline) await ctx.rescan();
     },

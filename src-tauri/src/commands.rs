@@ -178,6 +178,9 @@ pub struct AppInfo {
     pub version: String,
     pub config_path: String,
     pub portable: bool,
+    /// What a private test build calls itself (FTI_BUILD when it's made),
+    /// shown after the version; empty in other builds.
+    pub build: &'static str,
     /// "windows", "linux", ...
     pub os: String,
     /// Whether the tray icon is showing (some Linux desktops have none).
@@ -273,6 +276,7 @@ pub fn app_info(app: tauri::AppHandle, state: State<'_, AppState>) -> AppInfo {
         version: app.package_info().version.to_string(),
         config_path: state.path.display().to_string(),
         portable: state.portable,
+        build: option_env!("FTI_BUILD").unwrap_or_default(),
         os: std::env::consts::OS.to_string(),
         tray: tray::available(),
         carried_from: state.carried_from.as_ref().map(|p| p.display().to_string()),
