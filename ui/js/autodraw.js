@@ -53,6 +53,23 @@ export const queue = [];
 /** @type {boolean | null} */
 let available = null;
 let running = false;
+let again = false;
+
+/**
+ * An answer, or an error if none comes in time: if the backend ever stopped
+ * without answering, this would otherwise wait for ever and no mouse would
+ * be checked again.
+ * @template T
+ * @param {Promise<T>} answer
+ * @param {number} [seconds]
+ * @returns {Promise<T>}
+ */
+function inTime(answer, seconds = 45) {
+  return new Promise((ok, fail) => {
+    const t = setTimeout(() => fail(new Error('No answer in time.')), seconds * 1000);
+    answer.then(ok, fail).finally(() => clearTimeout(t));
+  });
+}
 
 const now = () => Math.round(Date.now() / 1000);
 
@@ -142,9 +159,14 @@ function needsCheck(ctx, d) {
  * @param {(ctx: Ctx) => void} [onPrompt]  Called when a prompt is waiting.
  */
 export async function autodraw(ctx, onPrompt) {
-  if (running || !(await serviceOn(ctx))) return;
+  if (running) {
+    // A mouse connected meanwhile: looked at when this is done.
+    again = true;
+    return;
+  }
   running = true;
   try {
+    if (!(await serviceOn(ctx))) return;
     // Which mice have a drawing is only known once the list has loaded.
     await listReady();
     for (const d of ctx.devices.filter((x) => needsCheck(ctx, x))) {
@@ -155,11 +177,16 @@ export async function autodraw(ctx, onPrompt) {
         // carries on as before, and tries again later.
         savePrompt(ctx, pickKey(d), { checked: now(), why: 'failed' });
       }
+      // Saved (and shown) after each mouse, not when all are done.
+      await ctx.commit();
     }
-    await ctx.commit();
     if (queue.length && onPrompt) onPrompt(ctx);
   } finally {
     running = false;
+  }
+  if (again) {
+    again = false;
+    await autodraw(ctx, onPrompt);
   }
 }
 
@@ -178,7 +205,7 @@ function buttonsOf(d) {
  */
 async function checkOne(ctx, d) {
   const key = pickKey(d);
-  const st = await lookupDevice({
+  const st = await inTime(lookupDevice({
     install: installId(ctx),
     name: d.name,
     usb: d.usbId || null,
@@ -186,7 +213,7 @@ async function checkOne(ctx, d) {
     dpi: !!d.supportsDpi,
     buttons: !!d.supportsButtons,
     macros: !!d.supportsMacros,
-  });
+  }));
   const before = promptFor(ctx, key);
   const sk = st.sketch;
   const answer = st.answer && st.answer !== 'none' ? st.answer : before.answer;
@@ -260,7 +287,7 @@ function dataUrl(blob) {
 async function makeSketch(ctx, d) {
   /** @type {{t: import('./tracer.js').Trace, score: number} | null} */
   let best = null;
-  const { photos, note } = await lookupPhotos(d.name);
+  const { photos, note } = await inTime(lookupPhotos(d.name));
   if (!photos.length) {
     const why = { no_good_photo: 'no_photo', rejected: 'rejected', limit_reached: 'limit', 'name too general': 'vague', 'no search key': 'failed' }[note];
     return { svg: '', why: why || 'no_photo' };
@@ -269,7 +296,7 @@ async function makeSketch(ctx, d) {
     for (const url of urls) {
       try {
         const img = new Image();
-        img.src = await dataUrl(new Blob([await fetchImage(url)]));
+        img.src = await dataUrl(new Blob([await inTime(fetchImage(url), 30)]));
         await img.decode();
         const t = trace(workingCopy(img));
         const score = scorePhoto(t);

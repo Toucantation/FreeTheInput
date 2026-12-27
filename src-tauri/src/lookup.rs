@@ -18,6 +18,7 @@ pub fn address() -> Option<&'static str> {
 }
 
 fn client() -> Result<reqwest::Client, String> {
+    crate::images::tls_ready();
     reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
         .user_agent(concat!("FreeTheInput/", env!("CARGO_PKG_VERSION")))
@@ -220,6 +221,12 @@ mod tests {
         ]}));
         assert_eq!(p.photos, [["https://example.com/a.jpg"]]);
         assert!(p.note.is_empty());
+    }
+
+    #[test]
+    fn the_client_can_be_made() {
+        // It once panicked: no encryption was set up for https.
+        assert!(client().is_ok());
     }
 
     #[test]

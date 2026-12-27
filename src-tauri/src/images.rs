@@ -62,11 +62,25 @@ pub fn is_image(b: &[u8]) -> bool {
         || (b.len() > 12 && &b[4..8] == b"ftyp" && (&b[8..12] == b"avif" || &b[8..12] == b"avis"))
 }
 
+/// Sets up the encryption for https, once. Without it, making any reqwest
+/// client panics, and the window would wait for its answer for ever. Call it
+/// before `reqwest::Client::builder()`.
+pub fn tls_ready() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        // ring, as the updater uses: aws-lc would add a C library to build.
+        // An error only means it's already set up (the updater does it too).
+        #[allow(deprecated)]
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    });
+}
+
 /// Downloads a photo.
 pub async fn fetch(url: &str) -> Result<Vec<u8>, String> {
     if !allowed(url) {
         return Err("That address can't be used: drag the picture itself from a web page.".into());
     }
+    tls_ready();
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(20))
         .user_agent(concat!("FreeTheInput/", env!("CARGO_PKG_VERSION")))
@@ -132,6 +146,14 @@ mod tests {
         ] {
             assert!(!allowed(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn downloads_fail_without_a_panic() {
+        // An address that can't exist: an error, not a panic (making the
+        // client once panicked, with no encryption set up).
+        let r = tauri::async_runtime::block_on(fetch("https://nothing.invalid/a.png"));
+        assert!(r.is_err());
     }
 
     #[test]
