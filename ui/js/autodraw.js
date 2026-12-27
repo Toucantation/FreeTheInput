@@ -92,6 +92,18 @@ export function specificName(name) {
 }
 
 /**
+ * Whether a card stands for a wireless receiver or charging pad whose mouse
+ * isn't known (it's off, say), not for a mouse: nothing to sketch, and the
+ * sketch service isn't told about it.
+ * @param {Device} d
+ */
+export function isReceiver(d) {
+  if (!/receiver|dongle|powerplay/i.test(d.name)) return false;
+  // Other makes' receivers often carry their mouse's name.
+  return /^046d:/i.test(d.usbId || '') || !specificName(d.name);
+}
+
+/**
  * Whether the sketch service may be used: this build has one, it's on in
  * Settings, and the notice about it has been shown.
  * @param {Ctx} ctx
@@ -150,6 +162,7 @@ function useSketch(ctx, key, svg) {
  * @param {boolean} [force]  The Refresh button: even if it was checked today.
  */
 function needsCheck(ctx, d, force) {
+  if (isReceiver(d)) return false;
   if (d.kind !== 'mouse' || d.simulated) return false;
   const file = drawingFor(d, ctx.store.settings.mouseModels);
   if (!file || !(isGeneral(file) || file.startsWith(FOUND))) return false;
@@ -523,6 +536,7 @@ export function serviceState(ctx) {
  * @param {Device} d
  */
 export function whyGeneral(ctx, d) {
+  if (isReceiver(d)) return 'This is a general picture. This card is for a wireless receiver: the mouse gets its own card when FreeTheInput can tell which one it is.';
   const state = serviceState(ctx);
   if (state === 'off') return 'This is a general picture. Finding pictures of new mice online is turned off in Settings.';
   if (state === 'notice') return "This is a general picture. FreeTheInput hasn't looked for this mouse online yet: it asks you first.";
