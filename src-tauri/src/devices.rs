@@ -177,22 +177,14 @@ pub fn scan(settings: &AppSettings, state: &SourceState, force: bool) -> DeviceS
             asleep_ids = c.asleep();
             sleeping = c.sleeping();
         }
-        // Listed when there's something to change on it here (DPI, buttons,
-        // G-keys); the others get an ordinary card below.
-        for f in found
-            .iter()
-            .filter(|f| f.is_mouse() || f.is_keyboard())
-            .filter(|f| f.dpi.is_some() || f.buttons.is_some() || f.gkeys.is_some())
-        {
+        // One with nothing to change on it here (an M325) is listed as an
+        // ordinary mouse or keyboard, under its own name.
+        for f in found.iter().filter(|f| f.is_mouse() || f.is_keyboard()) {
             listed_ids.push(f.product_id);
             devices.push(logitech_device(f));
         }
         // A wireless mouse or keyboard that fell asleep keeps its card.
-        for f in sleeping
-            .iter()
-            .filter(|f| f.is_mouse() || f.is_keyboard())
-            .filter(|f| f.dpi.is_some() || f.buttons.is_some() || f.gkeys.is_some())
-        {
+        for f in sleeping.iter().filter(|f| f.is_mouse() || f.is_keyboard()) {
             listed_ids.push(f.product_id);
             devices.push(Device {
                 asleep: true,
@@ -414,7 +406,8 @@ fn status(id: &str, name: &str, connected: bool, detail: String) -> SourceStatus
 /// Whether a Logitech keyboard or mouse the system lists is shown through
 /// the Logitech (direct) side instead. A receiver is shown as the device
 /// behind it once that got a card, and waits while a device paired to it is
-/// asleep; otherwise it gets cards of its own, so a mouse or keyboard
+/// asleep (gaming receivers only: an office one can have old devices paired
+/// that never answer); otherwise it gets cards of its own, so a mouse or keyboard
 /// FreeTheInput can't control yet (an M330 on its Nano receiver, say) still
 /// shows up. A device plugged in directly is left out when it was found
 /// directly.
@@ -430,7 +423,8 @@ fn shown_as_logitech(
     if logitech::is_receiver(d.product_id, &d.name)
         || logitech::is_receiver(d.product_id, &d.reported)
     {
-        listed_ids.contains(&d.product_id) || asleep_ids.contains(&d.product_id)
+        listed_ids.contains(&d.product_id)
+            || (asleep_ids.contains(&d.product_id) && !logitech::is_office_receiver(d.product_id))
     } else {
         direct_ids.contains(&d.product_id)
     }
@@ -493,6 +487,9 @@ fn input_device(d: &inputs::InputDevice) -> Device {
 
 fn logitech_device(f: &logitech::Found) -> Device {
     let dpi = f.dpi.as_ref();
+    let simple = !f.controlled();
+    // Keyboard keys can be changed on any keyboard (Windows).
+    let any_keyboard = simple && f.is_keyboard() && cfg!(windows);
     Device {
         id: format!("logitech-{:04x}-{}", f.product_id, f.slot),
         kind: if f.is_keyboard() {
@@ -526,8 +523,8 @@ fn logitech_device(f: &logitech::Found) -> Device {
             })
             .unwrap_or_default(),
         supports_dpi: dpi.is_some(),
-        supports_buttons: f.buttons.is_some(),
-        supports_macros: f.buttons.is_some(),
+        supports_buttons: f.buttons.is_some() || any_keyboard,
+        supports_macros: f.buttons.is_some() || any_keyboard,
         gkeys: f.gkeys.map(|g| g.count).unwrap_or(0),
         battery: logitech::battery_of(&f.key()).map(|b| BatteryInfo {
             percent: b.percent,
@@ -536,10 +533,13 @@ fn logitech_device(f: &logitech::Found) -> Device {
             powered: b.powered,
         }),
         simulated: false,
-        source: "logitech".into(),
+        source: if simple { "hid" } else { "logitech" }.into(),
         recognized: None,
         extra_keys: Vec::new(),
-        usb_id: Some(format!("{:04x}:{:04x}", logitech::VENDOR_ID, f.product_id)),
+        // A simple device's own id, not its receiver's: many different mice
+        // use the same receiver.
+        usb_id: if simple { f.own_id } else { Some(f.product_id) }
+            .map(|id| format!("{:04x}:{id:04x}", logitech::VENDOR_ID)),
         asleep: false,
     }
 }
@@ -672,8 +672,38 @@ mod tests {
         // A G305 listed through its Lightspeed receiver: shown once, as the G305.
         let lightspeed = logitech_input(0xC53F, "Lightspeed Receiver", "USB Receiver");
         assert!(shown_as_logitech(&lightspeed, &[0xC53F], &[0xC53F], &[]));
+        // A paired device that doesn't answer never hides an office receiver.
+        assert!(!shown_as_logitech(&nano, &[], &[], &[0xC534]));
+        // An M325 that got its own card: not shown twice.
+        assert!(shown_as_logitech(&nano, &[0xC534], &[0xC534], &[]));
         // Its mouse asleep: the receiver waits for it rather than showing.
         assert!(shown_as_logitech(&lightspeed, &[], &[], &[0xC53F]));
+    }
+
+    #[test]
+    fn a_simple_logitech_mouse_gets_an_ordinary_card() {
+        let f = logitech::Found {
+            path: c"rx".to_owned(),
+            product_id: 0xC52B,
+            slot: 1,
+            name: "Wireless Mouse M325".into(),
+            kind: 3,
+            via_receiver: true,
+            dpi: None,
+            buttons: None,
+            status_index: None,
+            gkeys: None,
+            battery: None,
+            own_id: Some(0x400A),
+        };
+        let d = logitech_device(&f);
+        assert_eq!(d.kind, DeviceKind::Mouse);
+        assert_eq!(
+            (d.name.as_str(), d.source.as_str()),
+            ("Wireless Mouse M325", "hid")
+        );
+        assert_eq!(d.usb_id.as_deref(), Some("046d:400a"));
+        assert!(!d.supports_dpi && !d.supports_buttons);
     }
 
     #[test]

@@ -509,6 +509,80 @@ fn receiver_request(
     }
 }
 
+/// What a receiver keeps about a device paired to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Paired {
+    /// The device's own product id (its receiver has another).
+    pub product_id: u16,
+    /// As HID++ 2.0 numbers them: 0 keyboard, 3 mouse, 4 touchpad,
+    /// 5 trackball; 0xFF anything else.
+    pub kind: u8,
+    /// Its short name ("M325"), or empty.
+    pub name: String,
+}
+
+/// Reads a receiver's note about the device paired in `slot` (register
+/// 0xB5; only reads). Works while the device is off. Unifying and Nano
+/// receivers have it; others may answer with an error.
+pub fn paired(t: &mut dyn Transport, slot: u8, timeout: Duration) -> Result<Paired, Error> {
+    let info = receiver_info(t, 0x20 + slot - 1, timeout)?;
+    let name = receiver_info(t, 0x40 + slot - 1, timeout)
+        .map(|n| {
+            let len = usize::from(n[1]).min(14);
+            String::from_utf8_lossy(&n[2..2 + len])
+                .chars()
+                .filter(|c| !c.is_control() && *c != char::REPLACEMENT_CHARACTER)
+                .collect::<String>()
+                .trim()
+                .to_string()
+        })
+        .unwrap_or_default();
+    Ok(Paired {
+        product_id: be16(info[3], info[4]),
+        kind: match info[7] & 0x0F {
+            1 => 0,
+            2 => 3,
+            8 => 5,
+            9 => 4,
+            _ => 0xFF,
+        },
+        name,
+    })
+}
+
+/// Part `part` of a receiver's register 0xB5 (a long answer).
+fn receiver_info(t: &mut dyn Transport, part: u8, timeout: Duration) -> Result<[u8; 16], Error> {
+    t.write(&[REPORT_SHORT, DIRECT, 0x83, 0xB5, part, 0, 0])
+        .map_err(Error::Io)?;
+    let deadline = Instant::now() + timeout;
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let Some(r) = (if left.is_zero() {
+            None
+        } else {
+            t.read(left).map_err(Error::Io)?
+        }) else {
+            return Err(Error::Timeout);
+        };
+        if r.len() >= 7 && r[1] == DIRECT && r[2] == 0x8F && r[3] == 0x83 && r[4] == 0xB5 {
+            return Err(Error::Receiver(r[5]));
+        }
+        if r.len() >= LONG_LEN && r[1] == DIRECT && r[2] == 0x83 && r[3] == 0xB5 && r[4] == part {
+            let mut out = [0u8; 16];
+            out.copy_from_slice(&r[4..LONG_LEN]);
+            return Ok(out);
+        }
+    }
+}
+
+/// Whether an error means a device is paired there but can't be reached now
+/// (asleep, switched off, or its receiver was only just plugged in), rather
+/// than that nothing is paired there.
+pub fn unreachable(e: &Error) -> bool {
+    // 4 connection failed, 7 busy, 9 the device didn't answer the receiver.
+    matches!(e, Error::Timeout | Error::Receiver(4 | 7 | 9))
+}
+
 /// Asks a receiver to announce when its wireless devices connect or wake
 /// up (register 0x00, "wireless" flag), keeping any flags already set.
 pub fn enable_wireless_notifications(
@@ -1290,6 +1364,55 @@ mod tests {
         assert!(reconnected(&report, 1, 7));
         assert!(!reconnected(&report, 2, 7));
         assert!(!reconnected(&[REPORT_LONG, 1, 7, SW_ID, 0, 0, 0], 1, 7));
+    }
+
+    /// A receiver with an M325 paired in slot 2.
+    struct PairedReceiver(std::collections::VecDeque<Vec<u8>>);
+
+    impl Transport for PairedReceiver {
+        fn write(&mut self, m: &[u8]) -> Result<(), String> {
+            assert_eq!(m[..4], [REPORT_SHORT, 0xFF, 0x83, 0xB5], "only reads");
+            let mut r = vec![REPORT_LONG, 0xFF, 0x83, 0xB5, m[4]];
+            match m[4] {
+                0x21 => r.extend([0x07, 0x08, 0x40, 0x0A, 0x04, 0x02, 0x02]),
+                0x41 => r.extend(b"\x04M325"),
+                _ => r = vec![REPORT_SHORT, 0xFF, 0x8F, 0x83, 0xB5, 0x03, 0],
+            }
+            if r[0] == REPORT_LONG {
+                r.resize(LONG_LEN, 0);
+            }
+            // Something else arrives first.
+            self.0
+                .push_back(vec![REPORT_SHORT, 2, 0x41, 0x04, 0x01, 0x0A, 0x40]);
+            self.0.push_back(r);
+            Ok(())
+        }
+
+        fn read(&mut self, _: Duration) -> Result<Option<Vec<u8>>, String> {
+            Ok(self.0.pop_front())
+        }
+    }
+
+    #[test]
+    fn receivers_name_their_paired_devices() {
+        let mut t = PairedReceiver(std::collections::VecDeque::new());
+        let ms = Duration::from_millis(50);
+        assert_eq!(
+            paired(&mut t, 2, ms),
+            Ok(Paired {
+                product_id: 0x400A,
+                kind: 3,
+                name: "M325".into()
+            })
+        );
+        assert_eq!(paired(&mut t, 1, ms), Err(Error::Receiver(3)));
+    }
+
+    #[test]
+    fn unreachable_is_not_empty() {
+        assert!(unreachable(&Error::Timeout));
+        assert!(unreachable(&Error::Receiver(9)));
+        assert!(!unreachable(&Error::Receiver(8)), "nothing paired there");
     }
 
     #[test]

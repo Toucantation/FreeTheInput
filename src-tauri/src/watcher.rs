@@ -241,6 +241,11 @@ fn run(app: AppHandle) {
                 notify(&app);
             }
             usb = Some(now);
+            // A receiver is listed before its mouse has linked up to it: ask
+            // again a few times, until it answers.
+            if logitech::recheck(&app.state::<AppState>().sources.logitech) {
+                notify(&app);
+            }
         } else {
             usb = None;
         }
