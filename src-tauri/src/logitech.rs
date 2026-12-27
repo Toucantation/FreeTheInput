@@ -184,7 +184,6 @@ pub struct Found {
     /// Battery feature and its index, on wireless devices.
     pub battery: Option<(hidpp::BatteryFeature, u8)>,
     /// The device's own product id, when it's behind a receiver that says.
-    /// Only looked up for simple devices.
     pub own_id: Option<u16>,
 }
 
@@ -538,8 +537,16 @@ fn probe_slot(
         status_index,
         gkeys,
         battery,
-        own_id: None,
+        own_id: if iface.receiver {
+            own_id(hidpp::paired(t, slot, PROBE_TIMEOUT).ok().as_ref())
+        } else {
+            None
+        },
     }))
+}
+
+fn own_id(paired: Option<&hidpp::Paired>) -> Option<u16> {
+    paired.map(|p| p.product_id).filter(|id| *id != 0)
 }
 
 /// A device's name, kind and battery feature, as it says itself.
@@ -576,7 +583,7 @@ fn simple(t: &mut HidTransport, iface: &Interface, slot: u8, said: Option<Said>)
         status_index: None,
         gkeys: None,
         battery,
-        own_id: paired.map(|p| p.product_id).filter(|id| *id != 0),
+        own_id: own_id(paired.as_ref()),
     };
     (found.is_mouse() || found.is_keyboard()).then_some(found)
 }

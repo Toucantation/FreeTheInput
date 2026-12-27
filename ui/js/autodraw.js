@@ -76,7 +76,10 @@ function inTime(answer, seconds = 45) {
 const now = () => Math.round(Date.now() / 1000);
 
 /** Words that don't say which mouse it is. */
-const NOISE = new Set(['gaming', 'mouse', 'wireless', 'wired', 'usb', 'receiver', 'with', 'w', 'the', 'edition', 'optical', 'hid', 'device', 'compliant', 'composite', '2', '4g', 'dongle', 'keyboard', 'and']);
+const NOISE = new Set(['gaming', 'mouse', 'wireless', 'wired', 'usb', 'receiver', 'with', 'w', 'the', 'edition', 'optical', 'hid', 'device', 'compliant', 'composite', '2', '4g', 'dongle', 'keyboard', 'and',
+  // Makers of the chips in no-name mice and their receivers, and what's in
+  // company names: many different mice say only this.
+  'sino', 'wealth', 'sinowealth', 'mosart', 'semi', 'semiconductor', 'pixart', 'imaging', 'compx', 'holtek', 'telink', 'instant', 'areson', 'yichip', 'beken', 'nordic', 'sigmachip', 'shenzhen', 'technology', 'tech', 'electronics', 'electronic', 'co', 'ltd', 'inc', 'corp', 'corporation', 'company', 'limited', 'micro', 'microelectronics']);
 
 /**
  * Whether a name says which mouse it is ("Razer Viper V3 Pro", "G903"),

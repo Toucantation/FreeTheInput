@@ -6,6 +6,8 @@
 // Piper doesn't have; some of them share a general layout (generic-….svg)
 // with the right number of buttons.
 
+import { deviceKey } from './model.js';
+
 /** @typedef {{name: string, file: string, usbIds: string[]}} MouseModel  A mouse in the list: its name, drawing and USB ids. */
 /** @typedef {{byUsbId: Record<string, string>, byName: Record<string, string>, mice: MouseModel[]}} MouseIndex */
 /** @typedef {Record<string, string>} MousePicks  Models picked by hand (settings.mouseModels): a mouse's key (pickKey) to a model's name. */
@@ -68,12 +70,19 @@ export function whenLoaded(fn) {
   onReady = fn;
 }
 
+/** Unifying and Lightspeed receivers the list has under one mouse. */
+const SHARED_RECEIVERS = ['046d:c52b', '046d:c541'];
+
 function loadIndex() {
   if (!indexLoading) {
     const own = fetch('assets/mice/own.json').then((r) => r.json()).catch(() => ({ mice: [] }));
     indexLoading = Promise.all([fetch('assets/mice/index.json').then((r) => r.json()), own])
       .then(([piper, ours]) => {
         // A mouse in both gets Piper's drawing.
+        // Receivers that come with many different mice say nothing about
+        // which one this is.
+        for (const id of SHARED_RECEIVERS) delete piper.byUsbId[id];
+        for (const m of [...piper.mice, ...ours.mice]) m.usbIds = m.usbIds.filter((/** @type {string} */ id) => !SHARED_RECEIVERS.includes(id));
         /** @type {Record<string, string>} */
         const byUsbId = {};
         for (const m of ours.mice) for (const id of m.usbIds) byUsbId[id] = m.file;
@@ -114,10 +123,10 @@ function words(s) {
 /**
  * What a mouse's picked model is kept under: its USB id (the same however
  * many are plugged in), else its device id.
- * @param {{usbId?: string|null, id: string}} mouse
+ * @param {{usbId?: string|null, id: string, receiverId?: string, name?: string}} mouse
  */
 export function pickKey(mouse) {
-  return (mouse.usbId || mouse.id).toLowerCase();
+  return deviceKey(mouse);
 }
 
 /** Every mouse in the list, or undefined while it loads (onReady is called then). */

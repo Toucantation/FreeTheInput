@@ -78,6 +78,9 @@ pub struct Device {
     /// USB vendor and product id, e.g. "046d:4087" (Map Keybinds picks the
     /// mouse's drawing by it).
     pub usb_id: Option<String>,
+    /// The id of the wireless receiver it's behind, when that's known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub receiver_id: Option<String>,
     /// A wireless device that's asleep: shown as it was, nothing sent to it
     /// until it wakes (moving it wakes it).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -252,6 +255,16 @@ pub fn scan(settings: &AppSettings, state: &SourceState, force: bool) -> DeviceS
             n => format!("{n} more keyboards and mice. Changed keyboard keys work on any keyboard (Windows).{pads}"),
         },
     ));
+
+    // Two receivers of the same kind: their devices would have the same ids.
+    let mut ids: HashMap<String, usize> = HashMap::new();
+    for d in &mut devices {
+        let n = ids.entry(d.id.clone()).or_default();
+        *n += 1;
+        if *n > 1 {
+            d.id = format!("{}-{n}", d.id);
+        }
+    }
 
     // Demo devices only fill in while no real mouse or keyboard is connected.
     if settings.demo_devices {
@@ -476,6 +489,7 @@ fn input_device(d: &inputs::InputDevice) -> Device {
             Vec::new()
         },
         usb_id: Some(format!("{:04x}:{:04x}", d.vendor_id, d.product_id)),
+        receiver_id: None,
         asleep: false,
         recognized: d.known.map(|k| Recognized {
             protocol: k.protocol().into(),
@@ -536,10 +550,17 @@ fn logitech_device(f: &logitech::Found) -> Device {
         source: if simple { "hid" } else { "logitech" }.into(),
         recognized: None,
         extra_keys: Vec::new(),
-        // A simple device's own id, not its receiver's: many different mice
-        // use the same receiver.
-        usb_id: if simple { f.own_id } else { Some(f.product_id) }
-            .map(|id| format!("{:04x}:{id:04x}", logitech::VENDOR_ID)),
+        // Its own id, not its receiver's: many different mice use the same
+        // receiver.
+        usb_id: if f.via_receiver {
+            f.own_id
+        } else {
+            Some(f.product_id)
+        }
+        .map(|id| format!("{:04x}:{id:04x}", logitech::VENDOR_ID)),
+        receiver_id: f
+            .via_receiver
+            .then(|| format!("{:04x}:{:04x}", logitech::VENDOR_ID, f.product_id)),
         asleep: false,
     }
 }
@@ -583,6 +604,7 @@ pub fn demo_mouse() -> Device {
         recognized: None,
         extra_keys: Vec::new(),
         usb_id: None,
+        receiver_id: None,
         asleep: false,
     }
 }
@@ -609,6 +631,7 @@ pub fn demo_keyboard() -> Device {
         recognized: None,
         extra_keys: Vec::new(),
         usb_id: None,
+        receiver_id: None,
         asleep: false,
     }
 }
@@ -703,6 +726,10 @@ mod tests {
             ("Wireless Mouse M325", "hid")
         );
         assert_eq!(d.usb_id.as_deref(), Some("046d:400a"));
+        assert_eq!(d.receiver_id.as_deref(), Some("046d:c52b"));
+        // A receiver that doesn't say: never taken for the receiver itself.
+        let unsaid = logitech_device(&logitech::Found { own_id: None, ..f });
+        assert_eq!(unsaid.usb_id, None);
         assert!(!d.supports_dpi && !d.supports_buttons);
     }
 
