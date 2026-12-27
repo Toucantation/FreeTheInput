@@ -31,6 +31,8 @@ const MAX_PHOTOS = 8;
 const DAY = 24 * 3600;
 /** How often a mouse without an approved sketch is checked again. */
 const CHECK_EVERY = DAY;
+/** After a check that failed (no internet, a search or download error). */
+const RETRY_FAILED = 3600;
 /** After "Not now" or closing the prompt, how long before asking again. */
 const ASK_AGAIN = 7 * DAY;
 
@@ -127,7 +129,10 @@ function needsCheck(ctx, d) {
   if (!file || !(isGeneral(file) || file.startsWith(FOUND))) return false;
   const key = pickKey(d);
   if (status.has(key)) return false;
-  return now() - promptFor(ctx, key).checked > CHECK_EVERY;
+  const p = promptFor(ctx, key);
+  // Checked by a version that didn't note why there's no sketch: once more.
+  if (p.status === 'none' && !p.why && !p.svg && !p.answer) return true;
+  return now() - p.checked > (p.why === 'failed' ? RETRY_FAILED : CHECK_EVERY);
 }
 
 /**
@@ -146,9 +151,9 @@ export async function autodraw(ctx, onPrompt) {
       try {
         await checkOne(ctx, d);
       } catch {
-        // No internet, or the service is down: FreeTheInput carries on as
-        // before, and tries again another day.
-        savePrompt(ctx, pickKey(d), { checked: now() });
+        // No internet, or the service or the search is down: FreeTheInput
+        // carries on as before, and tries again later.
+        savePrompt(ctx, pickKey(d), { checked: now(), why: 'failed' });
       }
     }
     await ctx.commit();
@@ -185,7 +190,7 @@ async function checkOne(ctx, d) {
   const before = promptFor(ctx, key);
   const sk = st.sketch;
   const answer = st.answer && st.answer !== 'none' ? st.answer : before.answer;
-  savePrompt(ctx, key, { device: st.device, sketch: sk ? sk.id : 0, status: sk ? sk.status : 'none', votes: sk ? sk.votes : 0, answer, checked: now() });
+  savePrompt(ctx, key, { device: st.device, sketch: sk ? sk.id : 0, status: sk ? sk.status : 'none', votes: sk ? sk.votes : 0, answer, checked: now(), why: '' });
   const waited = now() - before.answered >= ASK_AGAIN;
   if (sk && sk.status === 'approved' && sk.svg) {
     // 1. Approved: used, for everyone, whatever they answered.
@@ -208,13 +213,16 @@ async function checkOne(ctx, d) {
       ask(ctx, { key, device: d, svg: before.svg, sketch: null, votes: 0, made: true });
       return;
     }
-    if (!st.searchable || !specificName(d.name)) return;
+    if (!st.searchable || !specificName(d.name)) {
+      savePrompt(ctx, key, { why: 'vague' });
+      return;
+    }
     status.set(key, 'finding');
     ctx.rerender();
     try {
-      const svg = await makeSketch(ctx, d);
+      const { svg, why } = await makeSketch(ctx, d);
+      savePrompt(ctx, key, { svg, why });
       if (svg) {
-        savePrompt(ctx, key, { svg });
         ask(ctx, { key, device: d, svg, sketch: null, votes: 0, made: true });
       }
     } finally {
@@ -241,18 +249,23 @@ function dataUrl(blob) {
 }
 
 /**
- * A sketch from the best photo of a mouse found online, or null if none
- * is good enough. Every button it has is placed where mice usually have it.
+ * A sketch from the best photo of a mouse found online, or why there's
+ * none (SketchPrompt.why). Every button it has is placed where mice usually have it.
  * The photos and their addresses are only kept in memory while tracing
  * (Brave's terms: search results aren't stored), never saved or sent.
  * @param {Ctx} ctx
  * @param {Device} d
- * @returns {Promise<string | null>}
+ * @returns {Promise<{svg: string, why: string}>}
  */
 async function makeSketch(ctx, d) {
   /** @type {{t: import('./tracer.js').Trace, score: number} | null} */
   let best = null;
-  for (const urls of (await lookupPhotos(d.name)).slice(0, MAX_PHOTOS)) {
+  const { photos, note } = await lookupPhotos(d.name);
+  if (!photos.length) {
+    const why = { no_good_photo: 'no_photo', rejected: 'rejected', limit_reached: 'limit', 'name too general': 'vague', 'no search key': 'failed' }[note];
+    return { svg: '', why: why || 'no_photo' };
+  }
+  for (const urls of photos.slice(0, MAX_PHOTOS)) {
     for (const url of urls) {
       try {
         const img = new Image();
@@ -268,18 +281,19 @@ async function makeSketch(ctx, d) {
     }
     if (best && best.score >= 0.95) break;
   }
-  if (!best) return null;
+  // Photos were found, but none could be downloaded: tried again later.
+  if (!best) return { svg: '', why: 'failed' };
   if (best.score < GOOD_ENOUGH) {
     // Photos, but none good enough: noted, so nobody's FreeTheInput searches
     // for this mouse again (Toucantation can draw it instead).
     lookupNote(installId(ctx), d.name).catch(() => {});
-    return null;
+    return { svg: '', why: 'no_photo' };
   }
   const buttons = buttonsOf(d);
   const ids = buttons.map((b) => b.id);
   const label = (/** @type {string} */ id, /** @type {string} */ or) => (buttons.find((b) => b.id === id) || { label: or }).label;
   const placed = standardButtons(best.t, buttons.map((b) => ({ id: b.id, n: slotOf(b.id, ids), label: b.label })));
-  return buildDrawing(best.t, { name: d.name, split: 0.42, leftLabel: label('left', 'Left button'), rightLabel: label('right', 'Right button'), placed });
+  return { svg: buildDrawing(best.t, { name: d.name, split: 0.42, leftLabel: label('left', 'Left button'), rightLabel: label('right', 'Right button'), placed }), why: '' };
 }
 
 /**
@@ -350,6 +364,15 @@ export function promptOf(ctx, d) {
   return { key, device: d, svg, sketch: p.sketch || null, votes: p.votes, made: !p.sketch };
 }
 
+/** Why a mouse has the general picture. @type {Record<string, string>} */
+const WHY = {
+  vague: "This is a general picture. The name Windows gives this mouse doesn't say which model it is, so FreeTheInput can't look for a photo of it.",
+  no_photo: "This is a general picture. FreeTheInput looked for a photo of this mouse, but found none clear enough to sketch. It's on FreeTheInput's list to draw.",
+  rejected: "This is a general picture. A sketch of this mouse was turned down in review. It's on FreeTheInput's list to draw.",
+  limit: "This is a general picture. Today's photo searches have run out, so FreeTheInput will look for this mouse another day.",
+  failed: "This is a general picture. FreeTheInput couldn't reach its sketch service or download a photo. It will try again in about an hour.",
+};
+
 /**
  * What the device page says about a mouse's sketch.
  * @param {Ctx} ctx
@@ -358,7 +381,9 @@ export function promptOf(ctx, d) {
 export function sketchStatus(ctx, d) {
   const key = pickKey(d);
   if (status.get(key) === 'finding') return `Making a sketch of your ${d.name}…`;
+  if (status.get(key) === 'asking') return 'A draft sketch is ready: open the Devices page to see it and vote.';
   const p = promptFor(ctx, key);
+  if (WHY[p.why || '']) return WHY[p.why || ''];
   if (!p.device) return '';
   if (p.status === 'approved') return 'Sketch checked and approved.';
   if (p.status === 'draft') return `Draft sketch: ${p.votes} of 3 votes${p.answer === 'good' ? ' (yours included)' : ''}.`;

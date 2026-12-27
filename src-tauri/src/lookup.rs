@@ -141,15 +141,28 @@ pub async fn answer(a: Answer) -> Result<serde_json::Value, String> {
 }
 
 /// Photos of this mouse to trace: for each, its addresses (Brave's copy
-/// first, then the original), only https ones the downloader will take.
-pub async fn photos(name: &str) -> Result<Vec<Vec<String>>, String> {
-    let v = get_json(endpoint("/photos", &clean(name))?).await?;
+/// first, then the original), only https ones the downloader will take; and
+/// the service's note when it has none ("no_good_photo", "limit_reached"...).
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
+pub struct Photos {
+    pub photos: Vec<Vec<String>>,
+    pub note: String,
+}
+
+pub async fn photos(name: &str) -> Result<Photos, String> {
+    Ok(read_photos(
+        &get_json(endpoint("/photos", &clean(name))?).await?,
+    ))
+}
+
+fn read_photos(v: &serde_json::Value) -> Photos {
+    let note = v.get("note").and_then(|n| n.as_str()).unwrap_or_default();
     let list = v
         .get("photos")
         .and_then(|p| p.as_array())
         .cloned()
         .unwrap_or_default();
-    Ok(list
+    let photos = list
         .iter()
         .filter_map(|p| p.as_array())
         .map(|urls| {
@@ -161,7 +174,11 @@ pub async fn photos(name: &str) -> Result<Vec<Vec<String>>, String> {
         })
         .filter(|urls| !urls.is_empty())
         .take(12)
-        .collect())
+        .collect();
+    Photos {
+        photos,
+        note: note.chars().take(40).collect(),
+    }
 }
 
 /// Tells the service none of this mouse's photos was good enough to sketch,
@@ -190,6 +207,19 @@ mod tests {
         assert_eq!(v["sketch"]["svg"], good);
         let v = safe_state(serde_json::json!({ "sketch": null }));
         assert!(v["sketch"].is_null());
+    }
+
+    #[test]
+    fn photos_come_with_the_services_note() {
+        let p = read_photos(&serde_json::json!({ "photos": [], "note": "no_good_photo" }));
+        assert!(p.photos.is_empty());
+        assert_eq!(p.note, "no_good_photo");
+        let p = read_photos(&serde_json::json!({ "photos": [
+            ["https://example.com/a.jpg", "http://example.com/a.jpg"],
+            ["https://127.0.0.1/a.jpg"],
+        ]}));
+        assert_eq!(p.photos, [["https://example.com/a.jpg"]]);
+        assert!(p.note.is_empty());
     }
 
     #[test]

@@ -257,7 +257,7 @@ pub async fn lookup_answer(answer: crate::lookup::Answer) -> Result<serde_json::
 
 /// Photos of this mouse to trace (the sketch service).
 #[tauri::command]
-pub async fn lookup_photos(name: String) -> Result<Vec<Vec<String>>, String> {
+pub async fn lookup_photos(name: String) -> Result<crate::lookup::Photos, String> {
     crate::lookup::photos(&name).await
 }
 

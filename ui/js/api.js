@@ -297,9 +297,9 @@ export async function lookupAvailable() {
   return false;
 }
 
-/** Photos of this mouse to trace: each a list of addresses to try (kept in memory only). @param {string} name @returns {Promise<string[][]>} */
+/** Photos of this mouse to trace: each a list of addresses to try (kept in memory only), and the service's note when it has none. @param {string} name @returns {Promise<{photos: string[][], note: string}>} */
 export async function lookupPhotos(name) {
-  return isDesktop ? invoke('lookup_photos', { name }) : [];
+  return isDesktop ? invoke('lookup_photos', { name }) : { photos: [], note: '' };
 }
 
 /** Tells the sketch service none of this mouse's photos was good enough, so it isn't searched for again. @param {string} install @param {string} name */

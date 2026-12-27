@@ -158,6 +158,9 @@ pub struct SketchPrompt {
     /// A sketch this user's FreeTheInput made and they haven't answered
     /// about ("Not now"): kept, so it isn't searched for and traced again.
     pub svg: String,
+    /// Why there's no sketch, for the device page: "" (there is one, or not
+    /// known), "vague", "no_photo", "rejected", "limit" or "failed".
+    pub why: String,
 }
 
 impl SketchPrompt {
@@ -170,6 +173,12 @@ impl SketchPrompt {
         }
         if !self.svg.is_empty() && !is_safe_drawing(&self.svg) {
             self.svg.clear();
+        }
+        if !known(
+            &self.why,
+            &["", "vague", "no_photo", "rejected", "limit", "failed"],
+        ) {
+            self.why.clear();
         }
         self.votes = self.votes.min(99);
         true
@@ -1221,6 +1230,7 @@ mod tests {
                 checked: 1000,
                 answer: "not_now".into(),
                 svg: "<svg><script/></svg>".into(),
+                why: "<b>odd</b>".into(),
                 ..Default::default()
             },
         );
@@ -1238,7 +1248,7 @@ mod tests {
         );
         assert!(!s.sketch_prompts.contains_key("odd"));
         let kept = &s.sketch_prompts["kept"];
-        assert!(kept.svg.is_empty());
+        assert!(kept.svg.is_empty() && kept.why.is_empty());
         // Saved by an earlier test build with a photo's address: loads, and
         // the address isn't kept (search results aren't stored).
         let older: SketchPrompt =
