@@ -1,31 +1,27 @@
-// Finds a mouse's outline in a photo, for "Make a drawing of your mouse".
-// No libraries: the photo is read from a canvas and worked on as plain
-// arrays, at most WORK pixels on its long side.
+// Finds a mouse's outline in a photo and draws it. No libraries: the photo
+// is read from a canvas and worked on as plain arrays.
 //
-// 1. Background: the colours around the photo's edge (or outside the box
-//    the user drew), so white, dark, gradient and checkered backgrounds all
-//    work.
-// 2. Every pixel gets its distance to the nearest background colour; above
-//    a threshold (picked from the photo, moved by the sensitivity slider)
-//    it may be mouse.
-// 3. Small gaps along the mouse's edge are closed, then the background is
-//    filled in from the edges: whatever it can't reach is mouse, so holes
-//    (a mesh shell) are filled too.
-// 4. The biggest piece is kept, the cable is cut off, the user's brush
-//    strokes are added or taken away, and the edge is smoothed.
-// 5. The edge is walked into a line, which is then moved onto the photo's
-//    real edge, to a fraction of a pixel (refine), and its wobble taken out
-//    while real corners and curves stay (steady). A mouse that is a mirror
-//    image left to right is drawn as one.
+// 1. Where the mouse is, roughly: found by cutout.rs, a small network that
+//    marks the main thing in a photo whatever is behind it. Without it (the
+//    browser preview), by how the colours differ from those round the
+//    photo's edge.
+// 2. The biggest piece is kept, the cable is cut off, and the edge is walked
+//    into a line.
+// 3. The line is moved onto the photo's real edge, to a fraction of a pixel
+//    (refine).
+// 4. It's redrawn as a few clean curves between its real corners (redraw),
+//    so it can't wobble. A mouse that is a mirror image left to right is
+//    drawn as one.
 
 /** Long side of the working copy, in pixels. */
-export const WORK = 560;
+export const WORK = 1000;
+/** The size cutout.rs takes and gives. */
+export const CUT = 320;
 
 /**
  * @typedef {{
  *   sensitivity?: number,            // 0–100, 50 picks the photo's own threshold
- *   box?: [number, number, number, number] | null,  // in working pixels
- *   strokes?: {x: number, y: number, r: number, add: boolean}[],  // in working pixels
+ *   found?: Uint8Array | null,       // cutout.rs's answer: CUT by CUT, 0–255
  * }} TraceOptions
  * cropped: the mouse runs off the photo. sharp: how suddenly the photo
  * changes along the outline (higher: a real edge, not a soft shadow's).
@@ -73,7 +69,7 @@ function medianLine(line, win) {
 
 /**
  * What the background would look like behind every pixel: the colours along
- * the four edges of the photo (or box), cleaned up, and blended across the
+ * the four edges of the photo, cleaned up, and blended across the
  * middle (a Coons patch), so gradient and vignetted backgrounds work.
  * @param {Uint8ClampedArray} px  RGBA
  * @param {number} w
@@ -459,26 +455,29 @@ function blurLine(pts, sigma) {
 
 /**
  * Moves a rough outline onto the photo's own edge. At each point the line
- * looks a little in and out for where the photo changes most sharply from
- * mouse to background; the best way round that doesn't jump about is taken
- * (dynamic programming), so glare, a shadow or a faint stretch doesn't pull
- * it off.
+ * looks a little in and out for where the photo changes most sharply; the
+ * best way round that doesn't jump about is taken (dynamic programming), so
+ * glare, a shadow or a faint stretch doesn't pull it off.
  * @param {Line} rough  Evenly spaced.
- * @param {Float32Array} d  Each pixel's distance to the background colour.
+ * @param {Uint8ClampedArray} rgb  The photo, RGBA.
+ * @param {Float32Array} sure  How much each pixel is mouse rather than
+ *   background, any scale: only a change that goes the same way as this counts.
  * @param {number} w
  * @param {number} h
  * @param {number} reach  How far to look, in pixels.
- * @param {(p: [number, number]) => boolean} fixed  Points to leave alone.
  * @returns {Line}
  */
-function refine(rough, d, w, h, reach, fixed) {
+function refine(rough, rgb, sure, w, h, reach) {
   const n = rough.length;
   const STEP = 0.5;
   const half = Math.round(reach / STEP), K = 2 * half + 1;
-  const at = (/** @type {number} */ x, /** @type {number} */ y) => {
+  /** Red, green, blue and `sure` between pixels. @param {number} x @param {number} y */
+  const at = (x, y) => {
     const cx = Math.min(w - 1.001, Math.max(0, x)), cy = Math.min(h - 1.001, Math.max(0, y));
     const ix = Math.floor(cx), iy = Math.floor(cy), fx = cx - ix, fy = cy - iy, i = iy * w + ix;
-    return (d[i] * (1 - fx) + d[i + 1] * fx) * (1 - fy) + (d[i + w] * (1 - fx) + d[i + w + 1] * fx) * fy;
+    const mix = (/** @type {ArrayLike<number>} */ a, /** @type {number} */ step, /** @type {number} */ c) =>
+      (a[i * step + c] * (1 - fx) + a[(i + 1) * step + c] * fx) * (1 - fy) + (a[(i + w) * step + c] * (1 - fx) + a[(i + w + 1) * step + c] * fx) * fy;
+    return [mix(rgb, 4, 0), mix(rgb, 4, 1), mix(rgb, 4, 2), mix(sure, 1, 0)];
   };
   // Outwards at each point (the line runs clockwise on screen).
   const out = rough.map((_, i) => {
@@ -491,15 +490,23 @@ function refine(rough, d, w, h, reach, fixed) {
   const peaks = [];
   for (let i = 0; i < n; i++) {
     const [x, y] = rough[i], [nx, ny] = out[i];
-    /** @type {number[]} */
+    /** @type {number[][]} */
     const v = [];
     for (let k = -2; k < K + 2; k++) {
       const o = (k - half) * STEP;
       v.push(at(x + nx * o, y + ny * o));
     }
+    const falls = [];
+    let most = 1e-6;
+    for (let k = 0; k < K; k++) {
+      const f = Math.max(0, v[k][3] + v[k + 1][3] - v[k + 3][3] - v[k + 4][3]);
+      falls.push(f);
+      if (f > most) most = f;
+    }
     let peak = 0;
     for (let k = 0; k < K; k++) {
-      const s = Math.max(0, v[k] + v[k + 1] - v[k + 3] - v[k + 4]);
+      const c = Math.hypot(...[0, 1, 2].map((q) => v[k][q] + v[k + 1][q] - v[k + 3][q] - v[k + 4][q]));
+      const s = c * (falls[k] / most);
       drop[i * K + k] = s;
       if (s > peak) peak = s;
     }
@@ -510,11 +517,10 @@ function refine(rough, d, w, h, reach, fixed) {
   const usual = [...peaks].sort((a, b) => a - b)[n >> 1] || 1;
   const cost = new Float32Array(n * K);
   for (let i = 0; i < n; i++) {
-    const keep = fixed(rough[i]);
     const by = Math.max(peaks[i], usual * 0.35);
     for (let k = 0; k < K; k++) {
       const o = (k - half) / half;
-      cost[i * K + k] = keep ? (k === half ? 0 : 1e6) : 0.25 * o * o - drop[i * K + k] / by;
+      cost[i * K + k] = 0.4 * o * o - drop[i * K + k] / by;
     }
   }
   // Twice round, so the start and the end meet; the middle is used.
@@ -548,33 +554,12 @@ function refine(rough, d, w, h, reach, fixed) {
 }
 
 /**
- * Takes the wobble out of an outline. It's smoothed a little and a lot:
- * where the two agree to within `slack` pixels the difference is only
- * wobble, so the very smooth one is used; where they don't there's a real
- * corner or step, and the closer one stays.
- * @param {Line} pts  Evenly spaced.
- * @param {number} little  In points.
- * @param {number} lot  In points.
- * @param {number} slack
- * @returns {Line}
- */
-function steady(pts, little, lot, slack) {
-  const a = blurLine(pts, little), b = blurLine(pts, lot);
-  const real = a.map((p, i) => {
-    const f = Math.min(1, Math.max(0, Math.hypot(p[0] - b[i][0], p[1] - b[i][1]) / slack - 1));
-    return f * f * (3 - 2 * f);
-  });
-  const mix = blurRound(real, lot / 2);
-  return a.map((p, i) => [b[i][0] + (p[0] - b[i][0]) * mix[i], b[i][1] + (p[1] - b[i][1]) * mix[i]]);
-}
-
-/**
  * An outline that's a mirror image of itself left to right, give or take
- * `slack` pixels anywhere, made exactly one (each side the mean of both).
- * Any other is returned as it is.
+ * `slack` pixels anywhere, made exactly one (each side the mean of both),
+ * and its middle. Any other is returned as it is, with no middle.
  * @param {Line} pts  Evenly spaced.
  * @param {number} slack
- * @returns {Line}
+ * @returns {{pts: Line, mid: number | null}}
  */
 function evenSides(pts, slack) {
   const n = pts.length;
@@ -601,12 +586,168 @@ function evenSides(pts, slack) {
       const q = flipped[(i + turn + j + n) % n];
       near = Math.min(near, Math.hypot(pts[i][0] - q[0], pts[i][1] - q[1]));
     }
-    if (near > slack) return pts;
+    if (near > slack) return { pts, mid: null };
   }
-  return pts.map((p, i) => {
-    const q = flipped[(i + turn) % n];
-    return [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+  return {
+    mid,
+    pts: pts.map((p, i) => {
+      const q = flipped[(i + turn) % n];
+      return [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+    }),
+  };
+}
+
+/** @typedef {[number, number]} Pt */
+
+/** @param {Pt} a */
+function unit(a) {
+  const l = Math.hypot(a[0], a[1]) || 1;
+  return /** @type {Pt} */ ([a[0] / l, a[1] / l]);
+}
+
+/**
+ * The fewest smooth curves (cubic Béziers) that stay within `slack` pixels
+ * of a run of points, leaving and arriving in the given directions
+ * (Schneider, "An algorithm for automatically fitting digitized curves").
+ * Where one curve isn't enough it's split where it's furthest off, and both
+ * halves go through that point in the same direction, so there's no kink.
+ * @param {Line} p
+ * @param {Pt} t0  Direction it leaves in.
+ * @param {Pt} t1  Direction it arrives from (pointing back along it).
+ * @param {number} slack
+ * @param {number} span  Points either side that give the direction at a split.
+ * @returns {[Pt, Pt, Pt, Pt][]}
+ */
+function fitCurves(p, t0, t1, slack, span) {
+  const n = p.length, a = p[0], z = p[n - 1];
+  const chord = Math.hypot(z[0] - a[0], z[1] - a[1]);
+  const along = (/** @type {Pt} */ q, /** @type {Pt} */ t, /** @type {number} */ l) => /** @type {Pt} */ ([q[0] + t[0] * l, q[1] + t[1] * l]);
+  if (n < 5) return [[a, along(a, t0, chord / 3), along(z, t1, chord / 3), z]];
+  const u = [0];
+  for (let i = 1; i < n; i++) u.push(u[i - 1] + Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]));
+  const total = u[n - 1] || 1;
+  for (let i = 0; i < n; i++) u[i] /= total;
+  /** @type {[Pt, Pt, Pt, Pt]} */
+  let c = [a, a, z, z];
+  const at = (/** @type {number} */ t) => {
+    const v = 1 - t, b0 = v * v * v, b1 = 3 * t * v * v, b2 = 3 * t * t * v, b3 = t * t * t;
+    return /** @type {Pt} */ ([0, 1].map((k) => b0 * c[0][k] + b1 * c[1][k] + b2 * c[2][k] + b3 * c[3][k]));
+  };
+  let worst = Infinity, far = n >> 1;
+  for (let round = 0; round < 12; round++) {
+    let c00 = 0, c01 = 0, c11 = 0, x0 = 0, x1 = 0;
+    for (let i = 0; i < n; i++) {
+      const t = u[i], v = 1 - t, b1 = 3 * t * v * v, b2 = 3 * t * t * v;
+      const s0 = v * v * v + b1, s3 = b2 + t * t * t;
+      const rx = p[i][0] - a[0] * s0 - z[0] * s3, ry = p[i][1] - a[1] * s0 - z[1] * s3;
+      c00 += b1 * b1;
+      c01 += b1 * b2 * (t0[0] * t1[0] + t0[1] * t1[1]);
+      c11 += b2 * b2;
+      x0 += b1 * (rx * t0[0] + ry * t0[1]);
+      x1 += b2 * (rx * t1[0] + ry * t1[1]);
+    }
+    const det = c00 * c11 - c01 * c01;
+    let l0 = det ? (x0 * c11 - x1 * c01) / det : 0, l1 = det ? (c00 * x1 - c01 * x0) / det : 0;
+    if (!(l0 > chord * 0.02) || !(l1 > chord * 0.02) || l0 > total || l1 > total) l0 = l1 = chord / 3;
+    c = [a, along(a, t0, l0), along(z, t1, l1), z];
+    worst = 0;
+    for (let i = 1; i < n - 1; i++) {
+      const q = at(u[i]);
+      const e = Math.hypot(q[0] - p[i][0], q[1] - p[i][1]);
+      if (e > worst) {
+        worst = e;
+        far = i;
+      }
+    }
+    if (worst <= slack * 0.5 || worst > slack * 12) break;
+    // Better places along the curve for each point (Newton).
+    for (let i = 1; i < n - 1; i++) {
+      const t = u[i], v = 1 - t, q = at(t);
+      const d1 = [0, 1].map((k) => 3 * (v * v * (c[1][k] - c[0][k]) + 2 * t * v * (c[2][k] - c[1][k]) + t * t * (c[3][k] - c[2][k])));
+      const d2 = [0, 1].map((k) => 6 * (v * (c[2][k] - 2 * c[1][k] + c[0][k]) + t * (c[3][k] - 2 * c[2][k] + c[1][k])));
+      const ex = q[0] - p[i][0], ey = q[1] - p[i][1];
+      const den = d1[0] ** 2 + d1[1] ** 2 + ex * d2[0] + ey * d2[1];
+      if (den) u[i] = Math.min(1, Math.max(0, t - (ex * d1[0] + ey * d1[1]) / den));
+    }
+  }
+  if (worst <= slack) return [c];
+  // Not too near an end: a tiny curve there would be a bump.
+  const least = Math.min(n >> 1, Math.max(2, Math.floor(n * 0.15)));
+  far = Math.min(n - 1 - least, Math.max(least, far));
+  const k = Math.min(span, far, n - 1 - far);
+  const dir = unit([p[far + k][0] - p[far - k][0], p[far + k][1] - p[far - k][1]]);
+  return [...fitCurves(p.slice(0, far + 1), t0, [-dir[0], -dir[1]], slack, span), ...fitCurves(p.slice(far), dir, t1, slack, span)];
+}
+
+/**
+ * An outline redrawn as a few smooth curves between its real corners, as
+ * one would with a pen tool, so there's nothing in it to wobble.
+ * @param {Line} pts  Evenly spaced.
+ * @param {number | null} mid  The middle, if it's a mirror image: one half is drawn and flipped.
+ * @param {number} span  Points the direction of the line is judged over.
+ * @param {number} slack  How far off the points a curve may be, in pixels.
+ * @returns {Line}
+ */
+function redraw(pts, mid, span, slack) {
+  const n = pts.length;
+  const get = (/** @type {number} */ i) => pts[((i % n) + n) % n];
+  // Corners: where the line turns more than 38° within a short stretch.
+  const turnAt = pts.map((p, i) => {
+    const a = unit([p[0] - get(i - span)[0], p[1] - get(i - span)[1]]), b = unit([get(i + span)[0] - p[0], get(i + span)[1] - p[1]]);
+    return Math.acos(Math.min(1, Math.max(-1, a[0] * b[0] + a[1] * b[1])));
   });
+  /** @type {number[]} */
+  let stops = [];
+  for (let i = 0; i < n; i++) {
+    if (turnAt[i] < 0.66) continue;
+    let top = true;
+    for (let j = -2 * span; j <= 2 * span && top; j++) if (j && (turnAt[(i + j + n) % n] > turnAt[i] || (turnAt[(i + j + n) % n] === turnAt[i] && j < 0))) top = false;
+    if (top) stops.push(i);
+  }
+  const corner = new Set(stops);
+  let from = 0, count = n;
+  if (mid !== null) {
+    // Top middle to bottom middle, down the right side.
+    let up = 0, down = 0, hi = Infinity, lo = -Infinity;
+    for (let i = 0; i < n; i++) {
+      if (get(i)[0] <= mid && get(i + 1)[0] > mid && get(i)[1] < hi) { hi = get(i)[1]; up = i + 1; }
+      if (get(i)[0] >= mid && get(i + 1)[0] < mid && get(i)[1] > lo) { lo = get(i)[1]; down = i; }
+    }
+    from = up % n;
+    count = (down - from + n) % n;
+    stops = [from, ...stops.map((i) => (i - from + n) % n).filter((i) => i > span && i < count - span).sort((a, b) => a - b).map((i) => (i + from) % n), (from + count) % n];
+  } else {
+    if (!stops.length) stops = [pts.reduce((b, p, i) => (p[1] > pts[b][1] ? i : b), 0)];
+    stops.push(stops[0]);
+  }
+  /** @type {Line} */
+  const out = [];
+  for (let s = 0; s + 1 < stops.length; s++) {
+    const a = stops[s];
+    const len = (stops[s + 1] - a + n) % n || n;
+    /** @type {Line} */
+    const run = [];
+    for (let i = 0; i <= len; i++) run.push([...get(a + i)]);
+    const first = mid !== null && s === 0, last = mid !== null && s + 2 === stops.length;
+    if (first && mid !== null) run[0][0] = mid;
+    if (last && mid !== null) run[len][0] = mid;
+    const k = Math.min(span, len >> 1);
+    const smooth = (/** @type {number} */ i) => unit([get(i + k)[0] - get(i - k)[0], get(i + k)[1] - get(i - k)[1]]);
+    const back = (/** @type {Pt} */ t) => /** @type {Pt} */ ([-t[0], -t[1]]);
+    // Straight across at the middle of a mirror image; at a corner its own
+    // direction on this side; else the same on both sides.
+    const t0 = first ? /** @type {Pt} */ ([1, 0]) : corner.has(a) ? unit([run[k][0] - run[0][0], run[k][1] - run[0][1]]) : smooth(a);
+    const t1 = last ? /** @type {Pt} */ ([1, 0]) : corner.has(stops[s + 1]) ? unit([run[len - k][0] - run[len][0], run[len - k][1] - run[len][1]]) : back(smooth(stops[s + 1]));
+    for (const c of fitCurves(run, t0, t1, slack, span)) {
+      for (let i = 0; i < 40; i++) {
+        const t = i / 40, v = 1 - t;
+        out.push(/** @type {Pt} */ ([0, 1].map((q) => v * v * v * c[0][q] + 3 * t * v * v * c[1][q] + 3 * t * t * v * c[2][q] + t * t * t * c[3][q])));
+      }
+    }
+    if (last) out.push(run[len]);
+  }
+  if (mid !== null) for (let i = out.length - 2; i > 0; i--) out.push([2 * mid - out[i][0], out[i][1]]);
+  return out;
 }
 
 /**
@@ -656,25 +797,17 @@ function filled(pts, w, h) {
 }
 
 /**
- * The mouse's outline in a working copy of a photo.
+ * Where the mouse is, by colour: what differs from the background or has a
+ * sharp edge, with the holes filled.
  * @param {{w: number, h: number, rgb: Uint8ClampedArray}} photo
- * @param {TraceOptions} [opts]
- * @returns {Trace}
+ * @param {Float32Array} d  Each pixel's distance to the background colour.
+ * @param {number} sensitivity
+ * @returns {Uint8Array}
  */
-export function trace(photo, opts = {}) {
-  const { w, h, rgb } = photo;
-  const box = opts.box || [0, 0, w, h];
-  const [bx0, by0, bx1, by1] = box.map((v, i) => Math.round(Math.max(0, Math.min(i % 2 ? h : w, v))));
-  const bg = backgroundModel(rgb, w, h, [bx0, by0, bx1, by1]);
-  // Distance to the background behind each pixel.
-  const d = new Float32Array(w * h);
-  for (let i = 0, p = 0; i < w * h; i++, p += 4) {
-    const dr = rgb[p] - bg[i * 3], dg = rgb[p + 1] - bg[i * 3 + 1], db = rgb[p + 2] - bg[i * 3 + 2];
-    d[i] = Math.sqrt(dr * dr + dg * dg + db * db);
-  }
+function byColour({ w, h, rgb }, d, sensitivity) {
   // Threshold: the photo's own (Otsu), moved by the slider (50 = as is;
   // higher picks up fainter edges).
-  const sens = opts.sensitivity ?? 50;
+  const sens = sensitivity;
   const t = Math.max(6, otsu(d) * Math.pow(2, (50 - sens) / 35) * 0.6);
   // Edges: how sharply brightness changes (Sobel), so a dark mouse on a
   // dark background is still found by its rim.
@@ -694,9 +827,9 @@ export function trace(photo, opts = {}) {
   {
     const ring = [];
     const m = Math.max(3, Math.round(Math.max(w, h) / 60));
-    for (let y = Math.max(1, by0); y < Math.min(h - 1, by1); y++) {
-      for (let x = Math.max(1, bx0); x < Math.min(w - 1, bx1); x++) {
-        if (x - bx0 < m || bx1 - x <= m || y - by0 < m || by1 - y <= m) ring.push(grad[y * w + x]);
+    for (let y = 1; y < h - 1; y++) {
+      for (let x = 1; x < w - 1; x++) {
+        if (x < m || w - x <= m || y < m || h - y <= m) ring.push(grad[y * w + x]);
       }
     }
     ring.sort((a, b) => a - b);
@@ -705,13 +838,12 @@ export function trace(photo, opts = {}) {
   /** @type {Uint8Array} */
   let fg = new Uint8Array(w * h);
   for (let i = 0; i < w * h; i++) {
-    const x = i % w, y = (i - x) / w;
-    fg[i] = (d[i] > t || grad[i] > tg) && x >= bx0 && x < bx1 && y >= by0 && y < by1 ? 1 : 0;
+    fg[i] = d[i] > t || grad[i] > tg ? 1 : 0;
   }
   // Close small gaps on the edge, so the fill can't leak in.
   const r = Math.max(2, Math.round(Math.max(w, h) / 110));
   fg = morph(fg, w, h, r, true);
-  // Fill the background in from the edges of the box.
+  // Fill the background in from the photo's edges.
   const bgm = new Uint8Array(w * h);
   const stack = new Int32Array(w * h);
   let top = 0;
@@ -723,10 +855,6 @@ export function trace(photo, opts = {}) {
   };
   for (let x = 0; x < w; x++) { push(x); push((h - 1) * w + x); }
   for (let y = 0; y < h; y++) { push(y * w); push(y * w + w - 1); }
-  for (let i = 0; i < w * h; i++) {
-    const x = i % w, y = (i - x) / w;
-    if (x < bx0 || x >= bx1 || y < by0 || y >= by1) push(i);
-  }
   while (top) {
     const p = stack[--top];
     const x = p % w, y = (p - x) / w;
@@ -739,24 +867,79 @@ export function trace(photo, opts = {}) {
   let m = new Uint8Array(w * h);
   for (let i = 0; i < w * h; i++) m[i] = bgm[i] ? 0 : 1;
   m = morph(m, w, h, r, false);
+  return m;
+}
+
+/**
+ * cutout.rs's small answer, spread over the photo.
+ * @param {Uint8Array} found
+ * @param {number} w
+ * @param {number} h
+ */
+function spread(found, w, h) {
+  const m = new Float32Array(w * h);
+  const place = (/** @type {number} */ i, /** @type {number} */ n) => {
+    const p = Math.min(CUT - 1, Math.max(0, ((i + 0.5) * CUT) / n - 0.5)), a = Math.floor(p);
+    return [a, Math.min(CUT - 1, a + 1), p - a];
+  };
+  for (let y = 0; y < h; y++) {
+    const [y0, y1, fy] = place(y, h);
+    for (let x = 0; x < w; x++) {
+      const [x0, x1, fx] = place(x, w);
+      const top = found[y0 * CUT + x0] * (1 - fx) + found[y0 * CUT + x1] * fx;
+      const low = found[y1 * CUT + x0] * (1 - fx) + found[y1 * CUT + x1] * fx;
+      m[y * w + x] = top * (1 - fy) + low * fy;
+    }
+  }
+  return m;
+}
+
+/**
+ * Takes off what's left of a cable at the top: anything there much thinner
+ * than a button.
+ * @param {Uint8Array} m
+ * @param {number} w
+ * @param {number} h
+ */
+function noStub(m, w, h) {
+  let y0 = -1, y1 = 0;
+  for (let i = 0; i < w * h; i++) {
+    if (!m[i]) continue;
+    y1 = Math.floor(i / w);
+    if (y0 < 0) y0 = y1;
+  }
+  const tall = y1 - y0, r = Math.round(tall * 0.035);
+  const open = morph(morph(m, w, h, r, false), w, h, r, true);
+  return m.map((v, i) => (i < (y0 + tall * 0.2) * w ? open[i] : v));
+}
+
+/**
+ * The mouse's outline in a working copy of a photo.
+ * @param {{w: number, h: number, rgb: Uint8ClampedArray}} photo
+ * @param {TraceOptions} [opts]
+ * @returns {Trace}
+ */
+export function trace(photo, opts = {}) {
+  const { w, h, rgb } = photo;
+  const bg = backgroundModel(rgb, w, h, [0, 0, w, h]);
+  // Distance to the background behind each pixel.
+  const d = new Float32Array(w * h);
+  for (let i = 0, p = 0; i < w * h; i++, p += 4) {
+    const dr = rgb[p] - bg[i * 3], dg = rgb[p + 1] - bg[i * 3 + 1], db = rgb[p + 2] - bg[i * 3 + 2];
+    d[i] = Math.sqrt(dr * dr + dg * dg + db * db);
+  }
+  const sure = opts.found ? spread(opts.found, w, h) : d;
+  /** @type {Uint8Array} */
+  let m = opts.found ? Uint8Array.from(sure, (v) => (v > 127 ? 1 : 0)) : byColour(photo, d, opts.sensitivity ?? 50);
   m = biggest(m, w, h);
   cutCable(m, w, h);
   {
     // Round off spikes and notches (glare, texture, a grainy background).
-    const r0 = Math.max(2, Math.round(Math.max(w, h) / 55));
-    m = majority(majority(m, w, h, r0), w, h, r0);
+    const r0 = Math.max(2, Math.round(Math.max(w, h) / 110));
+    m = majority(m, w, h, r0);
     m = biggest(m, w, h);
   }
-  for (const s of opts.strokes || []) {
-    const rr = s.r * s.r;
-    for (let y = Math.max(0, Math.floor(s.y - s.r)); y <= Math.min(h - 1, Math.ceil(s.y + s.r)); y++) {
-      for (let x = Math.max(0, Math.floor(s.x - s.r)); x <= Math.min(w - 1, Math.ceil(s.x + s.r)); x++) {
-        if ((x - s.x) ** 2 + (y - s.y) ** 2 <= rr) m[y * w + x] = s.add ? 1 : 0;
-      }
-    }
-  }
-  // Smooth the brush's edges a little too.
-  if ((opts.strokes || []).length) m = majority(m, w, h, 2);
+  m = noStub(m, w, h);
   m = biggest(m, w, h);
   // Before the line is moved: a mouse cut off by the photo's edge.
   let cropped = false;
@@ -773,14 +956,12 @@ export function trace(photo, opts = {}) {
     // About a point a pixel, never fewer than a small photo needs.
     const n = Math.max(400, Math.round(lengthOf(outline)));
     const per = n / lengthOf(outline);
-    const strokes = opts.strokes || [];
     const reach = Math.max(3, tall * 0.03);
     const rough = evenly(blurLine(evenly(outline, n), Math.max(2, tall * 0.012 * per)), n);
-    // What the user brushed stays where they put it.
-    const fixed = (/** @type {[number, number]} */ p) => strokes.some((q) => Math.hypot(p[0] - q.x, p[1] - q.y) < q.r + 2);
-    outline = evenly(refine(rough, d, w, h, reach, fixed), n);
-    outline = evenly(steady(outline, Math.max(2, tall * 0.01 * per), tall * 0.05 * per, tall * 0.006), n);
-    if (!strokes.length) outline = evenly(evenSides(outline, tall * 0.02), n);
+    outline = evenly(refine(rough, rgb, sure, w, h, reach), n);
+    outline = evenly(blurLine(outline, Math.max(2, tall * 0.006 * per)), n);
+    const even = evenSides(outline, tall * 0.02);
+    outline = evenly(redraw(even.pts, even.mid, Math.max(4, Math.round(tall * 0.03 * per)), tall * 0.006), n);
     m = filled(outline, w, h);
     const near = (/** @type {number} */ x, /** @type {number} */ y) => d[Math.min(h - 1, Math.max(0, Math.round(y))) * w + Math.min(w - 1, Math.max(0, Math.round(x)))];
     const o = 2;
@@ -809,7 +990,7 @@ export function trace(photo, opts = {}) {
 // where they were placed, and a labelled line to each button.
 
 /** In every drawing's description; changed when outlines get better, so drafts nobody has voted on are made again. */
-export const TRACER = 'tracer 2';
+export const TRACER = 'tracer 3';
 const STROKE = '#e7eaf0';
 const FILL = '#151a24';
 const LINE = '#3a4356';
@@ -824,7 +1005,8 @@ const SPACING = 40;
  * @typedef {{n: number, label: string, rect: [number, number, number, number], shape?: 'box' | 'oval' | 'path', pts?: [number, number][], rot?: number, panel?: boolean}} PlacedButton  A button placed on the photo (working pixels): a box, an oval in the box, or a shape drawn round it.
  * @typedef {{
  *   name: string,
- *   split: number,          // where the left and right buttons end, 0–1 down the mouse
+ *   split: number,          // where the left and right buttons end, 0–1 down the mouse, in the middle
+ *   slope?: number,         // how far that line drops per pixel outwards (0: level)
  *   gap?: [number, number] | null,  // the gap between them (x from–to); default: the wheel, else the middle
  *   leftLabel: string,
  *   rightLabel: string,
@@ -892,7 +1074,10 @@ export function buildDrawing(t, o) {
     }
     if (count < 30) continue;
     // Cut from the outline itself, so it lies exactly on the body's edge.
-    const line = cut(cut(outline, 1, splitY, -1), 0, n ? gap[1] : gap[0], n ? 1 : -1);
+    const half = cut(outline, 0, n ? gap[1] : gap[0], n ? 1 : -1);
+    // A slanting line is cut level on the shape sheared to match.
+    const drop = (/** @type {number} */ x) => (o.slope || 0) * Math.abs(x - (bx0 + bx1) / 2);
+    const line = cut(half.map((p) => /** @type {Pt} */ ([p[0], p[1] - drop(p[0])])), 1, splitY, -1).map((p) => /** @type {Pt} */ ([p[0], p[1] + drop(p[0])]));
     if (line.length < 3) continue;
     shapes.splice(1, 0, `<path id="button${n}" d="${pathD(line)}" ${st}/>`);
     const [ax, ay] = tf(sx / count, sy / count);
@@ -982,6 +1167,122 @@ export function buildDrawing(t, o) {
 }
 
 /**
+ * How deep the deepest bay in an outline goes, as a part of its height:
+ * from the straight line across its mouth. Mice have shallow ones (the gap
+ * by the wheel, a thumb rest); a deep one is where part of the mouse looked
+ * like the background.
+ * @param {Line} pts
+ */
+function deepestBay(pts) {
+  // The outline's hull (Andrew's monotone chain).
+  const p = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const turn = (/** @type {Pt} */ o, /** @type {Pt} */ a, /** @type {Pt} */ b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const half = (/** @type {Line} */ q) => {
+    /** @type {Line} */
+    const h = [];
+    for (const x of q) {
+      while (h.length > 1 && turn(h[h.length - 2], h[h.length - 1], x) <= 0) h.pop();
+      h.push(x);
+    }
+    return h.slice(0, -1);
+  };
+  const hull = [...half(p), ...half(p.reverse())];
+  const ys = pts.map((q) => q[1]);
+  let deep = 0;
+  for (const q of pts) {
+    let near = Infinity;
+    hull.forEach((a, i) => {
+      const b = hull[(i + 1) % hull.length];
+      near = Math.min(near, Math.abs(turn(a, b, q)) / (Math.hypot(b[0] - a[0], b[1] - a[1]) || 1));
+    });
+    if (near > deep) deep = near;
+  }
+  return deep / (Math.max(...ys) - Math.min(...ys) || 1);
+}
+
+/**
+ * How alike two mice's outlines are, 0–1: the area they share when both are
+ * made the same height and put on top of each other.
+ * @param {Trace} a
+ * @param {Trace} b
+ */
+export function alike(a, b) {
+  const H = 120, W = 120;
+  const small = (/** @type {Trace} */ t) => {
+    const [x0, y0, x1, y1] = t.bounds;
+    const s = (y1 - y0) / H, mid = (x0 + x1) / 2;
+    const m = new Uint8Array(W * H);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const px = Math.round(mid + (x - W / 2) * s), py = Math.round(y0 + (y + 0.5) * s);
+        m[y * W + x] = px >= 0 && px < t.w && py < t.h ? t.mask[py * t.w + px] : 0;
+      }
+    }
+    return m;
+  };
+  const p = small(a), q = small(b);
+  let both = 0, either = 0;
+  for (let i = 0; i < p.length; i++) {
+    both += p[i] & q[i];
+    either += p[i] | q[i];
+  }
+  return either ? both / either : 0;
+}
+
+/**
+ * The line where the left and right buttons end, looked for in the photo:
+ * a thin line across both halves, level or slanting the same way on each
+ * (a V). Null when none stands out.
+ * @param {{w: number, h: number, rgb: Uint8ClampedArray}} photo
+ * @param {Trace} t
+ * @returns {{split: number, slope: number} | null}  slope: how far it drops per pixel outwards.
+ */
+export function findSplit(photo, t) {
+  const { w, h, rgb } = photo;
+  const [x0, y0, x1, y1] = t.bounds;
+  const bw = x1 - x0, bh = y1 - y0, mid = (x0 + x1) / 2;
+  const lum = (/** @type {number} */ x, /** @type {number} */ y) => {
+    const i = (Math.min(h - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x))) * 4;
+    return 0.299 * rgb[i] + 0.587 * rgb[i + 1] + 0.114 * rgb[i + 2];
+  };
+  const r = Math.max(2, Math.round(bh / 130));
+  // How much a pixel is a thin line, darker or lighter than above and below.
+  const line = new Float32Array(w * h);
+  for (let y = Math.round(y0 + bh * 0.2); y < y0 + bh * 0.75; y++) {
+    for (let x = x0; x <= x1; x++) {
+      const c = (lum(x, y - 1) + lum(x, y) + lum(x, y + 1)) / 3;
+      const up = (lum(x, y - r - 1) + lum(x, y - r - 2)) / 2, down = (lum(x, y + r + 1) + lum(x, y + r + 2)) / 2;
+      const v = Math.min(up - c, down - c), u = Math.min(c - up, c - down);
+      line[y * w + x] = Math.min(12, Math.max(0, v, u));
+    }
+  }
+  /** @type {{v: number, split: number, slope: number}[]} */
+  const all = [];
+  for (let slope = -0.7; slope <= 0.71; slope += 0.05) {
+    for (let y = y0 + bh * 0.3; y < y0 + bh * 0.62; y += 1) {
+      const side = [0, 0];
+      let n = 0;
+      for (let o = bw * 0.12; o < bw * 0.36; o += 2) {
+        const yy = Math.round(y + slope * o);
+        if (yy < y0 + bh * 0.22 || yy > y0 + bh * 0.72) continue;
+        n++;
+        // A line bends a little: the best within a pixel or two.
+        for (const k of [0, 1]) {
+          const x = Math.round(mid + (k ? o : -o));
+          side[k] += Math.max(line[(yy - 1) * w + x], line[yy * w + x], line[(yy + 1) * w + x]);
+        }
+      }
+      // Both halves must have it.
+      if (n > bw * 0.09) all.push({ v: Math.min(side[0], side[1]) / n, split: (y - y0) / bh, slope });
+    }
+  }
+  if (!all.length) return null;
+  const best = all.reduce((a, b) => (b.v > a.v ? b : a));
+  const usual = all.map((a) => a.v).sort((a, b) => a - b)[Math.floor(all.length * 0.9)];
+  return best.v > 2.5 && best.v > usual * 2 ? { split: best.split, slope: best.slope } : null;
+}
+
+/**
  * How good a photo is for a drawing, 0–1: one mouse seen from straight
  * above, whole, on a plain background. Top-down photos of mice are taller
  * than wide and close to mirror images left to right; side and angled shots
@@ -995,6 +1296,8 @@ export function scorePhoto(t) {
   let area = 0;
   for (const v of mask) area += v;
   if (area < 200 || bw < 10 || bh < 10) return 0;
+  // Part of the mouse is missing.
+  if (deepestBay(t.outline) > 0.13) return 0;
   // Mirror image: the mask against itself flipped about its middle.
   let both = 0, either = 0;
   for (let y = y0; y <= y1; y++) {
@@ -1005,21 +1308,22 @@ export function scorePhoto(t) {
     }
   }
   const mirror = either ? both / either : 0;
-  // Taller than wide, about 1.4–2.2 times (or lying on its side).
-  const ratio = Math.max(bh / bw, bw / bh);
+  // Taller than wide, about 1.4–2.2 times. Anything else is lying on its
+  // side, seen from the side, or several mice: never used.
+  const ratio = bh / bw;
+  if (ratio < 1.2) return 0;
   const shape = ratio < 1.15 ? 0 : ratio < 1.4 ? (ratio - 1.15) / 0.25 : ratio <= 2.3 ? 1 : Math.max(0, 1 - (ratio - 2.3) / 0.7);
-  const upright = bh >= bw ? 1 : 0.6;
   // Touching the photo's edge: cut off.
   const edge = t.cropped ? 0 : 1;
   // Fills a fair part of the photo, and fills its own box (not a thin wisp).
   const frac = area / (w * h);
   const size = frac < 0.04 ? frac / 0.04 : frac > 0.8 ? 0 : 1;
   const solid = Math.min(1, area / (bw * bh) / 0.6);
-  return Math.round(100 * (0.35 * mirror + 0.25 * shape * upright + 0.2 * edge + 0.1 * size + 0.1 * solid)) / 100;
+  return Math.round(100 * (0.35 * mirror + 0.25 * shape + 0.2 * edge + 0.1 * size + 0.1 * solid)) / 100;
 }
 
 /**
- * The outline of a mouse nobody is adjusting by hand. A soft shadow round
+ * The outline by colour alone, when cutout.rs isn't there. A soft shadow round
  * the mouse is taken for part of it at the usual sensitivity, so lower ones
  * are tried too, and the outline lying on the sharpest edge is used, as
  * long as it's still a whole mouse.
@@ -1075,10 +1379,10 @@ export function standardButtons(t, buttons) {
     if (p) out.push(p);
   };
   add('middle', (b) => {
-    const r = row(y0 + bh * 0.17);
+    const r = row(y0 + bh * 0.2);
     if (!r) return null;
     const hw = bw * 0.045, hh = bh * 0.08;
-    const cy = y0 + bh * 0.17;
+    const cy = y0 + bh * 0.2;
     return { n: b.n, label: b.label, rect: [r.mid - hw, cy - hh, r.mid + hw, cy + hh], shape: 'box' };
   });
   for (const [id, at] of /** @type {[string, number][]} */ ([['side_front', 0.36], ['side_back', 0.49]])) {

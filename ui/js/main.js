@@ -13,7 +13,6 @@ import { keybindsView } from './views/keybinds.js';
 import { macrosView } from './views/macros.js';
 import { forgetUpdateStatus, settingsView } from './views/settings.js';
 import { aboutView } from './views/about.js';
-import { sketchView } from './views/sketch.js';
 import { deviceView } from './views/device.js';
 import { addView } from './views/add.js';
 import { useFoundDrawings, useOwnDrawings } from './mouseart.js';
@@ -59,7 +58,6 @@ const ROUTES = [
   { pattern: /^\/profile\/([^/]+)\/dpi$/, keys: ['id'], view: dpiView },
   { pattern: /^\/profile\/([^/]+)\/keybinds$/, keys: ['id'], view: keybindsView },
   { pattern: /^\/profile\/([^/]+)\/macros$/, keys: ['id'], view: macrosView },
-  { pattern: /^\/sketch$/, keys: [], view: sketchView },
   { pattern: /^\/device\/([^/]+)$/, keys: ['device'], view: deviceView },
   { pattern: /^\/add\/(mouse|keyboard|controller)$/, keys: ['kind'], view: addView },
   { pattern: /^\/settings$/, keys: [], view: settingsView },

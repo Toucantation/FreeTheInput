@@ -1,7 +1,6 @@
-//! Photos dragged in from a browser for "Make a drawing of your mouse": the
-//! browser hands over the image's address, and this downloads it. Only
-//! addresses on the internet (not this computer or the local network), only
-//! image files, at most MAX_BYTES.
+//! Downloads photos of mice found online, for FreeTheInput to sketch from
+//! (ui/js/autodraw.js). Only addresses on the internet (not this computer or
+//! the local network), only image files, at most MAX_BYTES.
 
 use std::net::IpAddr;
 use std::time::Duration;
@@ -78,7 +77,7 @@ pub fn tls_ready() {
 /// Downloads a photo.
 pub async fn fetch(url: &str) -> Result<Vec<u8>, String> {
     if !allowed(url) {
-        return Err("That address can't be used: drag the picture itself from a web page.".into());
+        return Err("That address can't be used.".into());
     }
     tls_ready();
     let client = reqwest::Client::builder()
@@ -117,7 +116,7 @@ pub async fn fetch(url: &str) -> Result<Vec<u8>, String> {
         out.extend_from_slice(&chunk);
     }
     if !is_image(&out) {
-        return Err("That isn't a picture FreeTheInput can read. Try another, or save it and choose the file.".into());
+        return Err("That isn't a picture FreeTheInput can read.".into());
     }
     Ok(out)
 }

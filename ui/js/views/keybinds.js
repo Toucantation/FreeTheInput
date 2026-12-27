@@ -591,11 +591,10 @@ export const keybindsView = {
           ${mouse && isBasic(mouse) ? `<div class="notice">Your ${esc(shortName(mouse.name))}${recognizedSummary(mouse) ? ` (${esc(recognizedSummary(mouse))})` : ''}: its right button, wheel click and side buttons can be changed, like on any mouse (Windows). The left button always clicks. Extra buttons beyond these need FreeTheInput to support this mouse.</div>` : ''}
           <div class="mouse-art" role="radiogroup" aria-labelledby="btns-h">${art.svg}${labels}</div>
           ${mouse && !mouse.simulated ? `<p class="muted small" style="margin:0;text-align:center">${art.file.startsWith(OWN)
-            ? `This is the drawing you made of this mouse. <a href="${`#/sketch?mouse=${encodeURIComponent(mouse.id)}&back=${encodeURIComponent(location.hash)}`}">Make it again</a>`
+            ? 'This is the drawing you made of this mouse.'
             : isGeneral(art.file)
-              ? `There's no drawing of this mouse yet, so this is a general one. <a href="${`#/sketch?mouse=${encodeURIComponent(mouse.id)}&back=${encodeURIComponent(location.hash)}`}">Make one from a photo</a> · <a href="#/mice">Browse mice</a>`
-              : art.file.startsWith('found:') ? `FreeTheInput found a photo of this mouse online and drew it. Not right? <a href="${`#/sketch?mouse=${encodeURIComponent(mouse.id)}&back=${encodeURIComponent(location.hash)}`}">Make your own from a photo</a>`
-                : `Drawing not right? <a href="${`#/sketch?mouse=${encodeURIComponent(mouse.id)}&back=${encodeURIComponent(location.hash)}`}">Make your own from a photo</a>`}</p>` : ''}
+              ? "There's no drawing of this mouse yet, so this is a general one."
+              : art.file.startsWith('found:') ? 'FreeTheInput found a photo of this mouse online and drew it.' : ''} <a href="#/device/${encodeURIComponent(mouse.id)}">About its picture</a></p>` : ''}
           ${more.length ? `<div class="stack gap-8"><span class="eyebrow">More buttons</span><div class="rows-2">${moreRows}</div></div>` : ''}
         </section>`;
     } else if (device === 'mouse') {

@@ -6,7 +6,7 @@
 //   2. A draft exists: the prompt shows that draft (no other one is made).
 //   3. A flagged sketch exists: the general picture. No prompt, no new sketch.
 //   4. Nothing exists: photos of it found online are scored and the best
-//      traced, here (as "Make a drawing of your mouse" does), and the prompt
+//      traced, here, and the prompt
 //      shows it to this user ("We made a draft").
 //   5. No good photo, or the name is too vague: the general picture.
 // The mouse is logged as soon as it's connected, whatever the user answers.
@@ -14,10 +14,10 @@
 // Toucantation's approval. Nothing is sent before the notice about it has
 // been shown (sketchprompt.js), or when it's turned off in Settings.
 
-import { fetchImage, lookupAnswer, lookupAvailable, lookupDevice, lookupNote, lookupPhotos } from './api.js';
+import { cutOut, fetchImage, lookupAnswer, lookupAvailable, lookupDevice, lookupNote, lookupPhotos } from './api.js';
 import { DEFAULT_MOUSE_BUTTONS, isBasic } from './model.js';
 import { FOUND, drawingFor, isGeneral, listReady, pickKey, slotOf } from './mouseart.js';
-import { TRACER, buildDrawing, scorePhoto, standardButtons, traceBest, workingCopy } from './tracer.js';
+import { CUT, TRACER, alike, buildDrawing, findSplit, scorePhoto, standardButtons, trace, traceBest, workingCopy } from './tracer.js';
 
 /** @typedef {import('./main.js').Ctx} Ctx */
 /** @typedef {import('./model.js').Device} Device */
@@ -27,7 +27,9 @@ import { TRACER, buildDrawing, scorePhoto, standardButtons, traceBest, workingCo
 /** A photo good enough to draw from (scorePhoto: real top-down photos score about 0.9–1). */
 export const GOOD_ENOUGH = 0.82;
 /** Photos tried for one mouse at most. */
-const MAX_PHOTOS = 8;
+const MAX_PHOTOS = 12;
+/** Good photos that are enough to compare. */
+const ENOUGH_PHOTOS = 5;
 const DAY = 24 * 3600;
 /** How often a mouse without an approved sketch is checked again. */
 const CHECK_EVERY = DAY;
@@ -282,6 +284,22 @@ function dataUrl(blob) {
 }
 
 /**
+ * A picture squeezed to the size cutout.rs takes, three bytes a pixel.
+ * @param {HTMLImageElement} img
+ */
+function squeezed(img) {
+  const c = document.createElement('canvas');
+  c.width = c.height = CUT;
+  const g = /** @type {CanvasRenderingContext2D} */ (c.getContext('2d', { willReadFrequently: true }));
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, CUT, CUT);
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(img, 0, 0, CUT, CUT);
+  const px = g.getImageData(0, 0, CUT, CUT).data;
+  return Uint8Array.from({ length: CUT * CUT * 3 }, (_, i) => px[Math.floor(i / 3) * 4 + (i % 3)]);
+}
+
+/**
  * A sketch from the best photo of a mouse found online, or why there's
  * none (SketchPrompt.why). Every button it has is placed where mice usually have it.
  * The photos and their addresses are only kept in memory while tracing
@@ -291,46 +309,55 @@ function dataUrl(blob) {
  * @returns {Promise<{svg: string, why: string}>}
  */
 async function makeSketch(ctx, d) {
-  /** @type {{t: import('./tracer.js').Trace, score: number, size: number, full: string[]} | null} */
-  let best = null;
   const load = async (/** @type {string} */ url) => {
     const img = new Image();
     img.src = await dataUrl(new Blob([await inTime(fetchImage(url), 30)]));
     await img.decode();
-    const t = traceBest(workingCopy(img));
-    return { t, score: scorePhoto(t), size: Math.max(img.naturalWidth, img.naturalHeight) };
+    const photo = workingCopy(img);
+    const found = await inTime(cutOut(squeezed(img)));
+    const t = found ? trace(photo, { found }) : traceBest(photo);
+    return { t, photo, score: scorePhoto(t), size: Math.max(img.naturalWidth, img.naturalHeight) };
   };
   const { photos, note } = await inTime(lookupPhotos(d.name));
   if (!photos.length) {
     const why = { no_good_photo: 'no_photo', rejected: 'rejected', limit_reached: 'limit', 'name too general': 'vague', 'no search key': 'failed' }[note];
     return { svg: '', why: why || 'no_photo' };
   }
+  /** @type {{got: Awaited<ReturnType<typeof load>>, full: string[]}[]} */
+  const good = [];
+  let loaded = 0;
   for (const urls of photos.slice(0, MAX_PHOTOS)) {
     for (const [i, url] of urls.entries()) {
       try {
         const got = await load(url);
-        if (!best || got.score > best.score) best = { ...got, full: urls.slice(i + 1) };
+        loaded++;
+        if (got.score >= GOOD_ENOUGH) good.push({ got, full: urls.slice(i + 1) });
         break;
       } catch {
         // This address didn't work: the photo's next one.
       }
     }
-    if (best && best.score >= 0.95) break;
+    if (good.length >= ENOUGH_PHOTOS) break;
   }
   // Photos were found, but none could be downloaded: tried again later.
-  if (!best) return { svg: '', why: 'failed' };
-  if (best.score < GOOD_ENOUGH) {
+  if (!loaded) return { svg: '', why: 'failed' };
+  if (!good.length) {
     // Photos, but none good enough: noted, so nobody's FreeTheInput searches
     // for this mouse again (Toucantation can draw it instead).
     lookupNote(installId(ctx), d.name).catch(() => {});
     return { svg: '', why: 'no_photo' };
   }
+  // The shape the photos agree on most: one taken at an angle, of another
+  // mouse, or traced wrong is unlike the rest.
+  const agrees = good.map((a) => good.reduce((sum, b) => sum + (a === b ? 0 : alike(a.got.t, b.got.t)), 0) + a.got.score * 0.1);
+  const pick = good[agrees.indexOf(Math.max(...agrees))];
+  let best = pick.got;
   // The search's own copies are small. The chosen photo in full size gives a
   // closer outline, if it can be had and is the same picture.
-  for (const url of best.full) {
+  for (const url of pick.full) {
     try {
       const got = await load(url);
-      if (got.size > best.size && got.score >= best.score - 0.03) best = { ...got, full: [] };
+      if (got.size > best.size && got.score >= GOOD_ENOUGH && alike(got.t, best.t) > 0.95) best = got;
       break;
     } catch {
       // The small copy will do.
@@ -340,7 +367,8 @@ async function makeSketch(ctx, d) {
   const ids = buttons.map((b) => b.id);
   const label = (/** @type {string} */ id, /** @type {string} */ or) => (buttons.find((b) => b.id === id) || { label: or }).label;
   const placed = standardButtons(best.t, buttons.map((b) => ({ id: b.id, n: slotOf(b.id, ids), label: b.label })));
-  return { svg: buildDrawing(best.t, { name: d.name, split: 0.42, leftLabel: label('left', 'Left button'), rightLabel: label('right', 'Right button'), placed }), why: '' };
+  const line = findSplit(best.photo, best.t) || { split: 0.42, slope: 0 };
+  return { svg: buildDrawing(best.t, { name: d.name, ...line, leftLabel: label('left', 'Left button'), rightLabel: label('right', 'Right button'), placed }), why: '' };
 }
 
 /**
@@ -488,24 +516,4 @@ export function whyGeneral(ctx, d) {
  */
 export function isFound(file) {
   return !!file && file.startsWith(FOUND);
-}
-
-/**
- * A sketch the user made by hand ("Make a drawing of your mouse"): it
- * stays on their PC, and becomes the shared draft (with their vote) only
- * if the mouse has no draft, flagged or approved sketch.
- * @param {Ctx} ctx
- * @param {Device} d
- * @param {string} svg
- */
-export async function shareHandMade(ctx, d, svg) {
-  if (!(await serviceOn(ctx))) return;
-  try {
-    const st = await lookupDevice({ install: installId(ctx), name: d.name, usb: d.usbId || null, kind: 'mouse', dpi: !!d.supportsDpi, buttons: !!d.supportsButtons, macros: !!d.supportsMacros });
-    savePrompt(ctx, pickKey(d), { device: st.device, checked: now() });
-    if (!st.sketch) await lookupAnswer({ install: installId(ctx), device: st.device, answer: 'good', sketch: null, svg });
-    await ctx.commit();
-  } catch {
-    // Offline: it stays on this PC.
-  }
 }

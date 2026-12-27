@@ -239,6 +239,22 @@ pub async fn fetch_image(url: String) -> Result<tauri::ipc::Response, String> {
         .map(tauri::ipc::Response::new)
 }
 
+/// Where the mouse is in a photo (cutout/src/lib.rs): takes and gives raw bytes.
+#[tauri::command]
+pub async fn cut_out(request: tauri::ipc::Request<'_>) -> Result<tauri::ipc::Response, String> {
+    let rgb = match request.body() {
+        tauri::ipc::InvokeBody::Raw(rgb) => rgb.clone(),
+        // Where the window can't send raw bytes, they come as a list.
+        tauri::ipc::InvokeBody::Json(list) => {
+            serde_json::from_value(list.clone()).map_err(|_| "Not a picture.")?
+        }
+    };
+    tauri::async_runtime::spawn_blocking(move || cutout::find(&rgb))
+        .await
+        .map_err(|e| e.to_string())?
+        .map(tauri::ipc::Response::new)
+}
+
 /// Whether this build can find pictures of new mice online.
 #[tauri::command]
 pub fn lookup_available() -> bool {

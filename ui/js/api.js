@@ -280,7 +280,7 @@ export async function saveMouseDrawing(name, svg) {
 }
 
 /**
- * Downloads a picture dragged in from a browser (its address); its bytes.
+ * Downloads a photo found online; its bytes.
  * @param {string} url
  * @returns {Promise<ArrayBuffer>}
  */
@@ -305,6 +305,16 @@ export async function lookupPhotos(name) {
 /** Tells the sketch service none of this mouse's photos was good enough, so it isn't searched for again. @param {string} install @param {string} name */
 export async function lookupNote(install, name) {
   if (isDesktop) await invoke('lookup_note', { install, name });
+}
+
+/**
+ * Where the mouse is in a photo squeezed to 320 by 320 (cutout.rs): how sure
+ * it is of each pixel, 0–255. Done on this PC. Null in the browser preview.
+ * @param {Uint8Array} rgb  Three bytes a pixel.
+ * @returns {Promise<Uint8Array | null>}
+ */
+export async function cutOut(rgb) {
+  return isDesktop ? new Uint8Array(await tauri.core.invoke('cut_out', rgb)) : null;
 }
 
 /**

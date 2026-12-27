@@ -168,6 +168,7 @@ fn main() {
             commands::save_bug_report,
             commands::save_mouse_drawing,
             commands::fetch_image,
+            commands::cut_out,
             commands::lookup_available,
             commands::lookup_device,
             commands::lookup_answer,
