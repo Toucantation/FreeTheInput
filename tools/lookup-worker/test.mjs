@@ -205,9 +205,18 @@ ok(/not searched/.test(rejected) && s.sketch === null && ph.photos.length === 0 
 rows = await review.list(env);
 const rej = rows.find((r) => r.id === dev6);
 ok(rej && rej.rank === 0 && /rejected/.test(rej.notes), 'a rejected mouse is at the top of the review list');
-await review.act(env, form({ action: 'search-again', device: dev6 }));
+let [, told] = await see(31, 'Acme Photo 6', '1234:6666');
+[, s] = await vote(31, dev6, 'good', { svg: SVG });
+ok(told.note === 'rejected' && s.sketch === null, 'a sketch kept on a PC from before isn\'t taken once it was rejected');
+await review.act(env, form({ action: 'sketch-again', device: dev6 }));
 await call('GET', '/photos?name=Acme%20Photo%206');
-ok(braveCalls === calls + 1, 'Search again takes the note off');
+[, told] = await see(30, 'Acme Photo 6', '1234:6666');
+ok(braveCalls === calls + 1 && told.note === '' && told.answer === 'none', 'Sketch again: searched for again, and answers start over');
+[, s] = await vote(30, dev6, 'wrong', { svg: SVG, reason: 'buttons' });
+await review.act(env, form({ action: 'sketch-again', device: dev6 }));
+[, told] = await see(30, 'Acme Photo 6', '1234:6666');
+[, s] = await vote(30, dev6, 'good', { svg: SVG });
+ok(told.sketch === null && s.sketch.status === 'draft' && s.sketch.votes === 1, 'Sketch again on a flagged sketch: the same user can make and accept a new one');
 // No good photo: noted (by the service when there are no results, by the app when none scores well).
 calls = braveCalls;
 [, ph] = await call('GET', '/photos?name=Nothing%20Mouse%20Z1');
@@ -222,7 +231,7 @@ ok(code === 400, 'only our own notes are taken, never anything else');
 ok(ph.photos.length === 0 && braveCalls === calls + 1, 'vague names are never searched');
 await review.act(env, form({ action: 'merge', device: dev5, into: dev6 }));
 [, s] = await see(11, 'Acme Popular 5', '1234:5555');
-ok(s.device === dev6 && db.prepare('SELECT COUNT(*) n FROM sightings WHERE device_id = ?').get(dev6).n === 4, 'Merge moves names, IDs and users to the other device');
+ok(s.device === dev6 && db.prepare('SELECT COUNT(*) n FROM sightings WHERE device_id = ?').get(dev6).n === 5, 'Merge moves names, IDs and users to the other device');
 
 // Export: a zip with the approved sketches and own.json lines.
 const zip = new Uint8Array(await (await review.exportZip(env)).arrayBuffer());

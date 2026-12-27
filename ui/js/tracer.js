@@ -990,7 +990,7 @@ export function trace(photo, opts = {}) {
 // where they were placed, and a labelled line to each button.
 
 /** In every drawing's description; changed when outlines get better, so drafts nobody has voted on are made again. */
-export const TRACER = 'tracer 3';
+export const TRACER = 'tracer 4';
 const STROKE = '#e7eaf0';
 const FILL = '#151a24';
 const LINE = '#3a4356';
@@ -1097,7 +1097,7 @@ export function buildDrawing(t, o) {
     // Where the mouse's side is, level with the panel's middle.
     const my = Math.round((py0 + py1) / 2);
     let mx = bx0;
-    for (let x = bx0; x <= bx1; x++) {
+    for (let x = Math.floor(bx0); x <= bx1; x++) {
       if (mask[my * w + x]) {
         mx = x;
         break;
@@ -1133,8 +1133,8 @@ export function buildDrawing(t, o) {
   for (const side of ['l', 'r']) {
     // Left or right of the mouse's middle (not the picture's: a panel
     // beside the mouse widens the picture); panel keys always left.
-    // The wheel's label is always right, as on the built-in drawings.
-    const mine = anchors.filter((a) => (panelKeys.has(a[0]) || (a[0] !== 2 && a[1] < mouseMid)) === (side === 'l'));
+    // Labels of the wheel and what's in the middle are always right, as on the built-in drawings.
+    const mine = anchors.filter((a) => (panelKeys.has(a[0]) || (a[0] !== 2 && a[1] < mouseMid - (bx1 - bx0) * s * 0.06)) === (side === 'l'));
     if (!mine.length) continue;
     const crowded = (mine.length - 1) * SPACING > 0.75 * BODY_H;
     mine.sort((p, q) => (crowded ? p[0] - q[0] : p[2] - q[2]));
@@ -1156,7 +1156,7 @@ export function buildDrawing(t, o) {
   const ch = bottom + 10;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${cw.toFixed(0)}" height="${ch.toFixed(0)}" viewBox="0 0 ${cw.toFixed(1)} ${ch.toFixed(1)}">
  <desc>${attr(o.name)}: drawn in FreeTheInput from a photo (outline only, ${TRACER}). GPL-3.0-or-later.</desc>
- <g id="Device">
+ <g id="Device" data-line="${o.split.toFixed(4)} ${(o.slope || 0).toFixed(4)}">
   ${shapes.join('\n  ')}
  </g>
  <g id="Buttons">
@@ -1353,9 +1353,13 @@ export function traceBest(photo) {
  * can be moved (the sketch screen's handles) where a mouse is different.
  * @param {Trace} t
  * @param {{id: string, n: number, label: string}[]} buttons  the mouse's buttons with their drawing numbers
+ * @param {number} [side]  How many buttons its left side has, once the user
+ *   has said: up to 3 go along its edge, more in a panel beside it, front
+ *   first. Those FreeTheInput doesn't know of are drawn too, with free
+ *   numbers. Other buttons go down the middle.
  * @returns {PlacedButton[]}
  */
-export function standardButtons(t, buttons) {
+export function standardButtons(t, buttons, side) {
   const { w, mask } = t;
   const [x0, y0, x1, y1] = t.bounds;
   const bw = x1 - x0, bh = y1 - y0;
@@ -1363,7 +1367,7 @@ export function standardButtons(t, buttons) {
   const row = (y) => {
     const r = Math.round(y);
     let a = -1, b = -1;
-    for (let x = x0; x <= x1; x++) {
+    for (let x = Math.floor(x0); x <= x1; x++) {
       if (mask[r * w + x]) {
         if (a < 0) a = x;
         b = x;
@@ -1385,45 +1389,75 @@ export function standardButtons(t, buttons) {
     const cy = y0 + bh * 0.2;
     return { n: b.n, label: b.label, rect: [r.mid - hw, cy - hh, r.mid + hw, cy + hh], shape: 'box' };
   });
-  for (const [id, at] of /** @type {[string, number][]} */ ([['side_front', 0.36], ['side_back', 0.49]])) {
-    add(id, (b) => {
-      const cy = y0 + bh * at;
-      const r = row(cy);
-      if (!r) return null;
-      const x = r.left + bw * 0.015;
-      return { n: b.n, label: b.label, rect: [x, cy - bh * 0.05, x + bw * 0.045, cy + bh * 0.05], shape: 'box' };
-    });
-  }
-  const standard = new Set(['left', 'right', 'middle', 'side_front', 'side_back']);
-  const extra = buttons.filter((b) => !standard.has(b.id)).sort((a, b) => a.n - b.n);
-  if (extra.length >= 8) {
-    // An MMO thumb grid: in a panel of its own beside the mouse (joined to
-    // its side by a line), 3 across in key order, as drawings of these mice
-    // show it, so the mouse itself stays clean.
-    const cols = 3, rows = Math.ceil(extra.length / cols);
+  /** A button down the middle behind the wheel. @param {{n: number, label: string}} b @param {number} i */
+  const middle = (b, i) => {
+    const cy = y0 + bh * (0.32 + i * 0.06);
+    const r = row(cy);
+    if (r) out.push({ n: b.n, label: b.label, rect: [r.mid - bw * 0.035, cy - bh * 0.022, r.mid + bw * 0.035, cy + bh * 0.022], shape: 'box' });
+  };
+  /** One on the left edge. @param {{n: number, label: string}} b @param {number} at  Down the mouse, 0–1. @param {number} tall */
+  const edgeOne = (b, at, tall) => {
+    const cy = y0 + bh * at;
+    const r = row(cy);
+    if (!r) return;
+    const x = r.left + bw * 0.015;
+    out.push({ n: b.n, label: b.label, rect: [x, cy - (bh * tall) / 2, x + bw * 0.045, cy + (bh * tall) / 2], shape: 'box' });
+  };
+  /** A thumb grid in a panel of its own beside the mouse, joined to its side by a line, so the mouse itself stays clean. @param {{n: number, label: string}[]} list @param {number} cols */
+  const grid = (list, cols) => {
+    const rows = Math.ceil(list.length / cols);
     const key = Math.min(bw * 0.15, (bh * 0.55) / rows);
     const right = x0 - bw * 0.2;
     const top = y0 + bh * 0.42 - (rows * key) / 2;
-    extra.forEach((b, i) => {
-      const c = i % cols, k = Math.floor(i / cols);
-      const x = right - (cols - c) * key, y = top + k * key;
+    list.forEach((b, i) => {
+      const x = right - (cols - (i % cols)) * key, y = top + Math.floor(i / cols) * key;
       out.push({ n: b.n, label: b.label, rect: [x + key * 0.08, y + key * 0.08, x + key * 0.92, y + key * 0.92], shape: 'box', panel: true });
     });
-  } else {
-    // Up to three down the middle behind the wheel (DPI buttons); more down
-    // the left side below back and forward.
-    extra.forEach((b, i) => {
-      if (i < 3) {
-        const cy = y0 + bh * (0.29 + i * 0.065);
-        const r = row(cy);
-        if (r) out.push({ n: b.n, label: b.label, rect: [r.mid - bw * 0.035, cy - bh * 0.025, r.mid + bw * 0.035, cy + bh * 0.025], shape: 'box' });
-      } else {
-        const cy = y0 + bh * (0.61 + (i - 3) * 0.11);
-        const r = row(cy);
-        if (r) out.push({ n: b.n, label: b.label, rect: [r.left + bw * 0.015, cy - bh * 0.045, r.left + bw * 0.06, cy + bh * 0.045], shape: 'box' });
-      }
-    });
+  };
+  const known = (/** @type {string} */ id) => buttons.filter((b) => b.id === id);
+  const standard = new Set(['left', 'right', 'middle', 'side_front', 'side_back']);
+  const extra = buttons.filter((b) => !standard.has(b.id)).sort((a, b) => a.n - b.n);
+  if (side !== undefined) {
+    // One side button is "back" to Windows; its DPI button is never there.
+    const order = [...(side === 1 ? known('side_back') : [...known('side_front'), ...known('side_back')]), ...extra.filter((b) => b.id !== 'dpi')];
+    /** @type {{n: number, label: string}[]} */
+    const list = order.slice(0, side);
+    const used = new Set(buttons.map((b) => b.n));
+    for (let n = 5; list.length < side; n++) if (!used.has(n)) list.push({ n, label: `Side button ${list.length + 1}` });
+    if (side > 3) grid(list, side > 8 ? 3 : 2);
+    else list.forEach((b, i) => edgeOne(b, side === 1 ? 0.43 : side === 2 ? 0.36 + i * 0.13 : 0.33 + i * 0.1, side === 3 ? 0.085 : 0.1));
+    extra.filter((b) => !list.includes(b)).slice(0, 4).forEach(middle);
+    return out;
   }
+  known('side_front').forEach((b) => edgeOne(b, 0.36, 0.1));
+  known('side_back').forEach((b) => edgeOne(b, 0.49, 0.1));
+  // 8 or more others: an MMO mouse's thumb keys, 3 across in key order. Else
+  // up to three down the middle (DPI buttons), and more down the left side.
+  if (extra.length >= 8) grid(extra, 3);
+  else extra.forEach((b, i) => (i < 3 ? middle(b, i) : edgeOne(b, 0.61 + (i - 3) * 0.11, 0.09)));
   return out;
 }
 
+/**
+ * A drawing made here, with its buttons laid out again for a mouse with
+ * `side` buttons on its left side. Its outline is read back from the
+ * drawing, so this works after a restart too.
+ * @param {string} svg
+ * @param {string} name
+ * @param {{id: string, n: number, label: string}[]} buttons
+ * @param {number} side
+ * @returns {string}  The drawing as it was if it can't be read.
+ */
+export function withSideButtons(svg, name, buttons, side) {
+  const body = /<path id="body" d="([^"]+)"/.exec(svg), line = /data-line="([-\d.]+) ([-\d.]+)"/.exec(svg);
+  if (!body || !line) return svg;
+  const outline = [...body[1].matchAll(/[ML]([-\d.]+) ([-\d.]+)/g)].map((m) => /** @type {Pt} */ ([Number(m[1]), Number(m[2])]));
+  if (outline.length < 8) return svg;
+  const xs = outline.map((p) => p[0]), ys = outline.map((p) => p[1]);
+  const [x0, y0, x1, y1] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  const w = Math.ceil(x1) + 2, h = Math.ceil(y1) + 2;
+  /** @type {Trace} */
+  const t = { w, h, mask: filled(outline, w, h), outline, bounds: [x0, y0, x1, y1], cropped: false, sharp: 0 };
+  const label = (/** @type {string} */ id, /** @type {string} */ or) => (buttons.find((b) => b.id === id) || { label: or }).label;
+  return buildDrawing(t, { name, split: Number(line[1]), slope: Number(line[2]), leftLabel: label('left', 'Left button'), rightLabel: label('right', 'Right button'), placed: standardButtons(t, buttons, side) });
+}

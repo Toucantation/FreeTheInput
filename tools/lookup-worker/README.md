@@ -118,7 +118,9 @@ never contacts the service.
   a sketch Toucantation approved.
 - **Reject** removes the sketch; the device is back to No sketch and is
   noted "rejected", so it isn't searched for again (a new search would
-  likely find the same photo). **Search again** takes a note off.
+  likely find the same photo). **Sketch again** drops the sketch
+  and the note and clears everyone's answers, so the next FreeTheInput with
+  that mouse makes a new one.
 - **Needs a sketch**: once 3 different users have a device with no approved
   sketch, it's marked and moved to the top of the review list.
 - Devices are matched on **USB ID and name together**. When unsure they're

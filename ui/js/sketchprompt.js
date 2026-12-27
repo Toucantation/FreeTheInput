@@ -4,7 +4,7 @@
 // notice about the sketch service, shown before anything is sent.
 
 import { openWindow } from './dialogs.js';
-import { asksSideButtons, done, queue, withoutSideButtons, sendAnswer, serviceBuiltIn } from './autodraw.js';
+import { asksSideButtons, done, laidOut, queue, sendAnswer, serviceBuiltIn } from './autodraw.js';
 import { placeLabels } from './mouseart.js';
 import { bar, esc, toast } from './ui.js';
 
@@ -54,16 +54,25 @@ export function showPrompt(ctx, item, wrongFirst = false) {
     }
     ctx.rerender();
   };
+  const asks = asksSideButtons(item);
+  /** How many side buttons they said it has. @type {number | null} */
+  let side = null;
+  const plain = item;
   const sides = () => `
     <div class="stack gap-4">
       <span class="eyebrow">${esc(item.device.name)}</span>
-      <h2 id="sp-h" style="margin:0">Does this mouse have side buttons?</h2>
+      <h2 id="sp-h" style="margin:0">How many buttons are on its left side?</h2>
     </div>
-    <p class="muted" style="margin:0">We made a draft for this device, but Windows doesn't say which buttons it has. Look at its left side, where your thumb goes.</p>
+    <p class="muted" style="margin:0">We made a draft for this device, but can't tell where its buttons are. Count the ones where your thumb goes.</p>
     <div class="bar-list">
-      ${bar({ action: 'sp-sides', value: 'yes', icon: 'check', title: 'Yes, it has side buttons', sub: 'Draw them on the sketch' })}
-      ${bar({ action: 'sp-sides', value: 'no', icon: 'close', title: 'No side buttons', sub: 'Leave them off the sketch' })}
-    </div>`;
+      ${/** @type {[number, string, string][]} */ ([[0, 'None', 'Leave them off the sketch'], [2, '2 buttons', 'Back and forward, on most mice'], [3, '3 buttons', 'Drawn along its side'], [6, '6 buttons', 'Drawn as a grid beside the mouse'], [12, '12 buttons', 'Drawn as a grid beside the mouse']])
+        .map(([n, title, sub]) => bar({ action: 'sp-sides', value: String(n), icon: 'close', tile: n ? String(n) : undefined, title, sub })).join('')}
+    </div>
+    <form class="row gap-8" data-sp-count style="align-items:center">
+      <label class="label" for="sp-count">Another number</label>
+      <input id="sp-count" class="input" type="number" inputmode="numeric" min="0" max="20" step="1" required style="width:84px">
+      <button type="submit" class="btn">Use it</button>
+    </form>`;
   const first = () => `
     <div class="stack gap-4">
       <span class="eyebrow">${esc(item.device.name)}</span>
@@ -71,6 +80,7 @@ export function showPrompt(ctx, item, wrongFirst = false) {
     </div>
     <div class="mouse-art view-only sketch-prompt-art">${item.svg}</div>
     <p class="muted" style="margin:0">It still needs a few votes to pass FreeTheInput's quality check${item.made ? '' : ` (${item.votes} of 3 so far)`}. You can help by casting yours!</p>
+    ${side === null ? '' : `<div class="row gap-8" style="align-items:center"><span class="muted small">Left side: ${side === 0 ? 'no buttons' : side === 1 ? '1 button' : `${side} buttons`}</span><button type="button" class="btn small" data-action="sp-recount">Change</button></div>`}
     <div class="bar-list">
       ${bar({ action: 'sp-good', icon: 'check', kind: 'primary', title: 'Looks good', sub: 'Use this sketch and add your vote' })}
       ${bar({ action: 'sp-wrong', icon: 'close', title: "Something's wrong", sub: 'Send it to FreeTheInput for review' })}
@@ -89,7 +99,7 @@ export function showPrompt(ctx, item, wrongFirst = false) {
       ${bar({ action: 'sp-send', icon: 'check', kind: 'primary', title: 'Send for review', sub: 'Use the standard picture meanwhile' })}
       ${bar({ action: 'sp-back', icon: 'back', title: 'Back', sub: wrongFirst ? 'Keep the sketch' : 'To the sketch' })}
     </div>`;
-  const win = openWindow(`<div class="stack gap-16" data-sp>${wrongFirst ? wrong() : asksSideButtons(item) ? sides() : first()}</div>`, {
+  const win = openWindow(`<div class="stack gap-16" data-sp>${wrongFirst ? wrong() : asks ? sides() : first()}</div>`, {
     labelledBy: 'sp-h',
     onClose: () => {
       open = false;
@@ -108,17 +118,26 @@ export function showPrompt(ctx, item, wrongFirst = false) {
   fit();
   // Seen: counted as "saw it" until answered.
   if (!wrongFirst) sendAnswer(ctx, item, 'shown').catch(() => {});
+  const count = (/** @type {number} */ n) => {
+    side = n;
+    item = laidOut(plain, n);
+    body.innerHTML = first();
+    fit();
+  };
+  body.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const n = Math.round(Number(/** @type {HTMLInputElement} */ (body.querySelector('#sp-count')).value));
+    if (n >= 0 && n <= 20) count(n);
+  });
   body.addEventListener('click', (e) => {
     const t = e.target instanceof Element ? e.target.closest('[data-action]') : null;
     if (!(t instanceof HTMLElement)) return;
     const a = t.dataset.action;
     if (a === 'sp-good') finish('good');
     else if (a === 'sp-later') finish('not_now');
-    else if (a === 'sp-sides') {
-      if (t.dataset.value === 'no') item = { ...item, svg: withoutSideButtons(item.svg) };
-      body.innerHTML = first();
-      fit();
-    } else if (a === 'sp-wrong') body.innerHTML = wrong();
+    else if (a === 'sp-sides') count(Number(t.dataset.value));
+    else if (a === 'sp-recount') body.innerHTML = sides();
+    else if (a === 'sp-wrong') body.innerHTML = wrong();
     else if (a === 'sp-reason') {
       reason = reason === t.dataset.value ? '' : t.dataset.value || '';
       body.innerHTML = wrong();

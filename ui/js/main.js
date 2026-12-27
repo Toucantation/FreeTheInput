@@ -139,7 +139,7 @@ async function rescan(force = false) {
   scheduleApply();
   // Mice with no drawing: their sketches (autodraw.js), and the prompt
   // when one waits.
-  autodraw(ctx, showNextPrompt);
+  autodraw(ctx, showNextPrompt, force);
 }
 
 /** Sends the active profile to the devices, at most a few times a second. */

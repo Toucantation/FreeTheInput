@@ -17,7 +17,7 @@
 import { cutOut, fetchImage, lookupAnswer, lookupAvailable, lookupDevice, lookupNote, lookupPhotos } from './api.js';
 import { DEFAULT_MOUSE_BUTTONS, isBasic } from './model.js';
 import { FOUND, drawingFor, isGeneral, listReady, pickKey, slotOf } from './mouseart.js';
-import { CUT, TRACER, alike, buildDrawing, findSplit, scorePhoto, standardButtons, trace, traceBest, workingCopy } from './tracer.js';
+import { CUT, TRACER, alike, buildDrawing, findSplit, scorePhoto, standardButtons, trace, traceBest, withSideButtons, workingCopy } from './tracer.js';
 
 /** @typedef {import('./main.js').Ctx} Ctx */
 /** @typedef {import('./model.js').Device} Device */
@@ -144,13 +144,15 @@ function useSketch(ctx, key, svg) {
  * picture or a sketch from the service, and wasn't checked today.
  * @param {Ctx} ctx
  * @param {Device} d
+ * @param {boolean} [force]  The Refresh button: even if it was checked today.
  */
-function needsCheck(ctx, d) {
+function needsCheck(ctx, d, force) {
   if (d.kind !== 'mouse' || d.simulated) return false;
   const file = drawingFor(d, ctx.store.settings.mouseModels);
   if (!file || !(isGeneral(file) || file.startsWith(FOUND))) return false;
   const key = pickKey(d);
   if (status.has(key)) return false;
+  if (force) return true;
   const p = promptFor(ctx, key);
   // Its unanswered draft was made by an older, rougher tracer: made again.
   if (outdated(p)) return true;
@@ -164,8 +166,9 @@ function needsCheck(ctx, d) {
  * every scan; does nothing while the service is off or it's already busy.
  * @param {Ctx} ctx
  * @param {(ctx: Ctx) => void} [onPrompt]  Called when a prompt is waiting.
+ * @param {boolean} [force]  Check them even if that was done today.
  */
-export async function autodraw(ctx, onPrompt) {
+export async function autodraw(ctx, onPrompt, force = false) {
   if (running) {
     // A mouse connected meanwhile: looked at when this is done.
     again = true;
@@ -176,7 +179,7 @@ export async function autodraw(ctx, onPrompt) {
     if (!(await serviceOn(ctx))) return;
     // Which mice have a drawing is only known once the list has loaded.
     await listReady();
-    for (const d of ctx.devices.filter((x) => needsCheck(ctx, x))) {
+    for (const d of ctx.devices.filter((x) => needsCheck(ctx, x, force))) {
       try {
         await checkOne(ctx, d);
       } catch {
@@ -223,7 +226,9 @@ async function checkOne(ctx, d) {
   }));
   const before = promptFor(ctx, key);
   const sk = st.sketch;
-  const answer = st.answer && st.answer !== 'none' ? st.answer : before.answer;
+  // The service's word on what this user answered: it's back to none when
+  // Toucantation asks for the mouse to be sketched again.
+  const answer = st.answer && st.answer !== 'none' ? st.answer : '';
   savePrompt(ctx, key, { device: st.device, sketch: sk ? sk.id : 0, status: sk ? sk.status : 'none', votes: sk ? sk.votes : 0, answer, checked: now(), why: '' });
   const waited = now() - before.answered >= ASK_AGAIN;
   if (sk && sk.status === 'approved' && sk.svg) {
@@ -242,7 +247,14 @@ async function checkOne(ctx, d) {
     // 4./5. Nothing: one made here, unless they said it was wrong (no
     // replacement is made) or were asked lately.
     useSketch(ctx, key, null);
-    const remake = outdated(before);
+    if (st.note === 'rejected') {
+      // Turned down in review: a sketch kept here isn't offered again.
+      savePrompt(ctx, key, { svg: '', why: 'rejected' });
+      return;
+    }
+    // Asked for again on the review page: not the one kept here, a new one.
+    const again = !answer && !!before.answer;
+    const remake = again || outdated(before);
     if (answer === 'wrong' || ((answer === 'not_now' || answer === 'shown') && !waited && !remake)) return;
     if (before.svg && !remake) {
       ask(ctx, { key, device: d, svg: before.svg, sketch: null, votes: 0, made: true });
@@ -364,9 +376,8 @@ async function makeSketch(ctx, d) {
     }
   }
   const buttons = buttonsOf(d);
-  const ids = buttons.map((b) => b.id);
   const label = (/** @type {string} */ id, /** @type {string} */ or) => (buttons.find((b) => b.id === id) || { label: or }).label;
-  const placed = standardButtons(best.t, buttons.map((b) => ({ id: b.id, n: slotOf(b.id, ids), label: b.label })));
+  const placed = standardButtons(best.t, numbered(d));
   const line = findSplit(best.photo, best.t) || { split: 0.42, slope: 0 };
   return { svg: buildDrawing(best.t, { name: d.name, ...line, leftLabel: label('left', 'Left button'), rightLabel: label('right', 'Right button'), placed }), why: '' };
 }
@@ -417,24 +428,25 @@ export async function sendAnswer(ctx, item, kind, reason) {
   return null;
 }
 
-/** The side buttons' numbers in a drawing (slotOf). */
-const SIDE_SLOTS = [3, 4];
+/** A mouse's buttons with their numbers in a drawing. @param {Device} d */
+function numbered(d) {
+  const buttons = buttonsOf(d), ids = buttons.map((b) => b.id);
+  return buttons.map((b) => ({ id: b.id, n: slotOf(b.id, ids), label: b.label }));
+}
 
 /**
- * Whether to ask if the mouse has side buttons: a sketch made here, of a
- * mouse Windows only says is a mouse (not which buttons it has), so the
- * usual ones were drawn.
+ * Whether to ask how many buttons the mouse has on its left side: for a
+ * sketch made here. Nothing tells FreeTheInput where buttons are, and for a
+ * mouse Windows only calls a mouse, not even how many there are.
  * @param {PromptItem} item
  */
 export function asksSideButtons(item) {
-  return item.made && isBasic(item.device) && SIDE_SLOTS.some((n) => item.svg.includes(`id="button${n}"`));
+  return item.made && buttonsOf(item.device).some((b) => !['left', 'right', 'middle'].includes(b.id));
 }
 
-/** A drawing without its side buttons and their labels. @param {string} svg */
-export function withoutSideButtons(svg) {
-  const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
-  for (const n of SIDE_SLOTS) for (const id of [`button${n}`, `button${n}-path`]) doc.getElementById(id)?.remove();
-  return new XMLSerializer().serializeToString(doc.documentElement);
+/** The prompt's sketch for a mouse with `side` buttons on its left side. @param {PromptItem} item @param {number} side */
+export function laidOut(item, side) {
+  return { ...item, svg: withSideButtons(item.svg, item.device.name, numbered(item.device), side) };
 }
 
 /** Takes a mouse's prompt off the queue. @param {string} key */

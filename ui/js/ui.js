@@ -121,10 +121,10 @@ export function barButtons(root) {
 /**
  * A full bar button: an icon tile, a title, a line saying what it does,
  * and an arrow when it opens another page (as the device cards' shortcuts).
- * @param {{title: string, sub?: string, icon: string, href?: string, action?: string, value?: string, kind?: 'primary' | 'danger', label?: string}} o
+ * @param {{title: string, sub?: string, icon: string, tile?: string, href?: string, action?: string, value?: string, kind?: 'primary' | 'danger', label?: string}} o
  */
 export function bar(o) {
-  const inner = `<span class="icon-tile">${icon(o.icon, 18)}</span><span class="grow"><span class="title">${o.title}</span>${o.sub ? `<span class="sub">${o.sub}</span>` : ''}</span>`;
+  const inner = `<span class="icon-tile">${o.tile ? `<b>${esc(o.tile)}</b>` : icon(o.icon, 18)}</span><span class="grow"><span class="title">${o.title}</span>${o.sub ? `<span class="sub">${o.sub}</span>` : ''}</span>`;
   const cls = `option bar${o.kind ? ` ${o.kind}` : ''}`;
   const aria = o.label ? ` aria-label="${esc(o.label)}"` : '';
   return o.href

@@ -178,10 +178,15 @@ async function act(env, f) {
     ]);
     return 'Rejected: back to No sketch, and not searched for again.';
   }
-  if (action === 'search-again') {
-    // The notes taken off: FreeTheInput searches for it again the next time someone has it.
-    await env.DB.prepare('DELETE FROM search_notes WHERE name_slug IN (SELECT name_slug FROM device_ids WHERE device_id = ?1)').bind(device).run();
-    return 'It will be searched for again.';
+  if (action === 'sketch-again') {
+    // A fresh start: the sketch and any note go, and everyone's answers with
+    // them, so the next FreeTheInput with this mouse makes a new one.
+    await env.DB.batch([
+      env.DB.prepare("UPDATE sketches SET status = 'retired' WHERE device_id = ?1 AND status <> 'retired'").bind(device),
+      env.DB.prepare('DELETE FROM search_notes WHERE name_slug IN (SELECT name_slug FROM device_ids WHERE device_id = ?1)').bind(device),
+      env.DB.prepare("UPDATE sightings SET answer = 'none' WHERE device_id = ?1").bind(device),
+    ]);
+    return 'It will be sketched again by the next FreeTheInput that checks this mouse (Refresh on the Devices page checks now).';
   }
   if (action === 'merge') {
     // One mouse under two names or USB IDs: everything of `device` moves to `into`.
@@ -299,7 +304,7 @@ function barBtn(action, title, sub, fields, kind = '') {
   return `<form method="post">${hidden}<input type="hidden" name="action" value="${esc(action)}"><button class="bar ${kind}"><span class="tile">${ICON[action] || '›'}</span><span class="grow"><b>${esc(title)}</b><small>${esc(sub)}</small></span></button></form>`;
 }
 
-const ICON = { approve: '✓', reject: '✕', replace: '↻', merge: '⇄', 'search-again': '⌕' };
+const ICON = { approve: '✓', reject: '✕', replace: '↻', merge: '⇄', 'sketch-again': '⟳' };
 const NOTE = { no_good_photo: 'No good photo found', rejected: 'Sketch rejected: not searched again', limit_reached: "Search limit reached: searched another day" };
 const REASON = { wrong_mouse: 'Wrong mouse', bad_outline: 'Bad outline', buttons: 'Buttons in the wrong place', other: 'Other' };
 
@@ -323,8 +328,8 @@ function page(rows, who, done) {
           <div class="bars">
             ${r.sketch && r.status !== 'approved' ? barBtn('approve', 'Approve', 'Live for everyone right away', { sketch: r.sketch }, 'primary') : ''}
             <form method="post" enctype="multipart/form-data" class="bar-form"><input type="hidden" name="action" value="replace"><input type="hidden" name="device" value="${Number(r.id)}"><label class="bar"><span class="tile">↻</span><span class="grow"><b>Replace</b><small>Upload a corrected SVG: live right away</small></span><input type="file" name="svg" accept=".svg,image/svg+xml" required onchange="this.form.submit()"></label></form>
-            ${r.sketch ? barBtn('reject', 'Reject', 'Remove it; not searched for again', { sketch: r.sketch }, 'danger') : ''}
-            ${r.notes ? barBtn('search-again', 'Search again', 'Take the note off: searched the next time someone has it', { device: r.id }) : ''}
+            ${r.sketch ? barBtn('reject', 'Reject', 'Remove it and never sketch this mouse again', { sketch: r.sketch }, 'danger') : ''}
+            ${(r.sketch && r.status !== 'approved') || r.notes ? barBtn('sketch-again', 'Sketch again', 'Drop this one; FreeTheInput makes a new one', { device: r.id }) : ''}
             <form method="post" class="bar-form merge"><input type="hidden" name="action" value="merge"><input type="hidden" name="device" value="${Number(r.id)}"><span class="bar"><span class="tile">⇄</span><span class="grow"><b>Merge with another</b><small>The same mouse as #</small></span><input name="into" inputmode="numeric" pattern="[0-9]+" placeholder="#" required><button>Merge</button></span></form>
             ${r.sketch ? `<a class="bar" href="/sketch/${Number(r.sketch)}.svg?download"><span class="tile">↓</span><span class="grow"><b>Download SVG</b><small>To check or trace over</small></span></a>` : ''}
           </div>
@@ -352,7 +357,7 @@ h1{margin:0;font-size:24px}main{padding:20px 28px;display:flex;flex-direction:co
 .done{background:#1B2130;border:1px solid var(--accent);border-radius:10px;padding:8px 12px}.muted{color:var(--muted)}
 @media(max-width:700px){.card{grid-template-columns:1fr}}
 </style></head><body>
-<header><div><h1>Sketch review</h1><span class="muted">${rows.length} devices · signed in as ${esc(who)}</span></div>
+<header><div><h1>Sketch review</h1><span class="muted">${rows.length} ${rows.length === 1 ? 'device' : 'devices'} · signed in as ${esc(who)}</span></div>
 <a class="bar" style="width:auto" href="/export.zip"><span class="tile">↓</span><span class="grow"><b>Export approved</b><small>All approved sketches as SVGs, to add to the repo</small></span></a></header>
 <main>${done ? `<div class="done">${esc(done)}</div>` : ''}${cards || '<p class="muted">No devices yet.</p>'}</main></body></html>`;
   return new Response(html, {

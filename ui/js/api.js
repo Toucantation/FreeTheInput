@@ -319,7 +319,7 @@ export async function cutOut(rgb) {
 
 /**
  * @typedef {{id: number, status: 'draft'|'flagged'|'approved', votes: number, needed: number, approvedBy: string|null, myVote: string|null, svg: string|null}} ServerSketch
- * @typedef {{device: number, answer: string, sketch: ServerSketch|null, searchable?: boolean, conflict?: boolean}} SketchState
+ * @typedef {{device: number, answer: string, sketch: ServerSketch|null, searchable?: boolean, note?: string, conflict?: boolean}} SketchState
  */
 
 /**

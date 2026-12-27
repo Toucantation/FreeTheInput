@@ -159,6 +159,11 @@ async function deviceFor(env, d) {
   return winner;
 }
 
+/** Whether a device's sketch was rejected on the review page (and it wasn't asked for again). @param {{DB: D1Database}} env @param {number} deviceId */
+async function rejected(env, deviceId) {
+  return !!(await env.DB.prepare("SELECT 1 FROM search_notes WHERE note = 'rejected' AND name_slug IN (SELECT name_slug FROM device_ids WHERE device_id = ?1)").bind(deviceId).first());
+}
+
 /**
  * What the app needs about a device: its current sketch and this user's answer.
  * @param {{DB: D1Database}} env @param {number} deviceId @param {string} install
@@ -191,7 +196,7 @@ async function device(env, b, ip) {
   const id = await deviceFor(env, { name, usb: usbId(b.usb), kind: b.kind === 'keyboard' || b.kind === 'controller' ? b.kind : 'mouse', can });
   // Logged as soon as it's connected, whatever the user does next.
   await env.DB.prepare('INSERT OR IGNORE INTO sightings (device_id, install_id, first_seen) VALUES (?1, ?2, ?3)').bind(id, install, now()).run();
-  return json({ ...(await state(env, id, install)), searchable: specific(slug(name)) });
+  return json({ ...(await state(env, id, install)), searchable: specific(slug(name)), note: (await rejected(env, id)) ? 'rejected' : '' });
 }
 
 /**
@@ -274,6 +279,8 @@ async function answer(env, b, ip) {
     // The first answer about a sketch this user's FreeTheInput just made:
     // it becomes the shared one (a draft with their vote, or flagged).
     if (!safeDrawing(b.svg)) return json({ error: 'Not a drawing FreeTheInput made' }, 400);
+    // One kept on a PC from before its sketch was rejected isn't taken.
+    if (await rejected(env, deviceId)) return json(await state(env, deviceId, install));
     sketchId = await newSketch(env, deviceId, b.svg, kind === 'good' ? 'draft' : 'flagged');
     if (!sketchId) return json({ ...(await state(env, deviceId, install)), conflict: true });
   } else if (current && current.status === 'flagged' && kind === 'good') {
