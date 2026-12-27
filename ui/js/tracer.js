@@ -13,7 +13,10 @@
 //    (a mesh shell) are filled too.
 // 4. The biggest piece is kept, the cable is cut off, the user's brush
 //    strokes are added or taken away, and the edge is smoothed.
-// 5. The edge is walked into a line, smoothed and simplified.
+// 5. The edge is walked into a line, which is then moved onto the photo's
+//    real edge, to a fraction of a pixel (refine), and its wobble taken out
+//    while real corners and curves stay (steady). A mouse that is a mirror
+//    image left to right is drawn as one.
 
 /** Long side of the working copy, in pixels. */
 export const WORK = 560;
@@ -24,7 +27,9 @@ export const WORK = 560;
  *   box?: [number, number, number, number] | null,  // in working pixels
  *   strokes?: {x: number, y: number, r: number, add: boolean}[],  // in working pixels
  * }} TraceOptions
- * @typedef {{w: number, h: number, mask: Uint8Array, outline: [number, number][], bounds: [number, number, number, number]}} Trace
+ * cropped: the mouse runs off the photo. sharp: how suddenly the photo
+ * changes along the outline (higher: a real edge, not a soft shadow's).
+ * @typedef {{w: number, h: number, mask: Uint8Array, outline: [number, number][], bounds: [number, number, number, number], cropped: boolean, sharp: number}} Trace
  */
 
 /**
@@ -343,6 +348,19 @@ export function smoothLine(pts, k, eps) {
     }
     s.push([x / (2 * k + 1), y / (2 * k + 1)]);
   }
+  return simple(s, eps);
+}
+
+/**
+ * Only the points of a closed line that matter (Ramer–Douglas–Peucker,
+ * within eps).
+ * @param {[number, number][]} s
+ * @param {number} eps
+ * @returns {[number, number][]}
+ */
+function simple(s, eps) {
+  const n = s.length;
+  if (n < 8) return s;
   /** @param {number} a @param {number} b @param {boolean[]} keep */
   const rdp = (a, b, keep) => {
     const [ax, ay] = s[a], [bx, by] = s[b];
@@ -367,6 +385,274 @@ export function smoothLine(pts, k, eps) {
   rdp(0, half, keep);
   rdp(half, n - 1, keep);
   return s.filter((_, i) => keep[i]);
+}
+
+/** @typedef {[number, number][]} Line */
+
+/**
+ * A closed line as n points the same distance apart.
+ * @param {Line} pts
+ * @param {number} n
+ * @returns {Line}
+ */
+function evenly(pts, n) {
+  const at = [0];
+  for (let i = 1; i <= pts.length; i++) {
+    const a = pts[i - 1], b = pts[i % pts.length];
+    at.push(at[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1]));
+  }
+  const total = at[pts.length];
+  /** @type {Line} */
+  const out = [];
+  let k = 0;
+  for (let i = 0; i < n; i++) {
+    const want = (i / n) * total;
+    while (k < pts.length - 1 && at[k + 1] < want) k++;
+    const a = pts[k], b = pts[(k + 1) % pts.length];
+    const f = (want - at[k]) / (at[k + 1] - at[k] || 1);
+    out.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]);
+  }
+  return out;
+}
+
+/** @param {Line} pts */
+function lengthOf(pts) {
+  return pts.reduce((t, p, i) => t + Math.hypot(p[0] - pts[(i + 1) % pts.length][0], p[1] - pts[(i + 1) % pts.length][1]), 0);
+}
+
+/**
+ * Numbers round a closed line, blurred (Gaussian, sigma in points).
+ * @param {number[]} v
+ * @param {number} sigma
+ */
+function blurRound(v, sigma) {
+  const n = v.length, k = Math.min(Math.floor((n - 1) / 2), Math.ceil(sigma * 3));
+  const g = [];
+  let sum = 0;
+  for (let j = -k; j <= k; j++) {
+    g.push(Math.exp(-(j * j) / (2 * sigma * sigma)));
+    sum += g[j + k];
+  }
+  return v.map((_, i) => {
+    let t = 0;
+    for (let j = -k; j <= k; j++) t += g[j + k] * v[(i + j + n) % n];
+    return t / sum;
+  });
+}
+
+/**
+ * A closed line, blurred without shrinking: what the blur took off is
+ * blurred and put back, so curves keep their size.
+ * @param {Line} pts
+ * @param {number} sigma
+ * @returns {Line}
+ */
+function blurLine(pts, sigma) {
+  const [x, y] = [0, 1].map((c) => {
+    const v = pts.map((p) => p[c]);
+    const b = blurRound(v, sigma);
+    const back = blurRound(v.map((q, i) => q - b[i]), sigma);
+    return b.map((q, i) => q + back[i]);
+  });
+  return x.map((q, i) => [q, y[i]]);
+}
+
+/**
+ * Moves a rough outline onto the photo's own edge. At each point the line
+ * looks a little in and out for where the photo changes most sharply from
+ * mouse to background; the best way round that doesn't jump about is taken
+ * (dynamic programming), so glare, a shadow or a faint stretch doesn't pull
+ * it off.
+ * @param {Line} rough  Evenly spaced.
+ * @param {Float32Array} d  Each pixel's distance to the background colour.
+ * @param {number} w
+ * @param {number} h
+ * @param {number} reach  How far to look, in pixels.
+ * @param {(p: [number, number]) => boolean} fixed  Points to leave alone.
+ * @returns {Line}
+ */
+function refine(rough, d, w, h, reach, fixed) {
+  const n = rough.length;
+  const STEP = 0.5;
+  const half = Math.round(reach / STEP), K = 2 * half + 1;
+  const at = (/** @type {number} */ x, /** @type {number} */ y) => {
+    const cx = Math.min(w - 1.001, Math.max(0, x)), cy = Math.min(h - 1.001, Math.max(0, y));
+    const ix = Math.floor(cx), iy = Math.floor(cy), fx = cx - ix, fy = cy - iy, i = iy * w + ix;
+    return (d[i] * (1 - fx) + d[i + 1] * fx) * (1 - fy) + (d[i + w] * (1 - fx) + d[i + w + 1] * fx) * fy;
+  };
+  // Outwards at each point (the line runs clockwise on screen).
+  const out = rough.map((_, i) => {
+    const a = rough[(i - 3 + n) % n], b = rough[(i + 3) % n];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    return [(b[1] - a[1]) / len, -(b[0] - a[0]) / len];
+  });
+  const drop = new Float32Array(n * K);
+  /** @type {number[]} */
+  const peaks = [];
+  for (let i = 0; i < n; i++) {
+    const [x, y] = rough[i], [nx, ny] = out[i];
+    /** @type {number[]} */
+    const v = [];
+    for (let k = -2; k < K + 2; k++) {
+      const o = (k - half) * STEP;
+      v.push(at(x + nx * o, y + ny * o));
+    }
+    let peak = 0;
+    for (let k = 0; k < K; k++) {
+      const s = Math.max(0, v[k] + v[k + 1] - v[k + 3] - v[k + 4]);
+      drop[i * K + k] = s;
+      if (s > peak) peak = s;
+    }
+    peaks.push(peak);
+  }
+  // A stretch with hardly any edge has little say; the rest is measured
+  // against its own strongest edge.
+  const usual = [...peaks].sort((a, b) => a - b)[n >> 1] || 1;
+  const cost = new Float32Array(n * K);
+  for (let i = 0; i < n; i++) {
+    const keep = fixed(rough[i]);
+    const by = Math.max(peaks[i], usual * 0.35);
+    for (let k = 0; k < K; k++) {
+      const o = (k - half) / half;
+      cost[i * K + k] = keep ? (k === half ? 0 : 1e6) : 0.25 * o * o - drop[i * K + k] / by;
+    }
+  }
+  // Twice round, so the start and the end meet; the middle is used.
+  const N = 2 * n;
+  const from = new Int8Array(N * K);
+  let prev = new Float64Array(K), next = new Float64Array(K);
+  for (let i = 0; i < N; i++) {
+    for (let k = 0; k < K; k++) {
+      let best = Infinity, move = 0;
+      for (let j = -1; j <= 1; j++) {
+        if (k + j < 0 || k + j >= K) continue;
+        const c = prev[k + j] + (j ? 0.12 : 0);
+        if (c < best) {
+          best = c;
+          move = j;
+        }
+      }
+      next[k] = best + cost[(i % n) * K + k];
+      from[i * K + k] = move;
+    }
+    [prev, next] = [next, prev];
+  }
+  let k = 0;
+  for (let j = 1; j < K; j++) if (prev[j] < prev[k]) k = j;
+  const shift = new Array(n).fill(0);
+  for (let i = N - 1; i >= 0; i--) {
+    if (i >= n / 2 && i < n / 2 + n) shift[i % n] = (k - half) * STEP;
+    k += from[i * K + k];
+  }
+  return rough.map((p, i) => [p[0] + out[i][0] * shift[i], p[1] + out[i][1] * shift[i]]);
+}
+
+/**
+ * Takes the wobble out of an outline. It's smoothed a little and a lot:
+ * where the two agree to within `slack` pixels the difference is only
+ * wobble, so the very smooth one is used; where they don't there's a real
+ * corner or step, and the closer one stays.
+ * @param {Line} pts  Evenly spaced.
+ * @param {number} little  In points.
+ * @param {number} lot  In points.
+ * @param {number} slack
+ * @returns {Line}
+ */
+function steady(pts, little, lot, slack) {
+  const a = blurLine(pts, little), b = blurLine(pts, lot);
+  const real = a.map((p, i) => {
+    const f = Math.min(1, Math.max(0, Math.hypot(p[0] - b[i][0], p[1] - b[i][1]) / slack - 1));
+    return f * f * (3 - 2 * f);
+  });
+  const mix = blurRound(real, lot / 2);
+  return a.map((p, i) => [b[i][0] + (p[0] - b[i][0]) * mix[i], b[i][1] + (p[1] - b[i][1]) * mix[i]]);
+}
+
+/**
+ * An outline that's a mirror image of itself left to right, give or take
+ * `slack` pixels anywhere, made exactly one (each side the mean of both).
+ * Any other is returned as it is.
+ * @param {Line} pts  Evenly spaced.
+ * @param {number} slack
+ * @returns {Line}
+ */
+function evenSides(pts, slack) {
+  const n = pts.length;
+  const xs = pts.map((p) => p[0]);
+  const mid = (Math.min(...xs) + Math.max(...xs)) / 2;
+  const flipped = pts.map((p) => /** @type {[number, number]} */ ([2 * mid - p[0], p[1]])).reverse();
+  // Which point of the flipped line goes with which: the turn that fits best.
+  let best = Infinity, turn = 0;
+  for (let t = 0; t < n; t++) {
+    let sum = 0;
+    for (let i = 0; i < n && sum < best; i += 8) {
+      const q = flipped[(i + t) % n];
+      sum += (pts[i][0] - q[0]) ** 2 + (pts[i][1] - q[1]) ** 2;
+    }
+    if (sum < best) {
+      best = sum;
+      turn = t;
+    }
+  }
+  for (let i = 0; i < n; i++) {
+    // Nearest point close by, as points can sit differently along the line.
+    let near = Infinity;
+    for (let j = -12; j <= 12; j++) {
+      const q = flipped[(i + turn + j + n) % n];
+      near = Math.min(near, Math.hypot(pts[i][0] - q[0], pts[i][1] - q[1]));
+    }
+    if (near > slack) return pts;
+  }
+  return pts.map((p, i) => {
+    const q = flipped[(i + turn) % n];
+    return [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+  });
+}
+
+/**
+ * The part of a closed line on one side of an upright or level line.
+ * @param {Line} pts
+ * @param {0 | 1} c  0: x, 1: y
+ * @param {number} at
+ * @param {1 | -1} keep  1: the greater side, -1: the lesser
+ * @returns {Line}
+ */
+function cut(pts, c, at, keep) {
+  /** @type {Line} */
+  const out = [];
+  pts.forEach((p, i) => {
+    const q = pts[(i + 1) % pts.length];
+    const a = (p[c] - at) * keep, b = (q[c] - at) * keep;
+    if (a >= 0) out.push(p);
+    if (a >= 0 !== b >= 0) {
+      const f = a / (a - b);
+      out.push([p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f]);
+    }
+  });
+  return out;
+}
+
+/**
+ * The pixels inside a closed line.
+ * @param {Line} pts
+ * @param {number} w
+ * @param {number} h
+ */
+function filled(pts, w, h) {
+  const m = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    /** @type {number[]} */
+    const xs = [];
+    pts.forEach((p, i) => {
+      const q = pts[(i + 1) % pts.length];
+      if (p[1] <= y !== q[1] <= y) xs.push(p[0] + ((y - p[1]) / (q[1] - p[1])) * (q[0] - p[0]));
+    });
+    xs.sort((a, b) => a - b);
+    for (let k = 0; k + 1 < xs.length; k += 2) {
+      for (let x = Math.max(0, Math.ceil(xs[k])); x <= Math.min(w - 1, Math.floor(xs[k + 1])); x++) m[y * w + x] = 1;
+    }
+  }
+  return m;
 }
 
 /**
@@ -472,6 +758,39 @@ export function trace(photo, opts = {}) {
   // Smooth the brush's edges a little too.
   if ((opts.strokes || []).length) m = majority(m, w, h, 2);
   m = biggest(m, w, h);
+  // Before the line is moved: a mouse cut off by the photo's edge.
+  let cropped = false;
+  for (let i = 0; i < w * h && !cropped; i++) {
+    const x = i % w, y = (i - x) / w;
+    if (m[i] && (x <= 1 || y <= 1 || x >= w - 2 || y >= h - 2)) cropped = true;
+  }
+  /** @type {Line} */
+  let outline = edge(m, w, h);
+  let sharp = 0;
+  if (outline.length >= 40) {
+    const ys = outline.map((p) => p[1]);
+    const tall = Math.max(...ys) - Math.min(...ys);
+    // About a point a pixel, never fewer than a small photo needs.
+    const n = Math.max(400, Math.round(lengthOf(outline)));
+    const per = n / lengthOf(outline);
+    const strokes = opts.strokes || [];
+    const reach = Math.max(3, tall * 0.03);
+    const rough = evenly(blurLine(evenly(outline, n), Math.max(2, tall * 0.012 * per)), n);
+    // What the user brushed stays where they put it.
+    const fixed = (/** @type {[number, number]} */ p) => strokes.some((q) => Math.hypot(p[0] - q.x, p[1] - q.y) < q.r + 2);
+    outline = evenly(refine(rough, d, w, h, reach, fixed), n);
+    outline = evenly(steady(outline, Math.max(2, tall * 0.01 * per), tall * 0.05 * per, tall * 0.006), n);
+    if (!strokes.length) outline = evenly(evenSides(outline, tall * 0.02), n);
+    m = filled(outline, w, h);
+    const near = (/** @type {number} */ x, /** @type {number} */ y) => d[Math.min(h - 1, Math.max(0, Math.round(y))) * w + Math.min(w - 1, Math.max(0, Math.round(x)))];
+    const o = 2;
+    sharp = outline.reduce((sum, p, i) => {
+      const a = outline[(i - 3 + n) % n], b = outline[(i + 3) % n];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const nx = (b[1] - a[1]) / len, ny = -(b[0] - a[0]) / len;
+      return sum + Math.max(0, near(p[0] - nx * o, p[1] - ny * o) - near(p[0] + nx * o, p[1] + ny * o));
+    }, 0) / n;
+  }
   let x0 = w, y0 = h, x1 = 0, y1 = 0;
   for (let i = 0; i < w * h; i++) {
     if (!m[i]) continue;
@@ -481,8 +800,7 @@ export function trace(photo, opts = {}) {
     if (y < y0) y0 = y;
     if (y > y1) y1 = y;
   }
-  const outline = smoothLine(edge(m, w, h), Math.max(3, Math.round(Math.max(w, h) / 70)), 0.8);
-  return { w, h, mask: m, outline, bounds: [x0, y0, x1, y1] };
+  return { w, h, mask: m, outline: simple(outline, 0.12), bounds: [x0, y0, x1, y1], cropped, sharp };
 }
 
 // The drawing, in the same style and format as the drawings that come with
@@ -490,6 +808,8 @@ export function trace(photo, opts = {}) {
 // right buttons cut from the outline above a split line, the other buttons
 // where they were placed, and a labelled line to each button.
 
+/** In every drawing's description; changed when outlines get better, so drafts nobody has voted on are made again. */
+export const TRACER = 'tracer 2';
 const STROKE = '#e7eaf0';
 const FILL = '#151a24';
 const LINE = '#3a4356';
@@ -560,22 +880,19 @@ export function buildDrawing(t, o) {
     [0, o.leftLabel, (x) => x < gap[0]],
     [1, o.rightLabel, (x) => x > gap[1]],
   ])) {
-    /** @type {Uint8Array} */
-    let part = new Uint8Array(w * h);
     let sx = 0, sy = 0, count = 0;
     for (let y = 0; y < Math.min(h, splitY); y++) {
       for (let x = 0; x < w; x++) {
         if (mask[y * w + x] && inside(x)) {
-          part[y * w + x] = 1;
           sx += x;
           sy += y;
           count++;
         }
       }
     }
-    part = biggest(morph(morph(part, w, h, 1, false), w, h, 1, true), w, h);
     if (count < 30) continue;
-    const line = smoothLine(edge(part, w, h), 2, 0.8);
+    // Cut from the outline itself, so it lies exactly on the body's edge.
+    const line = cut(cut(outline, 1, splitY, -1), 0, n ? gap[1] : gap[0], n ? 1 : -1);
     if (line.length < 3) continue;
     shapes.splice(1, 0, `<path id="button${n}" d="${pathD(line)}" ${st}/>`);
     const [ax, ay] = tf(sx / count, sy / count);
@@ -653,7 +970,7 @@ export function buildDrawing(t, o) {
   }
   const ch = bottom + 10;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${cw.toFixed(0)}" height="${ch.toFixed(0)}" viewBox="0 0 ${cw.toFixed(1)} ${ch.toFixed(1)}">
- <desc>${attr(o.name)}: drawn in FreeTheInput from a photo (outline only). GPL-3.0-or-later.</desc>
+ <desc>${attr(o.name)}: drawn in FreeTheInput from a photo (outline only, ${TRACER}). GPL-3.0-or-later.</desc>
  <g id="Device">
   ${shapes.join('\n  ')}
  </g>
@@ -693,12 +1010,32 @@ export function scorePhoto(t) {
   const shape = ratio < 1.15 ? 0 : ratio < 1.4 ? (ratio - 1.15) / 0.25 : ratio <= 2.3 ? 1 : Math.max(0, 1 - (ratio - 2.3) / 0.7);
   const upright = bh >= bw ? 1 : 0.6;
   // Touching the photo's edge: cut off.
-  const edge = x0 <= 1 || y0 <= 1 || x1 >= w - 2 || y1 >= h - 2 ? 0 : 1;
+  const edge = t.cropped ? 0 : 1;
   // Fills a fair part of the photo, and fills its own box (not a thin wisp).
   const frac = area / (w * h);
   const size = frac < 0.04 ? frac / 0.04 : frac > 0.8 ? 0 : 1;
   const solid = Math.min(1, area / (bw * bh) / 0.6);
   return Math.round(100 * (0.35 * mirror + 0.25 * shape * upright + 0.2 * edge + 0.1 * size + 0.1 * solid)) / 100;
+}
+
+/**
+ * The outline of a mouse nobody is adjusting by hand. A soft shadow round
+ * the mouse is taken for part of it at the usual sensitivity, so lower ones
+ * are tried too, and the outline lying on the sharpest edge is used, as
+ * long as it's still a whole mouse.
+ * @param {{w: number, h: number, rgb: Uint8ClampedArray}} photo
+ * @returns {Trace}
+ */
+export function traceBest(photo) {
+  const size = (/** @type {Trace} */ t) => t.mask.reduce((a, v) => a + v, 0);
+  const first = trace(photo);
+  const least = scorePhoto(first) - 0.02, area = size(first);
+  let best = first;
+  for (const sensitivity of [32, 14, -4]) {
+    const t = trace(photo, { sensitivity });
+    if (t.sharp > best.sharp * 1.08 && scorePhoto(t) >= least && size(t) > area * 0.65) best = t;
+  }
+  return best;
 }
 
 /**

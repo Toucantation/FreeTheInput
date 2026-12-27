@@ -17,7 +17,7 @@
 import { fetchImage, lookupAnswer, lookupAvailable, lookupDevice, lookupNote, lookupPhotos } from './api.js';
 import { DEFAULT_MOUSE_BUTTONS, isBasic } from './model.js';
 import { FOUND, drawingFor, isGeneral, listReady, pickKey, slotOf } from './mouseart.js';
-import { buildDrawing, scorePhoto, standardButtons, trace, workingCopy } from './tracer.js';
+import { TRACER, buildDrawing, scorePhoto, standardButtons, traceBest, workingCopy } from './tracer.js';
 
 /** @typedef {import('./main.js').Ctx} Ctx */
 /** @typedef {import('./model.js').Device} Device */
@@ -120,6 +120,9 @@ function promptFor(ctx, key) {
   return (ctx.store.settings.sketchPrompts || {})[key] || { device: 0, sketch: 0, status: '', votes: 0, answer: '', answered: 0, checked: 0, svg: '' };
 }
 
+/** Whether a draft kept on this PC, not sent yet, was made by an older tracer. @param {SketchPrompt} p */
+const outdated = (p) => !!p.svg && !p.svg.includes(TRACER);
+
 /** @param {Ctx} ctx @param {string} key @param {Partial<SketchPrompt>} change */
 function savePrompt(ctx, key, change) {
   const s = ctx.store.settings;
@@ -147,6 +150,8 @@ function needsCheck(ctx, d) {
   const key = pickKey(d);
   if (status.has(key)) return false;
   const p = promptFor(ctx, key);
+  // Its unanswered draft was made by an older, rougher tracer: made again.
+  if (outdated(p)) return true;
   // Checked by a version that didn't note why there's no sketch: once more.
   if (p.status === 'none' && !p.why && !p.svg && !p.answer) return true;
   return now() - p.checked > (p.why === 'failed' ? RETRY_FAILED : CHECK_EVERY);
@@ -235,8 +240,9 @@ async function checkOne(ctx, d) {
     // 4./5. Nothing: one made here, unless they said it was wrong (no
     // replacement is made) or were asked lately.
     useSketch(ctx, key, null);
-    if (answer === 'wrong' || ((answer === 'not_now' || answer === 'shown') && !waited)) return;
-    if (before.svg) {
+    const remake = outdated(before);
+    if (answer === 'wrong' || ((answer === 'not_now' || answer === 'shown') && !waited && !remake)) return;
+    if (before.svg && !remake) {
       ask(ctx, { key, device: d, svg: before.svg, sketch: null, votes: 0, made: true });
       return;
     }
@@ -285,22 +291,25 @@ function dataUrl(blob) {
  * @returns {Promise<{svg: string, why: string}>}
  */
 async function makeSketch(ctx, d) {
-  /** @type {{t: import('./tracer.js').Trace, score: number} | null} */
+  /** @type {{t: import('./tracer.js').Trace, score: number, size: number, full: string[]} | null} */
   let best = null;
+  const load = async (/** @type {string} */ url) => {
+    const img = new Image();
+    img.src = await dataUrl(new Blob([await inTime(fetchImage(url), 30)]));
+    await img.decode();
+    const t = traceBest(workingCopy(img));
+    return { t, score: scorePhoto(t), size: Math.max(img.naturalWidth, img.naturalHeight) };
+  };
   const { photos, note } = await inTime(lookupPhotos(d.name));
   if (!photos.length) {
     const why = { no_good_photo: 'no_photo', rejected: 'rejected', limit_reached: 'limit', 'name too general': 'vague', 'no search key': 'failed' }[note];
     return { svg: '', why: why || 'no_photo' };
   }
   for (const urls of photos.slice(0, MAX_PHOTOS)) {
-    for (const url of urls) {
+    for (const [i, url] of urls.entries()) {
       try {
-        const img = new Image();
-        img.src = await dataUrl(new Blob([await inTime(fetchImage(url), 30)]));
-        await img.decode();
-        const t = trace(workingCopy(img));
-        const score = scorePhoto(t);
-        if (!best || score > best.score) best = { t, score };
+        const got = await load(url);
+        if (!best || got.score > best.score) best = { ...got, full: urls.slice(i + 1) };
         break;
       } catch {
         // This address didn't work: the photo's next one.
@@ -315,6 +324,17 @@ async function makeSketch(ctx, d) {
     // for this mouse again (Toucantation can draw it instead).
     lookupNote(installId(ctx), d.name).catch(() => {});
     return { svg: '', why: 'no_photo' };
+  }
+  // The search's own copies are small. The chosen photo in full size gives a
+  // closer outline, if it can be had and is the same picture.
+  for (const url of best.full) {
+    try {
+      const got = await load(url);
+      if (got.size > best.size && got.score >= best.score - 0.03) best = { ...got, full: [] };
+      break;
+    } catch {
+      // The small copy will do.
+    }
   }
   const buttons = buttonsOf(d);
   const ids = buttons.map((b) => b.id);
@@ -367,6 +387,26 @@ export async function sendAnswer(ctx, item, kind, reason) {
   }
   await ctx.commit();
   return null;
+}
+
+/** The side buttons' numbers in a drawing (slotOf). */
+const SIDE_SLOTS = [3, 4];
+
+/**
+ * Whether to ask if the mouse has side buttons: a sketch made here, of a
+ * mouse Windows only says is a mouse (not which buttons it has), so the
+ * usual ones were drawn.
+ * @param {PromptItem} item
+ */
+export function asksSideButtons(item) {
+  return item.made && isBasic(item.device) && SIDE_SLOTS.some((n) => item.svg.includes(`id="button${n}"`));
+}
+
+/** A drawing without its side buttons and their labels. @param {string} svg */
+export function withoutSideButtons(svg) {
+  const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+  for (const n of SIDE_SLOTS) for (const id of [`button${n}`, `button${n}-path`]) doc.getElementById(id)?.remove();
+  return new XMLSerializer().serializeToString(doc.documentElement);
 }
 
 /** Takes a mouse's prompt off the queue. @param {string} key */

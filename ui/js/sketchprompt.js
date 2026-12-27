@@ -4,7 +4,7 @@
 // notice about the sketch service, shown before anything is sent.
 
 import { openWindow } from './dialogs.js';
-import { done, queue, sendAnswer, serviceBuiltIn } from './autodraw.js';
+import { asksSideButtons, done, queue, withoutSideButtons, sendAnswer, serviceBuiltIn } from './autodraw.js';
 import { placeLabels } from './mouseart.js';
 import { bar, esc, toast } from './ui.js';
 
@@ -54,7 +54,17 @@ export function showPrompt(ctx, item, wrongFirst = false) {
     }
     ctx.rerender();
   };
-  const first = `
+  const sides = () => `
+    <div class="stack gap-4">
+      <span class="eyebrow">${esc(item.device.name)}</span>
+      <h2 id="sp-h" style="margin:0">Does this mouse have side buttons?</h2>
+    </div>
+    <p class="muted" style="margin:0">We made a draft for this device, but Windows doesn't say which buttons it has. Look at its left side, where your thumb goes.</p>
+    <div class="bar-list">
+      ${bar({ action: 'sp-sides', value: 'yes', icon: 'check', title: 'Yes, it has side buttons', sub: 'Draw them on the sketch' })}
+      ${bar({ action: 'sp-sides', value: 'no', icon: 'close', title: 'No side buttons', sub: 'Leave them off the sketch' })}
+    </div>`;
+  const first = () => `
     <div class="stack gap-4">
       <span class="eyebrow">${esc(item.device.name)}</span>
       <h2 id="sp-h" style="margin:0">${item.made ? 'We made a draft for this device!' : 'We have a draft for this device!'}</h2>
@@ -79,7 +89,7 @@ export function showPrompt(ctx, item, wrongFirst = false) {
       ${bar({ action: 'sp-send', icon: 'check', kind: 'primary', title: 'Send for review', sub: 'Use the standard picture meanwhile' })}
       ${bar({ action: 'sp-back', icon: 'back', title: 'Back', sub: wrongFirst ? 'Keep the sketch' : 'To the sketch' })}
     </div>`;
-  const win = openWindow(`<div class="stack gap-16" data-sp>${wrongFirst ? wrong() : first}</div>`, {
+  const win = openWindow(`<div class="stack gap-16" data-sp>${wrongFirst ? wrong() : asksSideButtons(item) ? sides() : first()}</div>`, {
     labelledBy: 'sp-h',
     onClose: () => {
       open = false;
@@ -104,7 +114,11 @@ export function showPrompt(ctx, item, wrongFirst = false) {
     const a = t.dataset.action;
     if (a === 'sp-good') finish('good');
     else if (a === 'sp-later') finish('not_now');
-    else if (a === 'sp-wrong') body.innerHTML = wrong();
+    else if (a === 'sp-sides') {
+      if (t.dataset.value === 'no') item = { ...item, svg: withoutSideButtons(item.svg) };
+      body.innerHTML = first();
+      fit();
+    } else if (a === 'sp-wrong') body.innerHTML = wrong();
     else if (a === 'sp-reason') {
       reason = reason === t.dataset.value ? '' : t.dataset.value || '';
       body.innerHTML = wrong();
@@ -114,7 +128,7 @@ export function showPrompt(ctx, item, wrongFirst = false) {
         answered = true;
         win.close();
       } else {
-        body.innerHTML = first;
+        body.innerHTML = first();
         fit();
       }
     }
