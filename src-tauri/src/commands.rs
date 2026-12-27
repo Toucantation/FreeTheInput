@@ -30,6 +30,9 @@ pub fn save_store(
 ) -> Result<Store, String> {
     let mut next = store;
     next.normalize();
+    if let Some(home) = &state.home {
+        crate::store::keep_install_id(&mut next, home);
+    }
     next.validate()?;
     let (was_starting, was_active) = {
         let current = state.store.lock().map_err(lock_error)?;

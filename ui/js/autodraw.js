@@ -215,6 +215,11 @@ function buttonsOf(d) {
  */
 async function checkOne(ctx, d) {
   const key = pickKey(d);
+  if (!ctx.store.settings.installId) {
+    // Saved before it's used, so this PC keeps the same one.
+    installId(ctx);
+    await ctx.commit();
+  }
   const st = await inTime(lookupDevice({
     install: installId(ctx),
     name: d.name,

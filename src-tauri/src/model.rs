@@ -322,6 +322,14 @@ impl Default for AppSettings {
     }
 }
 
+/// Whether this is a random install ID as the UI makes them.
+pub fn is_install_id(id: &str) -> bool {
+    (16..=64).contains(&id.len())
+        && id
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
 /// Whether a drawing someone made is a plain line drawing the UI can show:
 /// an <svg> of a sensible size with nothing that runs or loads anything.
 pub fn is_safe_drawing(svg: &str) -> bool {
@@ -425,12 +433,7 @@ impl AppSettings {
                 self.sketch_prompts.remove(&k);
             }
         }
-        let id_ok = (16..=64).contains(&self.install_id.len())
-            && self
-                .install_id
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
-        if !id_ok {
+        if !is_install_id(&self.install_id) {
             // Made again by the UI (a random one) when it's needed.
             self.install_id.clear();
         }
