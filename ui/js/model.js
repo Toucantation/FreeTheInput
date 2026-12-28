@@ -204,6 +204,15 @@ export function newOrder(order, keys) {
   return all.map((k) => (now.includes(k) ? now[i++] : k));
 }
 
+/** What a connected keyboard calls keys of its own, by code (a Razer BlackWidow's M1 types F13). @type {Map<string, string>} */
+const ownLabels = new Map();
+
+/** Learns the names of the connected keyboards' own keys, for codeLabel(). @param {Device[]} devices */
+export function nameOwnKeys(devices) {
+  ownLabels.clear();
+  for (const d of devices) for (const k of d.extraKeys || []) ownLabels.set(k.code, k.label);
+}
+
 /**
  * Devices added by hand, as devices.
  * @param {AppSettings} s
@@ -622,6 +631,8 @@ export function describeAction(action, store, profile) {
  * @param {string} code
  */
 export function codeLabel(code) {
+  const own = ownLabels.get(code);
+  if (own) return own;
   if (/^Key[A-Z]$/.test(code)) return code.slice(3);
   if (/^Digit\d$/.test(code)) return code.slice(5);
   if (/^Numpad\d$/.test(code)) return `Num ${code.slice(6)}`;

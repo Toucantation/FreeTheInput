@@ -8,12 +8,17 @@
 
 /** How long a card is held before it can be dragged (ms). */
 const HOLD_MS = 750;
-/** Moving this far (px) before then means it isn't a hold. */
-const SLIP = 8;
+/**
+ * The mouse may wander while holding, as long as it stays on the card (with
+ * this much to spare around it, px): hands and desks shake.
+ */
+const SLACK = 24;
+/** A finger that moves this far (px) before then is scrolling. */
+const TOUCH_SLIP = 12;
 /** This close to the window's top or bottom (px), dragging scrolls. */
 const EDGE = 70;
 
-/** A card pressed but not held long enough yet. @type {{id: string, x: number, y: number, timer: number} | null} */
+/** A card pressed but not held long enough yet. @type {{id: string, x: number, y: number, x0: number, y0: number, touch: boolean, timer: number} | null} */
 let hold = null;
 /** The card being dragged: `order` is every card's id, as they're shown now. @type {{id: string, ghost: HTMLElement, dx: number, dy: number, x: number, y: number, order: string[], frame: number} | null} */
 let drag = null;
@@ -111,11 +116,19 @@ export function movableCards(root, save, redraw) {
     const card = e.target instanceof Element ? e.target.closest('[data-card]') : null;
     if (drag || e.button !== 0 || !e.isPrimary || !(card instanceof HTMLElement) || cardsIn(root).length < 2) return;
     stopDrag();
-    hold = { id: card.dataset.card || '', x: e.clientX, y: e.clientY, timer: window.setTimeout(() => lifter(), HOLD_MS) };
+    hold = { id: card.dataset.card || '', x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, touch: e.pointerType === 'touch', timer: window.setTimeout(() => lifter(), HOLD_MS) };
   };
   /** @param {PointerEvent} e */
   const onMove = (e) => {
-    if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > SLIP) stopDrag();
+    if (hold) {
+      const h = hold;
+      h.x = e.clientX;
+      h.y = e.clientY;
+      const card = cardsIn(root).find((c) => c.dataset.card === h.id);
+      const r = card ? card.getBoundingClientRect() : null;
+      const off = !r || h.x < r.left - SLACK || h.x > r.right + SLACK || h.y < r.top - SLACK || h.y > r.bottom + SLACK;
+      if (off || (h.touch && Math.hypot(h.x - h.x0, h.y - h.y0) > TOUCH_SLIP)) stopDrag();
+    }
     if (!drag) return;
     drag.x = e.clientX;
     drag.y = e.clientY;

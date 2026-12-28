@@ -5,7 +5,7 @@ import * as api from './api.js';
 import { esc, notesHtml, toast } from './ui.js';
 import { autolayout } from './keyboards.js';
 import { bugIcon, openBugReport, openWelcome } from './dialogs.js';
-import { ROUTINIST_ID, ensureRoutinist, manualDevices, moveReceiverKeys } from './model.js';
+import { ROUTINIST_ID, ensureRoutinist, manualDevices, moveReceiverKeys, nameOwnKeys } from './model.js';
 import { devicesView } from './views/devices.js';
 import { catalogView } from './views/catalog.js';
 import { profileView } from './views/profile.js';
@@ -133,6 +133,7 @@ async function rescan(force = false) {
     // Then devices added by hand, then pretend ones.
     ctx.devices = [...scan.devices, ...manualDevices(ctx.store.settings)].sort((a, b) => Number(a.simulated) - Number(b.simulated));
     ctx.sources = scan.sources;
+    nameOwnKeys(ctx.devices);
     if (moveReceiverKeys(ctx.store.settings, ctx.devices)) await ctx.commit();
   } catch (err) {
     toast(`Couldn't look for devices: ${err}`, 'error');

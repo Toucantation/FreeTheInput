@@ -18,7 +18,7 @@ import {
 import { OWN, drawingButtons, drawingFor, drawingLabel, drawingSvg, isGeneral, markButtons, placeLabels, slotId, whenLoaded } from '../mouseart.js';
 import { plated } from '../plates.js';
 import { mouseInfo, stageActions, stageEditor } from './dpi.js';
-import { habitsMark, controllerSvg, esc, icon, infoTip, backFor, openedFrom, pageHeader, profileNav, withFrom, rememberDevice, takeoverCard, toast, toggle } from '../ui.js';
+import { habitsMark, habitsWord, controllerSvg, esc, icon, infoTip, backFor, openedFrom, pageHeader, profileNav, withFrom, rememberDevice, takeoverCard, toast, toggle } from '../ui.js';
 
 /** @typedef {import('../model.js').Profile} Profile */
 
@@ -97,9 +97,10 @@ const MARKERS = /** @type {Record<string, [number, number]>} */ ({
 });
 
 const state = {
-  mouseSel: 'side_front',
+  /** Mouse button being edited, or '' (none: each time the page opens). */
+  mouseSel: '',
   /** Controller button being edited. */
-  padSel: 'a',
+  padSel: '',
   /** Keyboard key code being edited, e.g. "CapsLock". */
   keySel: '',
   /** Category picked in the panel before anything is assigned. */
@@ -420,7 +421,7 @@ function context(ctx) {
   const buttons = mouse && mouse.buttons.length
     ? mouse.buttons
     : mouse && isBasic(mouse) ? DEFAULT_MOUSE_BUTTONS.filter((b) => b.id !== 'dpi') : DEFAULT_MOUSE_BUTTONS;
-  if (device === 'mouse' && !buttons.some((b) => b.id === state.mouseSel)) state.mouseSel = buttons[0].id;
+  if (device === 'mouse' && !buttons.some((b) => b.id === state.mouseSel)) state.mouseSel = '';
   const list = device === 'mouse' ? p.mouse.bindings : device === 'controller' ? controllerBindings(p) : p.keyboard.remaps;
   const input = device === 'mouse' ? state.mouseSel : device === 'controller' ? state.padSel : state.keySel;
   const deviceInfo = device === 'controller'
@@ -787,7 +788,7 @@ export const keybindsView = {
     if ((logitech || (mouse && isBasic(mouse))) && input === 'left') {
       right = `<section class="card"><span class="eyebrow">Assign</span><h2>Left button</h2><p style="color:var(--danger);margin:0">This button can't be reassigned.</p><p class="muted">The left button always clicks, so you can never lose it. Pick another button to change it.</p></section>`;
     } else if (!input) {
-      right = `<section class="card"><h2>Assign</h2><p class="muted">Click a key on the keyboard above, or use “Change a key” and press it.</p></section>`;
+      right = `<section class="card"><h2>Assign</h2><p class="muted">${device === 'keyboard' ? 'Click a key on the keyboard above, or use “Change a key” and press it.' : `Click a button, or press it on your ${device}, to change it.`}</p></section>`;
     } else {
       const cats = CATEGORIES.filter((c) => device !== 'controller' || c.id !== 'disabled').map(
         (c) =>
@@ -873,7 +874,7 @@ export const keybindsView = {
           ${routine && macros(ctx, p).length ? '<span class="muted small">‘Habits’ can use macros shared with every profile.</span>' : ''}
           <div class="row wrap gap-8" style="justify-content:flex-end;padding-top:8px;border-top:1px solid var(--line)">
             <button type="button" class="btn" data-action="copy-open" ${binding && binding.action.type !== 'default' ? '' : 'disabled title="Set it first"'}>${icon('copy', 16)} ${routine ? 'Copy to profiles…' : 'Copy to other profiles…'}</button>
-            <button type="button" class="btn" data-action="reset" ${binding ? '' : 'disabled'}>${routine ? `Take out of ${habitsMark(15)}` : device === 'keyboard' ? 'Remove this change' : 'Reset to default'}</button>
+            <button type="button" class="btn" data-action="reset" ${binding ? '' : 'disabled'}>${routine ? `Take out of ${habitsWord()}` : device === 'keyboard' ? 'Remove this change' : 'Reset to default'}</button>
           </div>
         </section>`;
     }
@@ -1156,6 +1157,13 @@ export const keybindsView = {
     heldKeys.clear();
     state.keySearch = '';
     state.copyPick = null;
+    // Nothing is picked when the page is opened again.
+    state.mouseSel = '';
+    state.padSel = '';
+    state.keySel = '';
+    state.cat = '';
+    state.capturing = '';
+    state.unplaced = '';
     if (!state.learn) return;
     window.clearInterval(learnTimer);
     learnTimer = 0;

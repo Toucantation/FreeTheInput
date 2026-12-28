@@ -337,6 +337,7 @@ export const settingsView = {
                 <ul>
                   <li><b>G1–G9 are recognized correctly:</b> FTI treats F13–F21 as G1–G9 whenever a Logitech keyboard with the relevant keys is connected.</li>
                   <li><b>Your keybinds work properly:</b> any G-keys you customize in Map Keybinds will display and function as G1–G9.</li>
+                  <li><b>Unassigned G-keys do nothing:</b> other programs no longer see them as F13–F21. To have one type F13 anyway, assign F13 to it in Map Keybinds.</li>
                   <li><b>Your settings stay consistent:</b> FTI disables Logitech's keyboard key customization, which can be enabled through Fn+1 or G HUB. This keeps your G-keys from switching to different codes after you restart your computer.</li>
                 </ul>
                 <h3>OFF (default)</h3>

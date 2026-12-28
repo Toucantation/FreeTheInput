@@ -6,7 +6,7 @@ import {
   ROUTINIST_ID, TILE_COLORS, agoText, applyRoutinist, bindingsOf, canCopyAction, clone, describeAction, forgetProfileInMacros, getBinding,
   dpiStagesText, inputName, profileArt, profileCounts, routinistKeys, setActive, shortName, shrinkPicture, uid, uniqueName,
 } from '../model.js';
-import { bar, habitsMark, HABITS_TIP, controllerSvg, esc, icon, infoTip, toast, toggle } from '../ui.js';
+import { bar, habitsMark, habitsWord, HABITS_TIP, controllerSvg, esc, icon, infoTip, toast, toggle } from '../ui.js';
 import { whenLoaded } from '../mouseart.js';
 import { deviceArt } from './devices.js';
 import { colorWheelHtml, hexToHsv, hsvToHex, mountColorWheel, showColor } from '../colorwheel.js';
@@ -201,7 +201,7 @@ function habitBars(ctx, p, kind, id) {
   const edit = `#/profile/${ROUTINIST_ID}/keybinds?device=${kind}`;
   const head = `<h3 class="row gap-8" style="margin:0 0 8px 4px;align-items:center">${habitsMark(18)}${infoTip(`habits-tip-${id}`, ROUTINE_TIP)}</h3>`;
   if (!changes.length) {
-    return `<div class="card">${head}${bar({ title: `Set up ${habitsMark(15)}`, label: 'Set up Habits', sub: 'What you use the same way in every game', icon: 'edit', href: edit })}</div>`;
+    return `<div class="card habit-rows">${head}${bar({ title: `Set up ${habitsWord()}`, label: 'Set up Habits', sub: 'What you use the same way in every game', icon: 'edit', href: edit })}</div>`;
   }
   /**
    * @param {string} title
@@ -212,12 +212,12 @@ function habitBars(ctx, p, kind, id) {
   const apply = (title, list, value, none) => {
     const n = list.filter((c) => !c.same && c.ok).length;
     const sub = n ? `${n} ${n === 1 ? 'change' : 'changes'}` : list.length ? 'Already in this profile' : none;
-    return bar({ title: title.replace('Habits', habitsMark(15)), label: `${title}: ${sub}`, sub, icon: 'check', action: 'routine-ask', value }).replace('<button ', n ? '<button ' : '<button disabled ');
+    return bar({ title: title.replace('Habits', habitsWord()), label: `${title}: ${sub}`, sub, icon: 'check', action: 'routine-ask', value }).replace('<button ', n ? '<button ' : '<button disabled ');
   };
   const mine = changes.filter((c) => c.kind === kind);
-  return `<div class="card">
+  return `<div class="card habit-rows">
       ${head}
-      ${bar({ title: `Edit ${habitsMark(15)}`, label: 'Edit Habits', sub: mine.length ? `${mine.length} set for your ${KIND_NAMES[kind].toLowerCase()}` : `None set for your ${KIND_NAMES[kind].toLowerCase()} yet`, icon: 'edit', href: edit })}
+      ${bar({ title: `Edit ${habitsWord()}`, label: 'Edit Habits', sub: mine.length ? `${mine.length} set for your ${KIND_NAMES[kind].toLowerCase()}` : `None set for your ${KIND_NAMES[kind].toLowerCase()} yet`, icon: 'edit', href: edit })}
       ${apply('Apply Habits for this device', mine, kind, `None set for your ${KIND_NAMES[kind].toLowerCase()} yet`)}
       ${apply('Apply Habits for all devices', changes, 'all', '')}
     </div>`;
@@ -410,37 +410,41 @@ export const profileView = {
 
       <div class="card">
         <div class="profile-top">
-          <section class="stack gap-16" aria-labelledby="game-h">
-            <div class="stack gap-8">
+          <section class="game-boxes" aria-labelledby="game-h">
+            <div><div class="game-box">
               <span class="eyebrow" id="game-h">Game</span>
-              <b style="font-size:20px;color:#fff">${p.linkedGame ? esc(p.linkedGame) : 'No game linked'}</b>
-              <span class="muted small" style="word-break:break-all">${p.gamePath ? esc(p.gamePath) : p.linkedGame ? 'Any program with this name' : 'Link a game to switch to this profile while you play it.'}</span>
-              <div class="row wrap gap-8" style="padding-top:4px">
+              <b style="font-size:20px;color:#fff;overflow-wrap:anywhere">${p.linkedGame ? esc(p.linkedGame) : 'No game linked'}</b>
+              <span class="muted small" style="overflow-wrap:anywhere">${p.gamePath ? esc(p.gamePath) : p.linkedGame ? 'Any program with this name' : 'Link a game to switch to this profile while you play it.'}</span>
+              <div class="row wrap gap-8">
                 <button type="button" class="btn ${p.linkedGame ? '' : 'primary'}" data-action="open-picker">${icon(p.linkedGame ? 'edit' : 'link', 16)} ${p.linkedGame ? 'Change game' : 'Link a game'}</button>
                 ${p.linkedGame ? '<button type="button" class="btn" data-action="unlink">Unlink game</button>' : ''}
               </div>
-            </div>
-            <div class="game-row">
-              <div class="stack gap-4">
-                <span class="label" id="auto-l">Switch to this profile automatically</span>
-                <span class="muted small">${autoText}</span>
+            </div></div>
+            <div>
+              <div class="game-box">
+                <div class="split">
+                  <div class="stack gap-4">
+                    <span class="label" id="auto-l">Switch to this profile automatically</span>
+                    <span class="muted small">${autoText}</span>
+                  </div>
+                  ${toggle({ action: 'auto', checked: p.autoSwitch, labelledBy: 'auto-l' })}
+                </div>
               </div>
-              ${toggle({ action: 'auto', checked: p.autoSwitch, labelledBy: 'auto-l' })}
+              ${p.linkedGame ? `<div class="game-box">
+                <div class="stack gap-4">
+                  <span class="label">Macro overlay spot</span>
+                  <span class="muted small">${!ctx.store.settings.gameOverlay
+                    ? 'The macro overlay is off: turn it on in Settings → Games.'
+                    : p.overlayPosition
+                      ? 'This game has its own spot.'
+                      : 'Uses the spot set in Settings until you move it for this game.'}</span>
+                </div>
+                ${api.isDesktop || p.overlayPosition ? `<div class="row wrap gap-8">
+                  ${api.isDesktop ? '<button type="button" class="btn small" data-action="overlay-move">Move overlay</button>' : ''}
+                  ${p.overlayPosition ? '<button type="button" class="btn small" data-action="overlay-default">Use the default spot</button>' : ''}
+                </div>` : ''}
+              </div>` : ''}
             </div>
-            ${p.linkedGame ? `<div class="game-row">
-              <div class="stack gap-4">
-                <span class="label">Macro overlay spot</span>
-                <span class="muted small">${!ctx.store.settings.gameOverlay
-                  ? 'The macro overlay is off: turn it on in Settings → Games.'
-                  : p.overlayPosition
-                    ? 'This game has its own spot.'
-                    : 'Uses the spot set in Settings until you move it for this game.'}</span>
-              </div>
-              <span class="row wrap gap-8">
-                ${api.isDesktop ? '<button type="button" class="btn small" data-action="overlay-move">Move overlay</button>' : ''}
-                ${p.overlayPosition ? '<button type="button" class="btn small" data-action="overlay-default">Use the default spot</button>' : ''}
-              </span>
-            </div>` : ''}
           </section>
           ${overview(ctx, p)}
         </div>

@@ -1,7 +1,8 @@
 //! Razer BlackWidow macro keys. On the older BlackWidows (2012–2013) M1–M5
 //! send nothing until the keyboard is told to (Razer's Synapse does that);
 //! after the "enable macro keys" command they type F13–F17, which
-//! FreeTheInput changes like any other key. The command (a Razer "set
+//! FreeTheInput changes like any other key (unchanged, they do nothing:
+//! kbhook.rs). The command (a Razer "set
 //! device mode" report) is the one Linux's hid-razer driver sends.
 
 use std::collections::HashSet;
@@ -75,6 +76,7 @@ pub fn enable_macro_keys(api: &HidApi) {
         .device_list()
         .filter(|i| has_macro_keys(i.vendor_id(), i.product_id()))
         .collect();
+    crate::kbhook::set_macro_keys(!all.is_empty());
     let mut d = match done().lock() {
         Ok(d) => d,
         Err(e) => e.into_inner(),

@@ -245,6 +245,11 @@ export function habitsMark(height = 18) {
   return `<img class="habits-mark" src="assets/habits.svg" alt="Habits" style="height:${height}px">`;
 }
 
+/** The ‘Habits’ wordmark in a line of words, sized and lined up with them. */
+export function habitsWord() {
+  return '<img class="habits-mark in-text" src="assets/habits.svg" alt="Habits">';
+}
+
 /** What ‘Habits’ are for, shown on hover wherever they're offered. */
 export const HABITS_TIP = 'Your <b>‘Habits’</b> are the buttons and keys you set the same way in every game, like Mouse 8 → F24. Set them once, then use <b>Apply</b> on any profile\'s page to copy just these into it. Nothing else in that profile changes, and a new profile doesn\'t have to start from scratch.';
 
