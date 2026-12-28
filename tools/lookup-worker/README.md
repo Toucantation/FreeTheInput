@@ -106,6 +106,16 @@ repo → **Settings** → **Secrets and variables** → **Actions** →
 (no slash at the end). The next build has it built in. Until then the app
 never contacts the service.
 
+## The review page's categories
+
+**Pending approval** (drafts to check, no good photo, keyboards users disagree
+about), **Review was rejected** (users said something's wrong), **Recently
+approved**, **Recently rejected** (on this page), **Waiting** (nothing to do)
+and **All**, each for mice, keyboards or controllers. The first two light up
+while there's something in them, and are what the daily alert counts.
+**Delete this sketch** erases a sketch and its votes; **Delete this device**
+erases everything about it (it comes back if someone with it opens the app).
+
 ## Keyboards
 
 Keyboards need no sketch, only a shape: full size, tenkeyless, 75%, 65% or

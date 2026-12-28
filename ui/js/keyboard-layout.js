@@ -189,8 +189,10 @@ export function keyStyle(/** @type {LayoutKey} */ k, /** @type {number} */ w, /*
  */
 export function keyboardMap(o) {
   const { w: WIDTH, h: HEIGHT } = layoutSize(o.keys);
-  const keys = o.keys.filter((k) => k.code).map((k) => {
+  const keys = o.keys.map((k) => {
     const { code, label } = k;
+    // Added in Edit layout, but it doesn't say yet which key it is.
+    if (!code) return `<span class="kb-key blank" style="${keyStyle(k, WIDTH, HEIGHT)}" title="Not set up yet: Edit layout, then Listen"><span>${o.esc(label || '?')}</span></span>`;
     const changed = o.changed.has(code);
     const cls = ['kb-key', k.shape === 'circle' ? 'circle' : '', changed ? 'changed' : '', code === o.selected ? 'selected' : ''].filter(Boolean).join(' ');
     const name = label || 'Space';

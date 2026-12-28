@@ -183,7 +183,7 @@ export function editorCard(esc, labelOf) {
       const sel = i === ed.sel;
       const cls = ['kb-key', 'edit', k.shape === 'circle' ? 'circle' : '', sel ? 'selected' : '', k.code ? '' : 'unassigned'].filter(Boolean).join(' ');
       const name = k.code ? labelOf(k.code) : 'Not set yet';
-      return `<div class="${cls}" style="${keyStyle(k, W, H)}" data-edit-key="${i}" role="button" tabindex="-1" aria-label="${esc(name)}" aria-pressed="${sel}"><span>${esc(k.code ? k.label : '?')}</span>${sel ? '<i class="kb-resize" aria-hidden="true" title="Drag to resize"></i>' : ''}</div>`;
+      return `<div class="${cls}" style="${keyStyle(k, W, H)}" data-edit-key="${i}" role="button" tabindex="-1" aria-label="${esc(name)}" aria-pressed="${sel}"><span>${esc(k.label || (k.code ? '' : '?'))}</span>${sel ? '<i class="kb-resize" aria-hidden="true" title="Drag to resize"></i>' : ''}</div>`;
     })
     .join('');
   const k = ed.sel >= 0 ? ed.keys[ed.sel] : null;
@@ -191,7 +191,7 @@ export function editorCard(esc, labelOf) {
     ? `
         <div class="stack gap-12" style="padding:14px;border-radius:var(--radius-sm);background:var(--inset);border:1px solid var(--line)">
           <div class="row wrap between gap-12">
-            <b style="color:#fff">${k.code ? esc(labelOf(k.code)) : 'New key: not set yet'}</b>
+            <b style="color:#fff">${k.code ? esc(labelOf(k.code)) : 'New key: press Listen, then the key'}</b>
             <span class="row wrap gap-8">
               <button type="button" class="btn small ${ed.listening ? 'primary' : ''}" data-action="layout-listen">${ed.listening ? 'Press the key on your keyboard… (Esc to stop)' : k.code ? 'Listen: press a different key' : 'Listen: press the key'}</button>
               <button type="button" class="btn small danger" data-action="layout-remove">Remove key</button>
@@ -278,13 +278,11 @@ function assign(code, ctx) {
   if (!k) return;
   const other = ed.keys.findIndex((o, i) => i !== ed.sel && o.code === code);
   if (other >= 0) {
-    toast(`${ed.keys[other].label || code} is already on the keyboard: selected it.`);
-    // A new key that never got a code isn't kept.
-    if (!k.code) ed.keys.splice(ed.sel, 1);
-    ed.sel = other > ed.sel && !k.code ? other - 1 : other;
+    toast(`${ed.keys[other].label || code} is already on the keyboard, so this key wasn't changed.`);
   } else {
+    // A label typed before it was set is kept.
+    if (k.code || !k.label || k.label === 'New') k.label = shortLabel(code);
     k.code = code;
-    k.label = shortLabel(code);
   }
   ctx.rerender();
 }
@@ -306,11 +304,15 @@ export const editorActions = {
   },
   'layout-add'(_el, ctx) {
     const { h } = layoutSize(ed.keys);
-    ed.keys.push({ code: '', label: '', x: 0, y: snap(h + 0.25), w: 1, h: 1, shape: 'key' });
+    // Under the keyboard, beside others just added.
+    const row = ed.keys.filter((k) => !k.code && k.y + k.h >= h - 0.01);
+    const at = row.length ? { x: Math.max(...row.map((k) => k.x + k.w)) + 0.25, y: row[0].y } : { x: 0, y: snap(h + 0.25) };
+    ed.keys.push({ code: '', label: 'New', ...at, w: 1, h: 1, shape: 'key' });
     ed.sel = ed.keys.length - 1;
-    ed.listening = true;
+    ed.listening = false;
     ed.confirmReset = false;
     ctx.rerender();
+    document.querySelector('.kb-key.edit.selected')?.scrollIntoView({ block: 'nearest' });
   },
   'layout-listen'(_el, ctx) {
     ed.listening = !ed.listening;
@@ -366,12 +368,11 @@ export const editorActions = {
     ctx.rerender();
   },
   async 'layout-save'(_el, ctx) {
-    const keys = ed.keys.filter((k) => k.code);
-    const dropped = ed.keys.length - keys.length;
-    saveLayout(ctx, { size: ed.size, keys });
+    const blank = ed.keys.filter((k) => !k.code).length;
+    saveLayout(ctx, { size: ed.size, keys: ed.keys });
     closeEditor();
     await ctx.commit();
-    toast(dropped ? `Layout saved. ${dropped} key${dropped === 1 ? '' : 's'} with no key pressed for ${dropped === 1 ? 'it was' : 'them were'} left out.` : 'Layout saved.');
+    toast(blank ? `Layout saved. ${blank === 1 ? "1 key isn't" : `${blank} keys aren't`} set up yet: Edit layout → Listen.` : 'Layout saved.');
   },
 };
 
@@ -413,12 +414,6 @@ export function editorKey(e, ctx, asCode) {
     e.stopPropagation();
     if (e.key === 'Escape') {
       ed.listening = false;
-      // A new key that never got a code isn't kept.
-      const k = ed.keys[ed.sel];
-      if (k && !k.code) {
-        ed.keys.splice(ed.sel, 1);
-        ed.sel = -1;
-      }
       ctx.rerender();
       return true;
     }

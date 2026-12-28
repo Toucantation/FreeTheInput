@@ -3,10 +3,10 @@
 
 import * as api from '../api.js';
 import {
-  ROUTINIST_ID, TILE_COLORS, agoText, applyRoutinist, bindingsOf, canCopyAction, clone, describeAction, forgetProfileInMacros, getBinding,
+  ROUTINIST_ID, TILE_COLORS, agoText, applyRoutinist, bindingsOf, desktopProfile, canCopyAction, clone, describeAction, forgetProfileInMacros, getBinding,
   dpiStagesText, inputName, profileArt, profileCounts, routinistKeys, setActive, shortName, shrinkPicture, uid, uniqueName,
 } from '../model.js';
-import { bar, habitsMark, habitsWord, HABITS_TIP, controllerSvg, esc, icon, infoTip, toast, toggle } from '../ui.js';
+import { bar, habitsMark, HABITS_TIP, controllerSvg, esc, icon, infoTip, toast, toggle } from '../ui.js';
 import { whenLoaded } from '../mouseart.js';
 import { deviceArt } from './devices.js';
 import { colorWheelHtml, hexToHsv, hsvToHex, mountColorWheel, showColor } from '../colorwheel.js';
@@ -201,7 +201,7 @@ function habitBars(ctx, p, kind, id) {
   const edit = `#/profile/${ROUTINIST_ID}/keybinds?device=${kind}`;
   const head = `<h3 class="row gap-8" style="margin:0 0 8px 4px;align-items:center">${habitsMark(18)}${infoTip(`habits-tip-${id}`, ROUTINE_TIP)}</h3>`;
   if (!changes.length) {
-    return `<div class="card habit-rows">${head}${bar({ title: `Set up ${habitsWord()}`, label: 'Set up Habits', sub: 'What you use the same way in every game', icon: 'edit', href: edit })}</div>`;
+    return `<div class="card habit-rows">${head}${bar({ title: 'Set up Habits', sub: 'What you use the same way in every game', icon: 'edit', href: edit })}</div>`;
   }
   /**
    * @param {string} title
@@ -212,12 +212,12 @@ function habitBars(ctx, p, kind, id) {
   const apply = (title, list, value, none) => {
     const n = list.filter((c) => !c.same && c.ok).length;
     const sub = n ? `${n} ${n === 1 ? 'change' : 'changes'}` : list.length ? 'Already in this profile' : none;
-    return bar({ title: title.replace('Habits', habitsWord()), label: `${title}: ${sub}`, sub, icon: 'check', action: 'routine-ask', value }).replace('<button ', n ? '<button ' : '<button disabled ');
+    return bar({ title, sub, icon: 'check', action: 'routine-ask', value }).replace('<button ', n ? '<button ' : '<button disabled ');
   };
   const mine = changes.filter((c) => c.kind === kind);
   return `<div class="card habit-rows">
       ${head}
-      ${bar({ title: `Edit ${habitsWord()}`, label: 'Edit Habits', sub: mine.length ? `${mine.length} set for your ${KIND_NAMES[kind].toLowerCase()}` : `None set for your ${KIND_NAMES[kind].toLowerCase()} yet`, icon: 'edit', href: edit })}
+      ${bar({ title: 'Edit Habits', sub: mine.length ? `${mine.length} set for your ${KIND_NAMES[kind].toLowerCase()}` : `None set for your ${KIND_NAMES[kind].toLowerCase()} yet`, icon: 'edit', href: edit })}
       ${apply('Apply Habits for this device', mine, kind, `None set for your ${KIND_NAMES[kind].toLowerCase()} yet`)}
       ${apply('Apply Habits for all devices', changes, 'all', '')}
     </div>`;
@@ -308,11 +308,12 @@ export const profileView = {
     const isActive = ctx.store.activeProfileId === p.id;
     const base = `#/profile/${encodeURIComponent(p.id)}`;
     const onlyOne = ctx.store.profiles.length === 1;
+    const onDesktop = desktopProfile(ctx.store) === p.id;
     const confirming = confirmDelete === p.id;
 
-    let autoText = 'While the game is in front. Otherwise your everyday profile is used: the last non-game profile you picked.';
+    let autoText = 'While the game is in front. Otherwise your desktop profile is used.';
     if (!p.linkedGame) autoText = 'Link a game first.';
-    else if (ctx.info && ctx.info.os === 'linux') autoText = 'While the game is running. Otherwise your everyday profile is used: the last non-game profile you picked.';
+    else if (ctx.info && ctx.info.os === 'linux') autoText = 'While the game is running. Otherwise your desktop profile is used.';
 
     const custom = !TILE_COLORS.includes(p.color);
     const swatches = [...TILE_COLORS, ...(custom ? [p.color] : [])]
@@ -412,11 +413,12 @@ export const profileView = {
         <div class="profile-top">
           <section class="game-boxes" aria-labelledby="game-h">
             <div><div class="game-box">
-              <span class="eyebrow" id="game-h">Game</span>
-              <b style="font-size:20px;color:#fff;overflow-wrap:anywhere">${p.linkedGame ? esc(p.linkedGame) : 'No game linked'}</b>
-              <span class="muted small" style="overflow-wrap:anywhere">${p.gamePath ? esc(p.gamePath) : p.linkedGame ? 'Any program with this name' : 'Link a game to switch to this profile while you play it.'}</span>
+              <span class="eyebrow" id="game-h">${onDesktop ? 'Used for' : 'Game'}</span>
+              <b style="font-size:20px;color:#fff;overflow-wrap:anywhere">${p.linkedGame ? esc(p.linkedGame) : onDesktop ? 'Desktop' : 'No game linked'}</b>
+              <span class="muted small" style="overflow-wrap:anywhere">${p.gamePath ? esc(p.gamePath) : p.linkedGame ? 'Any program with this name' : onDesktop ? 'Used whenever none of your linked games is in front.' : 'Link a game to switch to this profile while you play it, or use it for the desktop: whenever none of your linked games is in front.'}</span>
               <div class="row wrap gap-8">
-                <button type="button" class="btn ${p.linkedGame ? '' : 'primary'}" data-action="open-picker">${icon(p.linkedGame ? 'edit' : 'link', 16)} ${p.linkedGame ? 'Change game' : 'Link a game'}</button>
+                ${p.linkedGame || onDesktop ? '' : '<button type="button" class="btn primary" data-action="use-desktop">Use for desktop</button>'}
+                <button type="button" class="btn" data-action="open-picker">${icon(p.linkedGame ? 'edit' : 'link', 16)} ${p.linkedGame ? 'Change game' : 'Link a game'}</button>
                 ${p.linkedGame ? '<button type="button" class="btn" data-action="unlink">Unlink game</button>' : ''}
               </div>
             </div></div>
@@ -617,6 +619,13 @@ export const profileView = {
       const name = input ? input.value.trim() : '';
       if (!name) return toast('Type the program name, like game.exe.', 'error');
       await linkGame(ctx, { name, exe: name, path: '', appId: null, source: 'program' });
+    },
+    async 'use-desktop'(_el, ctx) {
+      const p = ctx.profile();
+      if (!p) return;
+      setActive(ctx.store, p.id);
+      await ctx.commit();
+      toast(`${p.name} is your desktop profile now.`);
     },
     async unlink(_el, ctx) {
       const p = ctx.profile();

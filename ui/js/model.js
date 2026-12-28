@@ -83,6 +83,7 @@
  * @property {boolean} demoDevices
  * @property {boolean} logitechEnabled
  * @property {boolean} logitechDpiTakeover  Let FreeTheInput set DPI and polling rate on Logitech mice.
+ * @property {string} [desktopProfile]  The profile for when no linked game is in front (its id); '' until one is picked.
  * @property {boolean} autoAddGames  Add a profile when a Steam game starts that has none.
  * @property {boolean} closeToTray  Closing the window keeps FreeTheInput running in the tray.
  * @property {boolean} startWithComputer  Start in the tray when you log in.
@@ -386,7 +387,7 @@ export function newMacro(name) {
 
 /** @returns {AppSettings} */
 export function defaultSettings() {
-  return { demoDevices: true, logitechEnabled: true, logitechDpiTakeover: true, autoAddGames: true, closeToTray: true, startWithComputer: false, notifyProfileChange: true, gameOverlay: false, overlayPosition: null, gkeyIds: [], gkeysAsFkeys: false, alwaysDpi: false, alwaysDpiValue: 800, checkUpdates: true, installUpdates: false, tester: false, testChannel: null, welcomeSeen: false, keyboardLayout: null, keyboardLayouts: {}, mouseModels: {}, mouseDrawings: {}, foundDrawings: {}, lookupOnline: true, sketchPrompts: {}, installId: '', lookupNoticeSeen: false, sidePlates: {}, manualDevices: [], hiddenDevices: [], deviceOrder: [] };
+  return { demoDevices: true, logitechEnabled: true, logitechDpiTakeover: true, autoAddGames: true, closeToTray: true, startWithComputer: false, notifyProfileChange: true, gameOverlay: false, overlayPosition: null, gkeyIds: [], gkeysAsFkeys: false, alwaysDpi: false, alwaysDpiValue: 800, checkUpdates: true, installUpdates: false, tester: false, testChannel: null, welcomeSeen: false, keyboardLayout: null, keyboardLayouts: {}, mouseModels: {}, mouseDrawings: {}, foundDrawings: {}, lookupOnline: true, sketchPrompts: {}, installId: '', lookupNoticeSeen: false, sidePlates: {}, manualDevices: [], hiddenDevices: [], deviceOrder: [], desktopProfile: '' };
 }
 
 /** @returns {Store} */
@@ -894,6 +895,23 @@ export function setActive(store, id) {
   const was = store.profiles.find((x) => x.id === store.activeProfileId);
   if (was && was.id !== id) was.lastActive = Date.now();
   store.activeProfileId = id;
+  const p = store.profiles.find((x) => x.id === id);
+  if (p && !isGameProfile(p)) store.settings.desktopProfile = id;
+}
+
+/** Whether a profile is switched to by itself (as switcher.rs is_game). @param {Profile} p */
+const isGameProfile = (p) => p.autoSwitch && !!(p.linkedGame || p.gamePath);
+
+/**
+ * The profile used while no linked game is in front: the last one picked
+ * that isn't a game's, or the first (as switcher.rs decides).
+ * @param {Store} store
+ * @returns {string} Its id, or ''.
+ */
+export function desktopProfile(store) {
+  const plain = store.profiles.filter((p) => !isGameProfile(p));
+  const p = plain.find((x) => x.id === store.settings.desktopProfile) || plain.find((x) => x.id === store.activeProfileId) || plain[0];
+  return p ? p.id : '';
 }
 
 /**

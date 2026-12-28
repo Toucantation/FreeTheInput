@@ -81,6 +81,7 @@ const BAR_ICONS = [
   [/(edit|change|set up|pick its|set it|place|tick|untick|only this)/, 'edit'],
   [/(report)/, 'info'],
   [/(github|source)/, 'branch'],
+  [/(use for desktop)/, 'check'],
   [/(license|welcome|explain|what does|tester code|show )/, 'info'],
   [/(done|save|got it|^yes$|apply|unlock|use this|add it|ok$|set as active|this one|switch|update|^link$)/, 'check'],
 ];
@@ -243,11 +244,6 @@ export function hoverTip(trigger, id, text) {
  */
 export function habitsMark(height = 18) {
   return `<img class="habits-mark" src="assets/habits.svg" alt="Habits" style="height:${height}px">`;
-}
-
-/** The ‘Habits’ wordmark in a line of words, sized and lined up with them. */
-export function habitsWord() {
-  return '<img class="habits-mark in-text" src="assets/habits.svg" alt="Habits">';
 }
 
 /** What ‘Habits’ are for, shown on hover wherever they're offered. */

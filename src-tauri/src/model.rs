@@ -57,6 +57,9 @@ pub struct AppSettings {
     pub logitech_dpi_takeover: bool,
     /// Add a profile when a Steam game starts that has none.
     pub auto_add_games: bool,
+    /// The profile for when no linked game is in front (its id): the last
+    /// one picked that isn't a game's. Empty until one is picked.
+    pub desktop_profile: String,
     /// Closing the window keeps FreeTheInput running in the tray.
     pub close_to_tray: bool,
     /// Start FreeTheInput (in the tray) when you log in.
@@ -297,6 +300,7 @@ impl Default for AppSettings {
             logitech_enabled: true,
             logitech_dpi_takeover: true,
             auto_add_games: true,
+            desktop_profile: String::new(),
             // Many Linux desktops have no tray, so there it's opt-in.
             close_to_tray: cfg!(windows),
             start_with_computer: false,

@@ -95,6 +95,14 @@ pub struct Switching {
 }
 
 impl Switching {
+    /// Makes a profile the one for when no linked game is in front, unless
+    /// it's a game's (or gone).
+    fn use_for_desktop(&mut self, profiles: &[Profile], id: &str) {
+        if profiles.iter().any(|p| p.id == id && !is_game(p)) {
+            self.everyday = Some(id.to_string());
+        }
+    }
+
     /// The profile to make active now, if it should change.
     pub fn decide(&mut self, profiles: &[Profile], active: &str, now: &[String]) -> Option<String> {
         let first_check = self.last_active.is_none();
@@ -104,7 +112,9 @@ impl Switching {
         if by_hand {
             self.held = Some((active.to_string(), now.to_vec()));
         }
-        if (first_check || by_hand) && profiles.iter().any(|p| p.id == active && !is_game(p)) {
+        if (by_hand || (first_check && self.everyday.is_none()))
+            && profiles.iter().any(|p| p.id == active && !is_game(p))
+        {
             self.everyday = Some(active.to_string());
         }
         self.last_active = Some(active.to_string());
@@ -119,7 +129,7 @@ impl Switching {
             None => self
                 .everyday
                 .as_ref()
-                .filter(|id| profiles.iter().any(|p| &p.id == *id))
+                .filter(|id| profiles.iter().any(|p| &p.id == *id && !is_game(p)))
                 .cloned()
                 .or_else(|| profiles.iter().find(|p| !is_game(p)).map(|p| p.id.clone())),
         }?;
@@ -225,6 +235,8 @@ fn add_game_profile(app: &AppHandle, game: &Game) -> bool {
 
 fn run(app: AppHandle) {
     let mut switching = Switching::default();
+    // The desktop profile as saved, at the last check.
+    let mut saved_desktop = String::new();
     // Installed Steam games, re-read every few minutes.
     let mut steam: Vec<Game> = Vec::new();
     let mut steam_read: Option<Instant> = None;
@@ -233,11 +245,12 @@ fn run(app: AppHandle) {
     loop {
         thread::sleep(Duration::from_millis(1500));
         let state = app.state::<AppState>();
-        let (profiles, active, auto_add) = match state.store.lock() {
+        let (profiles, active, auto_add, desktop) = match state.store.lock() {
             Ok(s) => (
                 s.profiles.clone(),
                 s.active_profile_id.clone(),
                 s.settings.auto_add_games,
+                s.settings.desktop_profile.clone(),
             ),
             Err(_) => return,
         };
@@ -267,7 +280,22 @@ fn run(app: AppHandle) {
         } else if auto_add {
             running_before = running_games(&steam, &now);
         }
-        if let Some(target) = switching.decide(&profiles, &active, &now) {
+        // Picked in the window, or saved before a restart.
+        if desktop != saved_desktop {
+            switching.use_for_desktop(&profiles, &desktop);
+            saved_desktop = desktop;
+        }
+        let target = switching.decide(&profiles, &active, &now);
+        // One picked in the tray menu is remembered too.
+        if let Some(id) = switching.everyday.clone().filter(|id| *id != saved_desktop) {
+            if let Ok(mut s) = state.store.lock() {
+                s.settings.desktop_profile = id.clone();
+                let _ = state.persist(&s);
+                saved_desktop = id;
+            }
+            let _ = app.emit(STORE_EVENT, ());
+        }
+        if let Some(target) = target {
             set_active(&app, &target);
         }
     }
@@ -642,6 +670,30 @@ mod tests {
         let mut s = Switching::default();
         let desk = vec![normalize(r"C:\Windows\explorer.exe")];
         assert_eq!(s.decide(&ps, "bf6", &desk).as_deref(), Some("default"));
+    }
+
+    #[test]
+    fn the_desktop_profile_is_kept_after_a_restart() {
+        let ps = switching_profiles();
+        let desk = vec![normalize(r"C:\Windows\explorer.exe")];
+        // Restarted while the game's profile was active.
+        let mut s = Switching::default();
+        s.use_for_desktop(&ps, "work");
+        assert_eq!(s.decide(&ps, "bf6", &desk).as_deref(), Some("work"));
+        // A game's profile, or one that's gone, can't be it.
+        let mut s = Switching::default();
+        s.use_for_desktop(&ps, "bf6");
+        s.use_for_desktop(&ps, "gone");
+        assert_eq!(s.decide(&ps, "bf6", &desk).as_deref(), Some("default"));
+        // Unlinked from its game, a profile can be.
+        let mut ps = ps;
+        let bf = ps.iter_mut().find(|p| p.id == "bf6").unwrap();
+        bf.linked_game = None;
+        bf.game_path = None;
+        bf.auto_switch = false;
+        let mut s = Switching::default();
+        s.use_for_desktop(&ps, "bf6");
+        assert_eq!(s.decide(&ps, "default", &desk).as_deref(), Some("bf6"));
     }
 
     #[test]

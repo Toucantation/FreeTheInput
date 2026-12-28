@@ -15,7 +15,7 @@ from playwright.sync_api import sync_playwright
 
 HERE = pathlib.Path(__file__).resolve().parent
 CSS = (HERE / "../../ui/styles.css").resolve().as_uri()
-MARK = '<span class="brand-mark"><span>FT<b>I</b></span><i></i></span>'
+MARK = '<span class="brand-mark"><svg width="22" height="12" viewBox="0 0 22 12" aria-hidden="true"><path fill="#fff" d="M0 0h7.5v2.5H3v2.7h4v2.4H3V12H0zM8.5 0h9v2.5h-3V12h-3V2.5h-3z"/><path fill="#C6F432" d="M19 0h3v12h-3z"/></svg><i></i></span>'
 WORD = '<span class="brand-word"><b>Free</b><span>The</span><em>Input</em></span>'
 KEYS = "".join(
     f'<i style="left:{x}px;top:{y}px;width:{w}px"{" class=on" if on else ""}></i>'

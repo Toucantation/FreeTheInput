@@ -16,7 +16,7 @@ async function load(file, names) {
   return import(url.pathToFileURL(tmp).href);
 }
 const lookup = await load(path.join(here, 'worker.js'), ['slug', 'specific', 'safeDrawing']);
-const review = await load(path.join(here, '..', 'review-worker', 'worker.js'), ['list', 'act', 'exportZip', 'accessUser', 'fileName', 'alertText', 'page', 'pending']);
+const review = await load(path.join(here, '..', 'review-worker', 'worker.js'), ['list', 'act', 'exportZip', 'accessUser', 'fileName', 'alertText', 'page', 'pending', 'category', 'viewOf', 'BOARDS']);
 
 /** D1's interface over node:sqlite. */
 function d1(db) {
@@ -293,8 +293,48 @@ ok(hashes.every((b) => !b.includes('9.9.9.9')), 'addresses are stored only as sa
   await review.act(kenv, form({ action: 'merge', device: b.device, into: a.device }));
   ok((await kb(4))[1].layout === 'compact', 'merging moves the picks along');
   await kb(7, '<b>Evil</b> Board 9', '6666:6666');
+  await review.act(kenv, form({ action: 'layout', device: a.device, shape: 'compact' }));
   const html = await review.page(await review.list(kenv), 'me', '').text();
-  ok(html.includes('Tenkeyless (TKL) (votes)') && !html.includes('<b>Evil') && html.includes('Use for everyone right away'), 'the page shows keyboards, with names escaped');
+  ok(html.includes('Tenkeyless (TKL) (set by you)') && !html.includes('<b>Evil') && html.includes('Use for everyone right away'), 'the page shows keyboards, with names escaped');
+}
+
+// The review page's categories, filters and deleting.
+{
+  const cdb = freshDb();
+  const cenv = { DB: d1(cdb) };
+  const add = (id, kind, name, status, note) => {
+    cdb.exec(`INSERT INTO devices (id, kind, name, first_seen) VALUES (${id}, '${kind}', '${name}', 1); INSERT INTO device_ids VALUES ('1:${id}', 'n-${id}', ${id}); INSERT INTO sightings (device_id, install_id, first_seen, answer) VALUES (${id}, 'u', 1, 'good')`);
+    if (status) cdb.exec(`INSERT INTO sketches (id, device_id, svg, status, created_at) VALUES (${id}, ${id}, '<svg/>', '${status}', ${id}); INSERT INTO votes VALUES (${id}, 'u', 'good', NULL, ${id})`);
+    if (note) cdb.exec(`INSERT INTO search_notes VALUES ('n-${id}', '${note}', ${id})`);
+  };
+  add(1, 'mouse', 'Draft Mouse', 'draft');
+  add(2, 'mouse', 'Flagged Mouse', 'flagged');
+  add(3, 'mouse', 'Old Approved', 'approved');
+  add(4, 'mouse', 'New Approved', 'approved');
+  add(5, 'mouse', 'Rejected Mouse', 'retired', 'rejected');
+  add(6, 'mouse', 'Photoless Mouse', '', 'no_good_photo');
+  add(7, 'mouse', 'Fresh Mouse', '');
+  add(8, 'keyboard', 'Fresh Board', '');
+  const all = async () => review.list(cenv);
+  const cats = Object.fromEntries((await all()).map((r) => [r.name, review.category(r)]));
+  ok(JSON.stringify(cats, Object.keys(cats).sort()) === JSON.stringify({ 'Draft Mouse': 'pending', 'Flagged Mouse': 'flagged', 'Fresh Board': 'waiting', 'Fresh Mouse': 'waiting', 'New Approved': 'approved', 'Old Approved': 'approved', 'Photoless Mouse': 'pending', 'Rejected Mouse': 'rejected' }), 'every device is in its category');
+  ok(review.pending(await all()) === 3, 'the alert counts pending and flagged, not ones rejected here');
+  const show = async (q) => review.page(await all(), 'me', '', review.viewOf(new URL(`https://r/?${q}`))).text();
+  const first = await show('');
+  ok(first.includes('<h2>Draft Mouse') && !first.includes('<h2>Fresh Mouse') && first.includes('class="tab lit"'), 'opens on Pending approval, lit up');
+  const done = await show('tab=approved&kind=mouse');
+  ok(done.indexOf('<h2>New Approved') > 0 && done.indexOf('<h2>New Approved') < done.indexOf('<h2>Old Approved'), 'approved: newest first');
+  const boards = await show('tab=waiting&kind=keyboard');
+  ok(boards.includes('<h2>Fresh Board') && !boards.includes('<h2>Fresh Mouse'), 'filtered by kind');
+  ok((await show('tab=<script>&kind=x')).includes('<h2>Draft Mouse') && (await show('tab=rejected')).includes('/sketch/5.svg'), 'an odd address is ignored; a rejected device shows its sketch');
+  await review.act(cenv, form({ action: 'delete-sketch', sketch: 3 }));
+  ok(!cdb.prepare('SELECT 1 FROM sketches WHERE id = 3').get() && !cdb.prepare('SELECT 1 FROM votes WHERE sketch_id = 3').get() && !!cdb.prepare('SELECT 1 FROM devices WHERE id = 3').get(), 'Delete this sketch: it and its votes go, the device stays');
+  for (const id of [1, 5, 8]) await review.act(cenv, form({ action: 'delete-device', device: id }));
+  const left = ['devices', 'device_ids', 'sightings'].map((x) => cdb.prepare(`SELECT COUNT(*) AS n FROM ${x}`).get().n);
+  ok(left.join() === '5,5,5' && !cdb.prepare("SELECT 1 FROM search_notes WHERE name_slug = 'n-5'").get(), 'Delete this device: nothing of it is left, the others stay');
+  // The keyboards drawn are the app's.
+  const app = await import(`data:text/javascript,${encodeURIComponent(fs.readFileSync(new URL('../../ui/js/keyboard-layout.js', import.meta.url), 'utf8'))}`);
+  ok(app.SHAPES.every((x) => { const k = app.defaultLayout(x.id, 0); const z = app.layoutSize(k); const b = review.BOARDS[x.id]; return b[0] === z.w && b[1] === z.h && b[2].split('M').length - 1 === k.length; }), 'keyboard drawings match the app');
 }
 
 // The review page lets nobody in without a valid Access token.

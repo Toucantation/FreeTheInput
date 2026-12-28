@@ -18,7 +18,7 @@ import {
 import { OWN, drawingButtons, drawingFor, drawingLabel, drawingSvg, isGeneral, markButtons, placeLabels, slotId, whenLoaded } from '../mouseart.js';
 import { plated } from '../plates.js';
 import { mouseInfo, stageActions, stageEditor } from './dpi.js';
-import { habitsMark, habitsWord, controllerSvg, esc, icon, infoTip, backFor, openedFrom, pageHeader, profileNav, withFrom, rememberDevice, takeoverCard, toast, toggle } from '../ui.js';
+import { habitsMark, controllerSvg, esc, icon, infoTip, backFor, openedFrom, pageHeader, profileNav, withFrom, rememberDevice, takeoverCard, toast, toggle } from '../ui.js';
 
 /** @typedef {import('../model.js').Profile} Profile */
 
@@ -509,7 +509,10 @@ function keyboardCard(ctx, p, list, input) {
  */
 function pressedCode(ctx, code) {
   const f = /^F(1[3-9]|2[01])$/.exec(code);
-  return f && gkeyCount(ctx) && ctx.store.settings.gkeysAsFkeys === true ? `G${Number(f[1]) - 12}` : code;
+  // Whichever keyboard's drawing is open: the key says nothing about where
+  // it came from.
+  const gkeys = ctx.devices.some((d) => d.kind === 'keyboard' && d.gkeys);
+  return f && gkeys && ctx.store.settings.gkeysAsFkeys === true ? `G${Number(f[1]) - 12}` : code;
 }
 
 /**
@@ -874,7 +877,7 @@ export const keybindsView = {
           ${routine && macros(ctx, p).length ? '<span class="muted small">‘Habits’ can use macros shared with every profile.</span>' : ''}
           <div class="row wrap gap-8" style="justify-content:flex-end;padding-top:8px;border-top:1px solid var(--line)">
             <button type="button" class="btn" data-action="copy-open" ${binding && binding.action.type !== 'default' ? '' : 'disabled title="Set it first"'}>${icon('copy', 16)} ${routine ? 'Copy to profiles…' : 'Copy to other profiles…'}</button>
-            <button type="button" class="btn" data-action="reset" ${binding ? '' : 'disabled'}>${routine ? `Take out of ${habitsWord()}` : device === 'keyboard' ? 'Remove this change' : 'Reset to default'}</button>
+            <button type="button" class="btn" data-action="reset" ${binding ? '' : 'disabled'}>${routine ? `Take out of Habits` : device === 'keyboard' ? 'Remove this change' : 'Reset to default'}</button>
           </div>
         </section>`;
     }

@@ -2,7 +2,7 @@
 // Manage DPI: sensitivity stages, sniper mode and tracking options.
 
 import { DEFAULT_MOUSE_BUTTONS, DPI_STAGE_COLORS, MAX_DPI, MAX_DPI_STAGES, MIN_DPI, POLLING_RATES, defaultMouse, dpiStagesText, dpiToHabits } from '../model.js';
-import { habitsMark, habitsWord, HABITS_TIP, esc, hoverTip, icon, backFor, openedFrom, pageHeader, profileNav, rememberDevice, segmented, takeoverCard, toast, toggle } from '../ui.js';
+import { habitsMark, HABITS_TIP, esc, hoverTip, icon, backFor, openedFrom, pageHeader, profileNav, rememberDevice, segmented, takeoverCard, toast, toggle } from '../ui.js';
 
 /** @param {import('../main.js').Ctx} ctx */
 export function mouseInfo(ctx) {
@@ -178,7 +178,7 @@ export const dpiView = {
           ${stageEditor(m, info, '', 'stages-h')}
           <div class="row between wrap gap-12" style="align-items:center;padding-top:12px;border-top:1px solid var(--line)">
             <span class="muted small" style="flex:1 1 220px">${habitsHaveThese ? 'These DPI stages are in your ‘Habits’.' : 'Use these DPI stages in every game: put them in your ‘Habits’, then apply them on any profile\'s page.'}</span>
-            ${hoverTip(`<button type="button" class="btn small" data-action="to-habits">${icon('copy', 16)} Copy to ${habitsWord()}${habitsHaveThese ? ' again' : ''}</button>`, 'dpi-habits-tip', HABITS_TIP)}
+            ${hoverTip(`<button type="button" class="btn small" data-action="to-habits">${icon('copy', 16)} Copy to Habits${habitsHaveThese ? ' again' : ''}</button>`, 'dpi-habits-tip', HABITS_TIP)}
           </div>
         </section>
 
