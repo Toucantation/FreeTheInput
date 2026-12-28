@@ -15,6 +15,10 @@
 // Bindings: D1 database DB; variables ACCESS_TEAM ("<team>.cloudflareaccess.com")
 // and ACCESS_AUD (the Access application's audience tag). See
 // tools/lookup-worker/README.md.
+//
+// Daily Discord alert: a Cron Trigger runs scheduled(), which posts how many
+// sketches are pending to a Discord channel (secret DISCORD_WEBHOOK_URL), or
+// nothing when none are.
 
 /** Users with a device that has no approved sketch that mark it "Needs a sketch". */
 const NEEDS_SKETCH_AT = 3;
@@ -44,7 +48,48 @@ export default {
       return new Response(`Error: ${String(err && err.message ? err.message : err)}`, { status: 500, headers: { 'content-type': 'text/plain' } });
     }
   },
+  /** The daily alert (Cron Trigger). A failure shows in the worker's logs. */
+  async scheduled(event, env) {
+    await sendAlert(env, false, event.scheduledTime || Date.now());
+  },
 };
+
+/** The time in Arizona, like "8:00AM". @param {number} ms */
+function clock(ms) {
+  return new Date(ms).toLocaleTimeString('en-US', { timeZone: 'America/Phoenix', hour: 'numeric', minute: '2-digit' }).replace(/\s/g, '');
+}
+
+/**
+ * How many are pending: flagged, needing a sketch, no good photo, and drafts
+ * waiting for votes. New devices FreeTheInput can still sketch itself aren't.
+ * @param {any[]} rows from list()
+ */
+function pending(rows) {
+  return rows.filter((r) => r.status !== 'approved' && (r.rank === 0 || r.status === 'draft')).length;
+}
+
+/** The Discord message: only a time and a number, nothing users sent. @param {number} n @param {number} ms */
+function alertText(n, ms) {
+  return `${clock(ms)}\n**IMPORTANT**-- There ${n === 1 ? 'is currently 1 sketch that is' : `are currently ${n} sketches that are`} pending review.`;
+}
+
+/**
+ * Posts the alert to Discord. With `test`, posts even when nothing is pending.
+ * @param {{DB: D1Database, DISCORD_WEBHOOK_URL?: string}} env @param {boolean} test @param {number} ms
+ */
+async function sendAlert(env, test, ms) {
+  const n = pending(await list(env));
+  if (!n && !test) return;
+  const hook = String(env.DISCORD_WEBHOOK_URL || '').trim();
+  if (!/^https:\/\/((ptb|canary)\.)?discord(app)?\.com\/api\/webhooks\/\d+\/[\w-]+$/.test(hook)) throw new Error('DISCORD_WEBHOOK_URL is missing or is not a Discord webhook address');
+  const res = await fetch(hook, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username: 'FTI sketch review', content: alertText(n, ms), allowed_mentions: { parse: [] } }),
+  });
+  // Never the address itself: anyone who has it can post to the channel.
+  if (!res.ok) throw new Error(`Discord answered ${res.status}`);
+}
 
 /** @param {unknown} s */
 function esc(s) {
@@ -143,6 +188,14 @@ async function act(env, f) {
   const now = Math.floor(Date.now() / 1000);
   const sketch = Number(f.get('sketch'));
   const device = Number(f.get('device'));
+  if (action === 'test-alert') {
+    try {
+      await sendAlert(env, true, Date.now());
+      return 'Test alert sent: check Discord.';
+    } catch (err) {
+      return `The test alert didn't send: ${err instanceof Error ? err.message : 'unknown problem'}.`;
+    }
+  }
   if (action === 'approve') {
     // Live for everyone right away, even with fewer than 3 votes.
     await env.DB.prepare("UPDATE sketches SET status = 'approved', approved_by = 'reviewer' WHERE id = ?1 AND status IN ('draft','flagged')").bind(sketch).run();
@@ -304,7 +357,7 @@ function barBtn(action, title, sub, fields, kind = '') {
   return `<form method="post">${hidden}<input type="hidden" name="action" value="${esc(action)}"><button class="bar ${kind}"><span class="tile">${ICON[action] || '›'}</span><span class="grow"><b>${esc(title)}</b><small>${esc(sub)}</small></span></button></form>`;
 }
 
-const ICON = { approve: '✓', reject: '✕', replace: '↻', merge: '⇄', 'sketch-again': '⟳' };
+const ICON = { approve: '✓', reject: '✕', replace: '↻', merge: '⇄', 'sketch-again': '⟳', 'test-alert': '!' };
 const NOTE = { no_good_photo: 'No good photo found', rejected: 'Sketch rejected: not searched again', limit_reached: "Search limit reached: searched another day" };
 const REASON = { wrong_mouse: 'Wrong mouse', bad_outline: 'Bad outline', buttons: 'Buttons in the wrong place', other: 'Other' };
 
@@ -342,7 +395,7 @@ function page(rows, who, done) {
 :root{--bg:#0D0F14;--panel:#141821;--inset:#0F131B;--line:#232A38;--text:#E7EAF0;--muted:#8A93A6;--accent:#C6F432;--danger:#FF5C7A}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
 header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:20px 28px;border-bottom:1px solid var(--line)}
-h1{margin:0;font-size:24px}main{padding:20px 28px;display:flex;flex-direction:column;gap:14px;max-width:1200px}
+h1{margin:0;font-size:24px}.tools{display:flex;flex-wrap:wrap;gap:8px}main{padding:20px 28px;display:flex;flex-direction:column;gap:14px;max-width:1200px}
 .card{display:grid;grid-template-columns:200px 1fr;gap:18px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
 .card.needs,.card.s-flagged{border-color:#6b5a1a}.pic{background:var(--inset);border-radius:10px;display:flex;align-items:center;justify-content:center;min-height:180px}
 .pic img{max-width:100%;max-height:220px}.none{color:var(--muted)}h2{margin:0;font-size:17px}.head{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
@@ -358,7 +411,7 @@ h1{margin:0;font-size:24px}main{padding:20px 28px;display:flex;flex-direction:co
 @media(max-width:700px){.card{grid-template-columns:1fr}}
 </style></head><body>
 <header><div><h1>Sketch review</h1><span class="muted">${rows.length} ${rows.length === 1 ? 'device' : 'devices'} · signed in as ${esc(who)}</span></div>
-<a class="bar" style="width:auto" href="/export.zip"><span class="tile">↓</span><span class="grow"><b>Export approved</b><small>All approved sketches as SVGs, to add to the repo</small></span></a></header>
+<div class="tools">${barBtn('test-alert', 'Send test alert', 'Post the pending count to Discord now', {})}<a class="bar" style="width:auto" href="/export.zip"><span class="tile">↓</span><span class="grow"><b>Export approved</b><small>All approved sketches as SVGs, to add to the repo</small></span></a></div></header>
 <main>${done ? `<div class="done">${esc(done)}</div>` : ''}${cards || '<p class="muted">No devices yet.</p>'}</main></body></html>`;
   return new Response(html, {
     headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'", 'cache-control': 'no-store' },

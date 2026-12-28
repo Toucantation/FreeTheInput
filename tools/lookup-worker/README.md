@@ -81,6 +81,11 @@ DROP TABLE IF EXISTS sketches;
    - `ACCESS_TEAM`: your team domain, like `toucantation.cloudflareaccess.com`
    - `ACCESS_AUD`: the application's **Audience (AUD) tag**
    Without these the page lets nobody in, even through Access.
+3. The daily Discord alert (optional): add the **Secret**
+   `DISCORD_WEBHOOK_URL` (Discord: the server's Settings → Integrations →
+   Webhooks → Copy Webhook URL), then **Settings** → **Triggers** → **Cron
+   Triggers** → `0 15 * * *` (8:00 AM in Arizona). It posts only on days when
+   sketches are pending. **Send test alert** on the page tries it at once.
 
 If you deploy with wrangler instead, fill in the `database_id` (and the
 review page's two variables) in each folder's `wrangler.toml` first: a
