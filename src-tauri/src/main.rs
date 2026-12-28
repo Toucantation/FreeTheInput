@@ -6,6 +6,7 @@ mod autostart;
 mod bugreport;
 mod commands;
 mod crashlog;
+mod datadir;
 mod devices;
 mod gamepad;
 mod games;
@@ -64,7 +65,26 @@ fn main() {
     builder
         .setup(move |app| {
             let portable_dir = portable::data_dir();
-            let home_dir = app.path().app_config_dir()?;
+            // The usual settings folder, and the one used up to 0.1.2.
+            let old_home = app.path().app_config_dir()?;
+            let mut home_dir = datadir::usual(app.path().local_data_dir().ok(), &old_home);
+            if portable_dir.is_some() {
+                datadir::bring_notes(&old_home, &home_dir);
+            } else {
+                match datadir::bring_over(&old_home, &home_dir) {
+                    Ok(_) =>
+                    {
+                        #[cfg(windows)]
+                        if let Ok(old_cache) = app.path().app_local_data_dir() {
+                            std::thread::spawn(move || datadir::drop_old_cache(&old_cache));
+                        }
+                    }
+                    Err(e) => {
+                        eprintln!("FreeTheInput: couldn't move the settings folder: {e}");
+                        home_dir = old_home.clone();
+                    }
+                }
+            }
             let config_dir = match &portable_dir {
                 Some(dir) => dir.clone(),
                 None => home_dir.clone(),
@@ -82,7 +102,7 @@ fn main() {
             // A new portable copy starts with the settings used last.
             let carried_from = portable_dir
                 .as_ref()
-                .and_then(|dir| store::carry_over(dir, &home_dir));
+                .and_then(|dir| store::carry_over(dir, &home_dir, &old_home));
             store::note_data_folder(&config_dir, &home_dir);
             picks::load(config_dir.join("macro-picks.json"));
             let mut state = store::AppState::load(config_dir, portable_dir.is_some());
@@ -90,11 +110,17 @@ fn main() {
             if let Ok(mut store) = state.store.lock() {
                 store::keep_install_id(&mut store, &home_dir);
             }
+            // Portable mode keeps the web view's cache next to the app too.
+            datadir::set_webview(match &portable_dir {
+                Some(dir) => Some(dir.join(datadir::WEBVIEW_FOLDER)),
+                None if cfg!(windows) => Some(home_dir.join(datadir::WEBVIEW_FOLDER)),
+                None => None,
+            });
             state.home = Some(home_dir);
             app.manage(state);
 
-            // The window is created here (not from tauri.conf.json) so that in
-            // portable mode the web view's cache also stays next to the app.
+            // The window is created here (not from tauri.conf.json) so that
+            // the web view's cache goes in our own folder (datadir.rs).
             let mut window_config = app
                 .config()
                 .app
@@ -107,8 +133,8 @@ fn main() {
                 window_config.visible = false;
             }
             let mut window = WebviewWindowBuilder::from_config(app.handle(), &window_config)?;
-            if let Some(dir) = &portable_dir {
-                window = window.data_directory(dir.join("webview"));
+            if let Some(dir) = datadir::webview() {
+                window = window.data_directory(dir);
             }
             let window = window.build()?;
 

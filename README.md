@@ -93,7 +93,7 @@ FreeTheInput keeps an eye out for devices without constantly polling them. The d
 The demo mouse and keyboard can be turned off in Settings.
 
 Profiles are saved to `profiles.json` in your user config folder, or next to the app in [portable mode](#portable-version). Settings shows the exact location:
-- Windows: `%APPDATA%\io.github.jwolf1199.freetheinput\`
+- Windows: `%LOCALAPPDATA%\FreeTheInput\Data\`, inside the folder the setup .exe installs the app in. Logs, bug reports and the window's web cache are there too. Up to 0.1.2 it was `%APPDATA%\io.github.jwolf1199.freetheinput\`: the first start of a newer version copies your settings over and leaves the old folder as a backup.
 - Linux: `~/.config/io.github.jwolf1199.freetheinput/`
 
 ## Run it
@@ -112,11 +112,15 @@ The installed version keeps itself up to date (Settings → **Updates**: check a
 
 **Want the newest changes?** The [latest build](https://github.com/Toucantation/FreeTheInput/releases/tag/latest-build) is made every time new code lands on `main`. It's for testing: it may be less stable, and it doesn't update itself. How releases are made, and the one-time signing key setup that switches updates on, is in [docs/RELEASING.md](docs/RELEASING.md). Every branch and pull request gets a test build too, as a pre-release named after it (`test-<branch>`) on the [releases page](https://github.com/Toucantation/FreeTheInput/releases). Installed copies of the people making FreeTheInput can follow a branch's test builds and update to them (Settings → Updates, behind a tester code: see [docs/RELEASING.md](docs/RELEASING.md#test-builds-for-testers)).
 
+### Uninstalling
+
+Uninstall it in Windows' **Installed apps**. Your settings are kept in case you come back; tick **Delete the application data** to remove them as well. (With the `.msi` there's no such choice: delete `%LOCALAPPDATA%\FreeTheInput` yourself.)
+
 ### Portable version
 
-No installer, and nothing written to your user profile. Download `FreeTheInput-portable-windows-x64.zip`, unpack it anywhere, such as a USB stick, and run `FreeTheInput.exe`.
+No installer, and your settings stay next to the app. (Two small notes and a notification entry do go in your user profile: see below.) Download `FreeTheInput-portable-windows-x64.zip`, unpack it anywhere, such as a USB stick, and run `FreeTheInput.exe`.
 
-The app runs in portable mode whenever a `portable.txt` file or a `FreeTheInput-data` folder sits next to it. All profiles, and the window's web cache, are then kept in `FreeTheInput-data/`. Settings shows which mode you're in. A new portable copy with no settings yet (for example a newer version unzipped into another folder) starts with a copy of the settings of the FreeTheInput used last, or of the installed one. To make that possible, every copy leaves a one-line note, `last-data-folder.txt`, in the usual settings folder. On Windows, every copy also registers FreeTheInput's app id (name and icon) under `HKCU\Software\Classes\AppUserModelId`, because Windows only shows notifications from apps it knows, and the portable copy has no Start menu shortcut. On Windows the portable version needs the WebView2 runtime, which Windows 10 and 11 already include.
+The app runs in portable mode whenever a `portable.txt` file or a `FreeTheInput-data` folder sits next to it. All profiles, and the window's web cache, are then kept in `FreeTheInput-data/`. Settings shows which mode you're in. A new portable copy with no settings yet (for example a newer version unzipped into another folder) starts with a copy of the settings of the FreeTheInput used last, or of the installed one. To make that possible, every copy leaves a one-line note, `last-data-folder.txt`, in the usual settings folder, beside `install-id.txt` (see [Privacy](#privacy)). On Windows, every copy also registers FreeTheInput's app id (name and icon) under `HKCU\Software\Classes\AppUserModelId`, because Windows only shows notifications from apps it knows, and the portable copy has no Start menu shortcut. On Windows the portable version needs the WebView2 runtime, which Windows 10 and 11 already include.
 
 ### Build from source
 
@@ -172,6 +176,7 @@ src-tauri/             The desktop app (Rust + Tauri 2)
   src/notify.rs        "Profile now active" notifications
   src/autostart.rs     Start with the computer
   src/single.rs        One copy at a time
+  src/datadir.rs       The settings folder, and moving the old one
   src/portable.rs      Portable mode
   src/commands.rs      Functions the UI can call
 ```

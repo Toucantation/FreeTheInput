@@ -43,6 +43,11 @@
       "icons/icon.png",
       "icons/icon.ico"
     ],
+    "windows": {
+      "nsis": {
+        "installerHooks": "../packaging/windows/hooks.nsh"
+      }
+    },
     "linux": {
       "deb": {
         "files": {

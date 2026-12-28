@@ -578,10 +578,9 @@ fn window(app: &AppHandle) -> Option<WebviewWindow> {
         .focused(false)
         .focusable(false)
         .visible(false);
-    // Portable mode keeps the web view's files next to the app, as for the
-    // main window (main.rs).
-    if let Some(dir) = crate::portable::data_dir() {
-        builder = builder.data_directory(dir.join("webview"));
+    // The same web view folder as the main window (main.rs).
+    if let Some(dir) = crate::datadir::webview() {
+        builder = builder.data_directory(dir);
     }
     match builder.build() {
         Ok(w) => {
