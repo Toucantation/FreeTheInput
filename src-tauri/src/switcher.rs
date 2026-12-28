@@ -282,6 +282,16 @@ pub fn set_active(app: &AppHandle, id: &str) {
             return;
         };
         let changed = store.active_profile_id != id;
+        if changed {
+            let was = store.active_profile_id.clone();
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .ok();
+            if let Some(p) = store.profiles.iter_mut().find(|p| p.id == was) {
+                p.last_active = now;
+            }
+        }
         store.active_profile_id = id.to_string();
         let _ = state.persist(&store);
         (

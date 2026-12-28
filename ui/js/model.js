@@ -69,6 +69,7 @@
  * @property {boolean} autoSwitch
  * @property {string|null} [gamePath]  The game's folder (Steam) or program path.
  * @property {string|null} [art]  The profile's picture as a data: URL.
+ * @property {number|null} [lastActive]  When another profile took over from it (ms).
  * @property {string} color
  * @property {MouseSettings} mouse
  * @property {KeyboardSettings} keyboard
@@ -855,6 +856,56 @@ export function routinistKeys(store) {
 }
 
 /**
+ * What's changed in a profile: how many buttons and keys on each kind of
+ * device, and how many different macros they play.
+ * @param {Store} store
+ * @param {Profile} p
+ */
+export function profileCounts(store, p) {
+  const changed = { mouse: 0, keyboard: 0, controller: 0 };
+  const macros = new Set();
+  for (const kind of BIND_KINDS) {
+    for (const b of bindingsOf(p, kind)) {
+      if (b.action.type === 'default') continue;
+      changed[kind]++;
+      for (const id of macroIds(b.action)) if (findMacro(store, p, id)) macros.add(id);
+    }
+  }
+  return { ...changed, macros: macros.size };
+}
+
+/**
+ * Switches to a profile, and notes when the one before was last in use.
+ * @param {Store} store
+ * @param {string} id
+ */
+export function setActive(store, id) {
+  const was = store.profiles.find((x) => x.id === store.activeProfileId);
+  if (was && was.id !== id) was.lastActive = Date.now();
+  store.activeProfileId = id;
+}
+
+/**
+ * When something was, in a few words: "Just now", "5 minutes ago",
+ * "Yesterday", "Dec 3".
+ * @param {number} at  Milliseconds.
+ * @param {number} [now]
+ */
+export function agoText(at, now = Date.now()) {
+  const min = Math.floor((now - at) / 60000);
+  const some = (/** @type {number} */ n, /** @type {string} */ unit) => `${n} ${unit}${n === 1 ? '' : 's'} ago`;
+  if (min < 1) return 'Just now';
+  if (min < 60) return some(min, 'minute');
+  if (min < 24 * 60) return some(Math.floor(min / 60), 'hour');
+  const day = (/** @type {number} */ t) => new Date(t).setHours(0, 0, 0, 0);
+  const days = Math.round((day(now) - day(at)) / 86400000);
+  if (days <= 1) return 'Yesterday';
+  if (days < 7) return some(days, 'day');
+  const d = new Date(at);
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(d.getFullYear() === new Date(now).getFullYear() ? {} : { year: 'numeric' }) });
+}
+
+/**
  * A button's or key's name, e.g. "Side button (forward)", "Key Caps Lock",
  * "Controller A".
  * @param {BindKind} kind
@@ -944,19 +995,21 @@ export function copyBinding(store, from, to, kind, binding) {
  * stays as it is.
  * @param {Store} store
  * @param {Profile} profile
+ * @param {BindKind} [only]  Just this kind of device's.
  * @returns {{copied: number, skipped: number}}
  */
-export function applyRoutinist(store, profile) {
+export function applyRoutinist(store, profile, only) {
   const r = store.routinist;
   let copied = 0;
   let skipped = 0;
   if (!r) return { copied, skipped };
-  if (store.routinistDpi) {
+  if (store.routinistDpi && (!only || only === 'mouse')) {
     profile.mouse.dpiStages = [...r.mouse.dpiStages];
     profile.mouse.activeDpiStage = Math.min(r.mouse.activeDpiStage, r.mouse.dpiStages.length - 1);
     copied++;
   }
   for (const { kind, binding } of routinistKeys(store)) {
+    if (only && kind !== only) continue;
     if (copyBinding(store, r, profile, kind, binding)) copied++;
     else skipped++;
   }

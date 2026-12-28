@@ -644,6 +644,10 @@ pub struct Profile {
     /// the profile's page); None: the spot in Settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overlay_position: Option<OverlayPosition>,
+    /// When another profile took over from this one, in milliseconds since
+    /// 1970; None: not since this was added.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_active: Option<u64>,
 }
 
 /// Largest profile picture kept, in characters of its data: URL.
@@ -668,6 +672,7 @@ impl Profile {
             controller: ControllerSettings::default(),
             macros: Vec::new(),
             overlay_position: None,
+            last_active: None,
         }
     }
 

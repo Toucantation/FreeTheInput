@@ -259,9 +259,28 @@ a.device-card:hover, a.device-card:focus-visible { border-color: var(--accent); 
 .profile-tile .meta span { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .art-cover { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .art-icon { width: 48px; height: 48px; object-fit: contain; image-rendering: auto; }
-.game-art { position: relative; width: 184px; height: 86px; flex-shrink: 0; border-radius: 12px; overflow: hidden; display: flex; align-items: center; justify-content: center; font-family: var(--font-display); font-size: 36px; font-weight: 700; color: #fff; border: 1px solid var(--line); }
 .game-list { display: flex; flex-direction: column; gap: 6px; max-height: 340px; overflow-y: auto; padding-right: 6px; scrollbar-width: thin; }
 .avatar { position: relative; overflow: hidden;  width: 64px; height: 64px; flex-shrink: 0; border-radius: 16px; display: flex; align-items: center; justify-content: center; font-family: var(--font-display); font-size: 30px; font-weight: 700; color: #fff; }
+.look { position: relative; flex-shrink: 0; }
+.look > .avatar { width: 150px; height: 76px; padding: 0; border: 1px solid var(--line); cursor: pointer; }
+.look > .avatar:hover, .look > .avatar:focus-visible, .look > .avatar[aria-expanded="true"] { border-color: var(--accent); }
+.look .pencil { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(8, 10, 14, .55); color: var(--accent); opacity: 0; transition: opacity .12s; }
+.look > .avatar:hover .pencil, .look > .avatar:focus-visible .pencil, .look > .avatar[aria-expanded="true"] .pencil { opacity: 1; }
+/* The profile's letter makes way for the pencil; a picture stays, dimmed. */
+.look > .avatar:hover, .look > .avatar:focus-visible, .look > .avatar[aria-expanded="true"] { font-size: 0; }
+.look-menu { position: absolute; left: 0; top: calc(100% + 10px); z-index: 30; width: max-content; max-width: min(560px, calc(100vw - 340px)); padding: 16px; gap: 10px; border-color: var(--line-strong); box-shadow: 0 24px 60px rgba(0, 0, 0, .6); }
+.look-menu label.option { cursor: pointer; }
+.look-menu .field { padding-top: 6px; }
+.profile-top { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 28px 48px; align-items: start; }
+.game-row { display: grid; grid-template-columns: minmax(0, 340px) auto; justify-content: start; align-items: center; gap: 8px 24px; }
+.overview { display: flex; flex-direction: column; gap: 12px; }
+.overview h2 { margin: 0; }
+.overview dl { margin: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.overview dl > div { display: flex; flex-direction: column; gap: 2px; padding: 14px 16px; border-radius: 12px; background: var(--inset); border: 1px solid var(--line); }
+.overview dd { margin: 0; font-family: var(--font-display); font-size: 22px; font-weight: 700; color: #fff; }
+.overview dd.none { color: var(--muted); }
+.overview dt { font-size: 13px; color: var(--muted); }
+.option:disabled { opacity: .55; cursor: default; }
 .swatches { display: flex; flex-wrap: wrap; gap: 6px; }
 .swatch { width: 44px; height: 44px; padding: 0; border-radius: 50%; border: 2px solid transparent; background: transparent; display: inline-flex; align-items: center; justify-content: center; }
 .swatch span { width: 30px; height: 30px; border-radius: 50%; }
