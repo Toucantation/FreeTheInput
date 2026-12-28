@@ -127,6 +127,20 @@ export async function logitechListen(seconds) {
   return 'Listening is only available in the desktop app.';
 }
 
+let onKeysPage = false;
+
+/**
+ * Tells the app whether the keyboard drawing is on the screen. While it is,
+ * and FreeTheInput is the window in front, PrtSc comes here (as "kbd:PrintScreen",
+ * see onMouseButton) and doesn't open the Snipping Tool.
+ * @param {boolean} open
+ */
+export function keysPage(open) {
+  if (open === onKeysPage) return;
+  onKeysPage = open;
+  if (isDesktop) invoke('keys_page', { open }).catch(() => {});
+}
+
 /** Starts setting up G-keys: each G-key pressed from now on is recorded. */
 export async function gkeyLearnStart() {
   if (isDesktop) await invoke('gkey_learn_start');

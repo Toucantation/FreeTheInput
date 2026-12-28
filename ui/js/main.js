@@ -327,6 +327,16 @@ document.addEventListener('click', (ev) => {
 
 window.addEventListener('hashchange', render);
 
+// The web view's own shortcuts: F5 would reload the app, F3 opens a search
+// box that takes the keyboard, F7 asks about a text cursor. Not in a browser,
+// where they're the browser's.
+if (api.isDesktop) {
+  window.addEventListener('keydown', (e) => {
+    const ctrl = e.ctrlKey && !e.altKey && ['KeyF', 'KeyG', 'KeyJ', 'KeyP', 'KeyR', 'KeyU'].includes(e.code);
+    if (ctrl || ['F3', 'F5', 'F7'].includes(e.code)) e.preventDefault();
+  }, true);
+}
+
 // An (i)'s explanation is placed on the screen itself (not inside its box),
 // so a scrolling list or a window around it can't cut it off. Below the (i),
 // or above it near the bottom, and kept inside the window.

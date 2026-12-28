@@ -8,7 +8,7 @@ import {
   recognizedSummary, setBinding, shortName,
   isBasic,
 } from '../model.js';
-import { gkeyLearnHeard, gkeyLearnStart, gkeyLearnStop, onMouseButton } from '../api.js';
+import { gkeyLearnHeard, gkeyLearnStart, gkeyLearnStop, keysPage, onMouseButton } from '../api.js';
 import { keyboardMap, layoutKeys } from '../keyboard-layout.js';
 import { KEY_LIST, bestKey, keyChoice, matchRank } from '../key-list.js';
 import {
@@ -480,7 +480,7 @@ function keyboardCard(ctx, p, list, input) {
   return `
       ${pickerRow}
       <section class="card" aria-labelledby="kbmap-h">
-        <div class="card-head"><h2 id="kbmap-h">${esc(board ? board.name : 'Keyboard')}</h2><span class="row wrap gap-12" style="align-items:center"><span class="muted small">Click a key, or press it, to change it · <span class="kb-legend"></span> changed</span>${infoTip('kb-press-tip', 'Every key lights up while you hold it. Tab, Enter, Space, Esc, the arrows, Ctrl, Shift, Alt and the Windows key only light up, because they also move around this page: <b>click</b> those to change them.')}<button type="button" class="btn small" data-action="layout-edit">Edit layout</button></span></div>
+        <div class="card-head"><h2 id="kbmap-h">${esc(board ? board.name : 'Keyboard')}</h2><span class="row wrap gap-12" style="align-items:center"><span class="muted small">Click a key, or press it, to change it · <span class="kb-legend"></span> changed</span>${infoTip('kb-press-tip', 'Pressing a key here only picks it: Tab, Enter, Space, the arrows, F5 and the rest don\'t do their usual job on this page. To move around with the keyboard instead, press <b>Shift+Tab</b>; click anywhere to go back to picking keys.')}<button type="button" class="btn small" data-action="layout-edit">Edit layout</button></span></div>
         ${gkeyNote(ctx)}
         ${state.unplaced ? `
         <div class="notice row between" role="status" style="flex-wrap:wrap;gap:12px">
@@ -512,7 +512,7 @@ function pressedCode(ctx, code) {
 }
 
 /**
- * The DPI stages kept in ‘Habits’, under their mouse buttons: switched on,
+ * The DPI stages kept in ‘Habits’, above their mouse buttons: switched on,
  * applying Habits sets a profile's DPI stages to these.
  * @param {import('../main.js').Ctx} ctx
  * @param {Profile} p  Habits themselves.
@@ -572,8 +572,39 @@ function wasTyped() {
   return true;
 }
 
-/** Keys that move around the page, or go with others: pressing one lights it but doesn't pick it. */
-const NOT_PICKED = /^(Tab|Enter|NumpadEnter|Space|Escape|Arrow\w+|(Shift|Control|Alt|Meta)(Left|Right))$/;
+/**
+ * Keys on this page only pick themselves: Tab, Space, F5 and the like don't
+ * do their usual job. Someone who gets around without a mouse still can:
+ * Shift+Tab turns `steering` on, and those keys work as usual until a click.
+ */
+let steering = false;
+
+/** The keys that move around the page: not picked while steering. */
+const STEERS = /^(Tab|Enter|NumpadEnter|Space|Escape|Arrow\w+|Page(Up|Down)|Home|End|Shift(Left|Right))$/;
+
+const MODIFIER = /^(Shift|Control|Alt|Meta)(Left|Right)$/;
+
+/**
+ * Whether a key pressed now is for the keyboard drawing.
+ * @param {KeyboardEvent} e
+ * @param {import('../main.js').Ctx} ctx
+ */
+function forDrawing(e, ctx) {
+  const t = e.target;
+  if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement) return false;
+  if (state.capturing || state.copyPick || state.learn || editing() || document.querySelector('.modal-backdrop')) return false;
+  return context(ctx).device === 'keyboard' && !!savedLayout(ctx);
+}
+
+/**
+ * Whether a key's usual job is held back. Shortcuts (Ctrl+C, Alt+F4) keep
+ * working.
+ * @param {KeyboardEvent} e
+ */
+function heldBack(e) {
+  if (steering && STEERS.test(e.code)) return false;
+  return MODIFIER.test(e.code) || !(e.ctrlKey || e.altKey || e.metaKey);
+}
 
 /** How long to wait for word that a changed key typed this one (ms). */
 const TYPED_WAIT = 40;
@@ -585,13 +616,14 @@ const TYPED_WAIT = 40;
  * @param {import('../main.js').Ctx} ctx
  */
 function keyPressed(e, ctx) {
-  const t = e.target;
-  if (!e.code || e.repeat || t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement) return;
-  if (context(ctx).device !== 'keyboard' || editing()) return;
+  if (!e.code || !forDrawing(e, ctx)) return;
+  if (e.code === 'Tab' && e.shiftKey) steering = true;
+  if (heldBack(e)) e.preventDefault();
+  if (e.repeat) return;
   const layout = savedLayout(ctx);
   if (!layout) return;
   const code = pressedCode(ctx, e.code);
-  const combo = e.ctrlKey || e.altKey || e.metaKey;
+  const only = !heldBack(e);
   downHere.add(code);
   window.setTimeout(() => {
     // Gone to another screen, or waiting for a key, in the meantime.
@@ -606,7 +638,7 @@ function keyPressed(e, ctx) {
       ctx.rerender();
       return;
     }
-    if (combo || NOT_PICKED.test(code) || state.keySel === code) return;
+    if (only || state.keySel === code) return;
     state.keySel = code;
     state.cat = '';
     ctx.rerender();
@@ -860,9 +892,9 @@ export const keybindsView = {
         </div>`,
       })}
       ${routine ? `<div class="notice"><b style="color:#fff">Your ‘Habits’</b> are the buttons and keys you set the same way in every game. Set only those here: anything left at Default isn't one of them. On a profile's page, <b>Apply</b> copies these into that profile and leaves the rest of it alone. Nothing here does anything by itself.</div>` : ''}
+      ${routine && device === 'mouse' ? habitDpi(ctx, p) : ''}
       ${device === 'keyboard' ? keyboardCard(ctx, p, list, input) : ''}
       <div class="${device === 'mouse' && mouseDrawing(ctx, mouse) ? 'stack gap-24' : 'grid-2'}">${left}${right}</div>
-      ${routine && device === 'mouse' ? habitDpi(ctx, p) : ''}
       <div class="footer-bar">
         <span class="status"><span class="dot"></span>${routine ? 'Changes to your ‘Habits’ save as you make them. They reach a profile when you apply them there.' : `Changes to ${esc(deviceName)} save as you make them`}</span>
       </div>
@@ -1119,6 +1151,8 @@ export const keybindsView = {
   // Leaving the screen cancels setting up G-keys.
   leave() {
     leaveEditor();
+    keysPage(false);
+    steering = false;
     downHere.clear();
     heldKeys.clear();
     state.keySearch = '';
@@ -1190,6 +1224,8 @@ export const keybindsView = {
     window.addEventListener('keydown', onKey, true);
     /** @param {KeyboardEvent} e */
     const onKeyUp = (e) => {
+      // Letting go of Space or Enter presses a button, and Alt opens a menu.
+      if (forDrawing(e, ctx) && heldBack(e)) e.preventDefault();
       const code = pressedCode(ctx, e.code);
       downHere.delete(code);
       heldKeys.delete(code);
@@ -1203,6 +1239,12 @@ export const keybindsView = {
       lightKeys(root);
     };
     window.addEventListener('blur', onBlur);
+    const onClick = () => {
+      steering = false;
+    };
+    window.addEventListener('pointerdown', onClick, true);
+    // PrtSc is for the drawing too, and not for the Snipping Tool.
+    keysPage(context(ctx).device === 'keyboard' && !!savedLayout(ctx) && !editing());
     lightKeys(root);
     // Pressing a button on the mouse selects it (not the left button: that's
     // how you click around this screen).
@@ -1293,6 +1335,7 @@ export const keybindsView = {
       window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('keyup', onKeyUp, true);
       window.removeEventListener('blur', onBlur);
+      window.removeEventListener('pointerdown', onClick, true);
       onPress = null;
       stopEditor();
     };

@@ -241,6 +241,11 @@ a.device-card:hover, a.device-card:focus-visible { border-color: var(--accent); 
 .add-steps li.done span { border-color: var(--accent); color: var(--accent); }
 .linklike { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
 .device-card.wide { flex-basis: 460px; }
+/* A card being moved: it follows the pointer, and its spot is outlined. */
+.drag-ghost { position: fixed; left: 0; top: 0; z-index: 60; margin: 0; pointer-events: none; border-color: var(--accent); box-shadow: 0 24px 60px rgba(0, 0, 0, .6); }
+.drag-spot { outline: 2px dashed var(--accent); outline-offset: -2px; background: transparent; }
+.drag-spot > * { visibility: hidden; }
+.moving-card, .moving-card * { cursor: grabbing !important; user-select: none; }
 .device-art { height: 170px; display: flex; align-items: center; justify-content: center; }
 .kb-svg { max-width: 100%; height: auto; }
 .profile-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 18px; }

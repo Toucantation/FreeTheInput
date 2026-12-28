@@ -138,6 +138,9 @@ pub struct AppSettings {
     /// Devices hidden from the Devices page, by their key (USB id, else
     /// device id). Only used by the UI.
     pub hidden_devices: Vec<String>,
+    /// The order of the cards on the Devices page, by the same keys; devices
+    /// not in it come after. Only used by the UI.
+    pub device_order: Vec<String>,
 }
 
 /// A mouse without a drawing, as the sketch service knows it.
@@ -255,6 +258,7 @@ const MAX_SKETCH_PROMPTS: usize = 64;
 const MAX_MANUAL_DEVICES: usize = 16;
 /// Hidden devices that are remembered.
 const MAX_HIDDEN_DEVICES: usize = 32;
+const MAX_DEVICE_ORDER: usize = 64;
 /// Largest drawing kept, in bytes (they're about 5–15 KB).
 const MAX_MOUSE_DRAWING_LEN: usize = 64 * 1024;
 
@@ -322,6 +326,7 @@ impl Default for AppSettings {
             side_plates: std::collections::BTreeMap::new(),
             manual_devices: Vec::new(),
             hidden_devices: Vec::new(),
+            device_order: Vec::new(),
         }
     }
 }
@@ -457,6 +462,10 @@ impl AppSettings {
         self.hidden_devices
             .retain(|k| (1..=200).contains(&k.len()) && seen.insert(k.clone()));
         self.hidden_devices.truncate(MAX_HIDDEN_DEVICES);
+        let mut seen = std::collections::BTreeSet::new();
+        self.device_order
+            .retain(|k| (1..=200).contains(&k.len()) && seen.insert(k.clone()));
+        self.device_order.truncate(MAX_DEVICE_ORDER);
     }
 
     /// The DPI every profile uses, if "Always use one DPI" is on.
@@ -1295,7 +1304,8 @@ mod tests {
                 {"id":"manual-2","kind":"toaster","name":"Bad kind"},
                 {"id":"manual-3","kind":"keyboard","name":"   "},
                 {"id":"manual-4","kind":"controller","name":"Pad"}],
-              "hiddenDevices":["046d:c08b","046d:c08b",""]}"#,
+              "hiddenDevices":["046d:c08b","046d:c08b",""],
+              "deviceOrder":["b","a","b",""]}"#,
         )
         .unwrap();
         s.normalize();
@@ -1306,6 +1316,7 @@ mod tests {
             .collect();
         assert_eq!(kept, [("manual-1", "My Mouse"), ("manual-4", "Pad")]);
         assert_eq!(s.hidden_devices, ["046d:c08b"]);
+        assert_eq!(s.device_order, ["b", "a"]);
         let old: AppSettings = serde_json::from_str("{}").unwrap();
         assert!(old.manual_devices.is_empty() && old.hidden_devices.is_empty());
     }

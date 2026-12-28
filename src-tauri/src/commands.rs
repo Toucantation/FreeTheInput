@@ -146,6 +146,13 @@ pub fn notify_test(app: tauri::AppHandle) -> Result<(), String> {
     crate::notify::test(&app)
 }
 
+/// Map Keybinds shows the keyboard drawing (or no longer does): see
+/// [`crate::kbhook::set_keys_page`].
+#[tauri::command]
+pub fn keys_page(open: bool) {
+    crate::kbhook::set_keys_page(open);
+}
+
 /// Starts setting up G-keys (Map Keybinds): each G-key pressed from now on
 /// is recorded, and does nothing else.
 #[tauri::command]

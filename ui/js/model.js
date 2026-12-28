@@ -103,6 +103,7 @@
  * @property {{id: string, kind: 'mouse'|'keyboard'|'controller', name: string}[]} [manualDevices]  Devices added by hand because they weren't found.
  * @property {Record<string, number>} [sidePlates]  Mice whose side plate comes off, by name: how many buttons the one that's on has (plates.js).
  * @property {string[]} [hiddenDevices]  Devices hidden from the Devices page, by deviceKey.
+ * @property {string[]} [deviceOrder]  The order of the cards on the Devices page, by deviceKey; others come after.
  * @property {Record<string, string>} [foundDrawings]  Drawings FreeTheInput made by itself from a photo found online, by pickKey.
  * @property {boolean} [lookupOnline]  Find pictures of new mice online (on unless turned off).
  * @property {Record<string, SketchPrompt>} [sketchPrompts]  Mice without a drawing (pickKey), as the sketch service knows them (autodraw.js).
@@ -172,6 +173,34 @@ export function isBasic(d) {
  */
 export function deviceKey(d) {
   return (d.usbId || (d.receiverId ? `${d.receiverId} ${d.name || ''}`.trim().slice(0, 200) : d.id)).toLowerCase();
+}
+
+/**
+ * `items` in a saved order; ones it doesn't mention come last, as they were.
+ * @template T
+ * @param {T[]} items
+ * @param {string[]} order
+ * @param {(item: T) => string} keyOf
+ */
+export function inOrder(items, order, keyOf) {
+  const at = (/** @type {T} */ x) => {
+    const i = order.indexOf(keyOf(x));
+    return i < 0 ? order.length : i;
+  };
+  return [...items].sort((a, b) => at(a) - at(b));
+}
+
+/**
+ * The saved order after the cards shown were moved to `keys`. Devices that
+ * aren't there now (unplugged, hidden) keep their places.
+ * @param {string[]} order
+ * @param {string[]} keys
+ */
+export function newOrder(order, keys) {
+  const now = [...new Set(keys)];
+  const all = [...order, ...now.filter((k) => !order.includes(k))];
+  let i = 0;
+  return all.map((k) => (now.includes(k) ? now[i++] : k));
 }
 
 /**
@@ -347,7 +376,7 @@ export function newMacro(name) {
 
 /** @returns {AppSettings} */
 export function defaultSettings() {
-  return { demoDevices: true, logitechEnabled: true, logitechDpiTakeover: true, autoAddGames: true, closeToTray: true, startWithComputer: false, notifyProfileChange: true, gameOverlay: false, overlayPosition: null, gkeyIds: [], gkeysAsFkeys: false, alwaysDpi: false, alwaysDpiValue: 800, checkUpdates: true, installUpdates: false, tester: false, testChannel: null, welcomeSeen: false, keyboardLayout: null, keyboardLayouts: {}, mouseModels: {}, mouseDrawings: {}, foundDrawings: {}, lookupOnline: true, sketchPrompts: {}, installId: '', lookupNoticeSeen: false, sidePlates: {}, manualDevices: [], hiddenDevices: [] };
+  return { demoDevices: true, logitechEnabled: true, logitechDpiTakeover: true, autoAddGames: true, closeToTray: true, startWithComputer: false, notifyProfileChange: true, gameOverlay: false, overlayPosition: null, gkeyIds: [], gkeysAsFkeys: false, alwaysDpi: false, alwaysDpiValue: 800, checkUpdates: true, installUpdates: false, tester: false, testChannel: null, welcomeSeen: false, keyboardLayout: null, keyboardLayouts: {}, mouseModels: {}, mouseDrawings: {}, foundDrawings: {}, lookupOnline: true, sketchPrompts: {}, installId: '', lookupNoticeSeen: false, sidePlates: {}, manualDevices: [], hiddenDevices: [], deviceOrder: [] };
 }
 
 /** @returns {Store} */
@@ -978,6 +1007,12 @@ export function moveReceiverKeys(s, devices) {
     if (i >= 0 && s.hiddenDevices) {
       s.hiddenDevices.splice(i, 1);
       if (!s.hiddenDevices.includes(key)) s.hiddenDevices.push(key);
+      moved = true;
+    }
+    const at = (s.deviceOrder || []).indexOf(old);
+    if (at >= 0 && s.deviceOrder) {
+      if (s.deviceOrder.includes(key)) s.deviceOrder.splice(at, 1);
+      else s.deviceOrder[at] = key;
       moved = true;
     }
   }

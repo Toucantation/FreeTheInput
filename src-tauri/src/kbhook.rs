@@ -76,6 +76,20 @@ fn tell(id: &str, down: bool) {
     }
 }
 
+/// Whether Map Keybinds shows the keyboard drawing.
+static KEYS_PAGE: AtomicBool = AtomicBool::new(false);
+
+/// While on, and FreeTheInput is the window in front, PrtSc is swallowed and
+/// told to the window like a changed key. Windows never sends a window that
+/// press, and would open the Snipping Tool.
+pub fn set_keys_page(open: bool) {
+    KEYS_PAGE.store(open, Ordering::SeqCst);
+    #[cfg(windows)]
+    if open {
+        let _ = win::install();
+    }
+}
+
 /// The id the action engine uses for a keyboard key.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn input_id(code: &str) -> String {
@@ -135,7 +149,9 @@ mod win {
     use std::sync::{Mutex, OnceLock};
     use std::thread;
 
-    use super::{counts_as, input_id, remapped, tell};
+    use std::sync::atomic::Ordering;
+
+    use super::{counts_as, input_id, remapped, tell, KEYS_PAGE};
     use crate::actions;
     use crate::inject::SIGNATURE;
     use crate::keys;
@@ -163,12 +179,22 @@ mod win {
     extern "system" {
         fn SetWindowsHookExW(id: i32, proc: HookProc, module: isize, thread: u32) -> isize;
         fn CallNextHookEx(hook: isize, code: i32, wparam: usize, lparam: isize) -> isize;
+        fn GetForegroundWindow() -> isize;
+        fn GetWindowThreadProcessId(hwnd: isize, process: *mut u32) -> u32;
         fn GetMessageW(msg: *mut c_void, hwnd: isize, min: u32, max: u32) -> i32;
     }
 
     #[link(name = "kernel32")]
     extern "system" {
         fn GetModuleHandleW(name: *const u16) -> isize;
+    }
+
+    /// Whether the window in front is FreeTheInput's.
+    fn in_front() -> bool {
+        let mut process = 0;
+        // SAFETY: plain Win32 calls; a null window gives process 0.
+        unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut process) };
+        process == std::process::id()
     }
 
     /// Key events for the worker thread: (code, down). The hook itself must
@@ -213,7 +239,9 @@ mod win {
                     // F13–F21 may really be G-keys (G915 X out of the box).
                     let name = counts_as(name);
                     let changed = remapped().read().map(|r| r.contains(name)).unwrap_or(false);
-                    if changed {
+                    let picking =
+                        name == "PrintScreen" && KEYS_PAGE.load(Ordering::Relaxed) && in_front();
+                    if changed || picking {
                         let down = wparam == WM_KEYDOWN || wparam == WM_SYSKEYDOWN;
                         if let Ok(q) = queue().lock() {
                             let _ = q.send((name, down));
