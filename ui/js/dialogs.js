@@ -8,11 +8,11 @@ export const REPO = 'https://github.com/Toucantation/FreeTheInput';
 
 /**
  * The bug icon with a line through it (Report a bug):
- * white and red everywhere, whatever button it's on.
+ * yellow-green and red everywhere, whatever it's on.
  * @param {number} [size]
  */
 export function bugIcon(size = 20) {
-  return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 8.5a3 3 0 0 1 6 0"/><rect x="8" y="8.5" width="8" height="10" rx="4"/><path d="M12 12v6.5M8 13H5M19 13h-3M8.5 17l-2.5 2M15.5 17l2.5 2M8.5 9.5 6 8M15.5 9.5 18 8"/><circle cx="12" cy="12" r="10.5" stroke="var(--danger)"/><path d="M4.6 4.6l14.8 14.8" stroke="var(--danger)"/></svg>`;
+  return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 8.5a3 3 0 0 1 6 0"/><rect x="8" y="8.5" width="8" height="10" rx="4"/><path d="M12 12v6.5M8 13H5M19 13h-3M8.5 17l-2.5 2M15.5 17l2.5 2M8.5 9.5 6 8M15.5 9.5 18 8"/><circle cx="12" cy="12" r="10.5" stroke="var(--danger)"/><path d="M4.6 4.6l14.8 14.8" stroke="var(--danger)"/></svg>`;
 }
 
 /**

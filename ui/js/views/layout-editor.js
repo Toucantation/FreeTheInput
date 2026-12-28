@@ -1,10 +1,11 @@
 // @ts-check
-// Map Keybinds → Keyboard: picking the keyboard's size the first time, and
+// Map Keybinds → Keyboard: picking the keyboard's shape the first time, and
 // "Edit layout": drag keys to where they are on the real keyboard, resize
 // them, make them round, add keys (FreeTheInput listens for which key it
 // is) and remove keys.
 
-import { defaultLayout, keyStyle, layoutKeys, layoutSize, shortLabel } from '../keyboard-layout.js';
+import { SHAPES, defaultLayout, keyStyle, keyboardPreview, layoutKeys, layoutSize, shortLabel } from '../keyboard-layout.js';
+import { voteShape } from '../keyboards.js';
 import { toast } from '../ui.js';
 
 /** @typedef {import('../keyboard-layout.js').LayoutKey} LayoutKey */
@@ -25,7 +26,7 @@ const PRESETS = /** @type {[string, number, number, string][]} */ ([
 
 const ed = {
   open: false,
-  /** "full" or "compact". */
+  /** One of SHAPES. */
   size: 'full',
   /** @type {LayoutKey[]} */
   keys: [],
@@ -150,27 +151,19 @@ export function editing() {
   return ed.open;
 }
 
-/**
- * The first time: is it a full-size keyboard or a compact one?
- */
+/** The first time, for a keyboard FreeTheInput doesn't know: which shape is it? */
 export function sizePrompt() {
-  const pad = (/** @type {boolean} */ numpad) => `
-    <svg aria-hidden="true" width="${numpad ? 120 : 92}" height="40" viewBox="0 0 ${numpad ? 120 : 92} 40" fill="none">
-      <rect x="1" y="1" width="${numpad ? 118 : 90}" height="38" rx="5" stroke="currentColor" stroke-width="2"/>
-      ${[8, 17, 26].map((y) => `<path d="M8 ${y}h70" stroke="currentColor" stroke-width="3" stroke-dasharray="5 2"/>`).join('')}
-      <path d="M22 33h40" stroke="currentColor" stroke-width="3"/>
-      ${numpad ? '<path d="M90 8h22M90 17h22M90 26h22M90 33h22" stroke="currentColor" stroke-width="3" stroke-dasharray="5 2"/>' : ''}
-    </svg>`;
+  const none = new Set();
+  const plain = (/** @type {string} */ s) => s;
   return `
       <section class="card" aria-labelledby="kbsize-h">
         <div class="stack gap-4">
           <span class="eyebrow">Your keyboard</span>
-          <h2 id="kbsize-h">Is this a full-size keyboard, or compact?</h2>
-          <span class="muted">Full size has a number pad on the right; compact doesn't. FreeTheInput draws your keyboard to match, and you can move and resize keys afterwards with <b>Edit layout</b>.</span>
+          <h2 id="kbsize-h">Which one looks like your keyboard?</h2>
+          <span class="muted">Pick the closest. You can move and resize keys afterwards with <b>Edit layout</b>.</span>
         </div>
-        <div class="row wrap gap-12">
-          <button type="button" class="btn" style="min-height:96px;flex-direction:column;gap:10px;padding:14px 24px" data-action="layout-size" data-value="full">${pad(true)}<span>Full size · with number pad</span></button>
-          <button type="button" class="btn" style="min-height:96px;flex-direction:column;gap:10px;padding:14px 24px" data-action="layout-size" data-value="compact">${pad(false)}<span>Compact · no number pad</span></button>
+        <div class="shape-list">
+          ${SHAPES.map((s) => `<button type="button" class="option bar" data-action="layout-size" data-value="${s.id}"><span class="shape-pic">${keyboardPreview({ keys: defaultLayout(s.id, 0).map((k) => ({ ...k, label: '' })), changed: none, esc: plain })}</span><span class="grow"><span class="title">${s.name}</span><span class="sub">${s.sub}</span></span></button>`).join('')}
         </div>
       </section>`;
 }
@@ -305,8 +298,11 @@ const valueOf = (el) => (el instanceof HTMLInputElement ? el.value : '');
  */
 export const editorActions = {
   async 'layout-size'(el, ctx) {
-    saveLayout(ctx, { size: el.dataset.value === 'compact' ? 'compact' : 'full', keys: null });
+    const size = SHAPES.some((s) => s.id === el.dataset.value) ? el.dataset.value || '' : 'full';
+    saveLayout(ctx, { size, keys: null });
+    const device = ctx.devices.find((d) => d.id === kb.id);
     await ctx.commit();
+    voteShape(ctx, device, size);
   },
   'layout-add'(_el, ctx) {
     const { h } = layoutSize(ed.keys);

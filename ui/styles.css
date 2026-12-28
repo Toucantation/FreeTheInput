@@ -463,6 +463,9 @@ button.github-link { width: 100%; font: inherit; font-size: 14px; font-weight: 6
 
 /* Devices page: the same pictures as Map Keybinds, small. */
 .device-art .kb-preview { max-width: 100%; }
+.shape-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 10px; }
+.shape-pic { width: 190px; flex-shrink: 0; }
+.shape-list .kb-key span { border-radius: 2px; border-width: 1px; }
 .device-column .device-art { width: 100%; max-width: 540px; }
 .device-art .kb-preview { width: 100%; max-height: 170px; }
 .device-art .mouse-mini svg { max-height: 170px; }

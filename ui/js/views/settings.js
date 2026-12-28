@@ -304,7 +304,7 @@ export const settingsView = {
           <div class="setting-row">
             <div class="stack gap-4">
               <span class="label" id="lookup-l">Find pictures of new mice online</span>
-              <span class="muted small">For a mouse FreeTheInput has no picture of, it makes a sketch from a photo found online and asks you to check it; sketches reach everyone once 3 people say they look good, or FreeTheInput approves them. Sent: the device's name, USB ID and what FreeTheInput can change on it, your answers, the sketch, and a random ID made by FreeTheInput. Photos found are never saved. Never your user name, profiles, macros or key presses. Off: nothing is sent.</span>
+              <span class="muted small">For a mouse FreeTheInput has no picture of, it makes a sketch from a photo found online and asks you to check it; sketches reach everyone once 3 people say they look good, or FreeTheInput approves them. For a keyboard it doesn't know, it uses the shape 3 people with it picked, and sends yours. Sent: the device's name, USB ID and what FreeTheInput can change on it, your answers, the sketch or keyboard shape, and a random ID made by FreeTheInput. Photos found are never saved. Never your user name, profiles, macros or key presses. Off: nothing is sent.</span>
             </div>
             ${toggle({ action: 'lookup-online', checked: s.lookupOnline !== false && serviceState(ctx) !== 'notice', labelledBy: 'lookup-l' })}
           </div>

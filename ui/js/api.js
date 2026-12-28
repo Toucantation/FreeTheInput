@@ -320,7 +320,7 @@ export async function cutOut(rgb) {
 
 /**
  * @typedef {{id: number, status: 'draft'|'flagged'|'approved', votes: number, needed: number, approvedBy: string|null, myVote: string|null, svg: string|null}} ServerSketch
- * @typedef {{device: number, answer: string, sketch: ServerSketch|null, searchable?: boolean, note?: string, conflict?: boolean}} SketchState
+ * @typedef {{device: number, answer: string, sketch: ServerSketch|null, layout?: string, searchable?: boolean, note?: string, conflict?: boolean}} SketchState
  */
 
 /**
@@ -341,6 +341,14 @@ export async function lookupDevice(device) {
 export async function lookupAnswer(answer) {
   if (isDesktop) return invoke('lookup_answer', { answer });
   throw new Error('No sketch service here.');
+}
+
+/**
+ * Sends the shape the user says their keyboard has (keyboard-layout.js SHAPES).
+ * @param {string} install @param {number} device @param {string} shape
+ */
+export async function lookupLayout(install, device, shape) {
+  if (isDesktop) await invoke('lookup_layout', { install, device, shape });
 }
 
 /** Installs the newer version and restarts FreeTheInput (throws on failure). */

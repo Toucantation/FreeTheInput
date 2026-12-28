@@ -18,8 +18,11 @@
 //
 // Daily Discord alert: a Cron Trigger runs scheduled(), which posts how many
 // sketches are pending to a Discord channel (secret DISCORD_WEBHOOK_URL), or
-// nothing when none are.
+// nothing when none are. Keyboards users disagree about count too.
 
+/** The shapes a keyboard can have (ui/js/keyboard-layout.js SHAPES), and users who must agree (as worker.js). */
+const SHAPES = { full: 'Full size', compact: 'Tenkeyless (TKL)', 75: '75%', 65: '65%', 60: '60%' };
+const VOTES_FOR_LAYOUT = 3;
 /** Users with a device that has no approved sketch that mark it "Needs a sketch". */
 const NEEDS_SKETCH_AT = 3;
 const VOTES_TO_APPROVE = 3;
@@ -156,7 +159,10 @@ async function list(env) {
             (SELECT group_concat(reason, ', ') FROM votes WHERE sketch_id = s.id AND vote = 'wrong' AND reason IS NOT NULL) AS reasons
        FROM devices d LEFT JOIN sketches s ON s.device_id = d.id AND s.status <> 'retired'`,
   ).bind(since).all();
+  const votes = (await env.DB.prepare('SELECT device_id, shape, COUNT(*) AS n FROM layout_votes GROUP BY device_id, shape ORDER BY n DESC').all()).results || [];
+  const set = (await env.DB.prepare('SELECT device_id, shape FROM keyboard_layouts').all()).results || [];
   const rows = (results || []).map((r) => {
+    if (r.kind === 'keyboard') return keyboardRow(r, votes.filter((v) => v.device_id === r.id), set.find((x) => x.device_id === r.id));
     const users = Number(r.users);
     const needs = users >= NEEDS_SKETCH_AT && r.status !== 'approved';
     // No good photo, a rejected sketch or the day's searches running out:
@@ -167,6 +173,19 @@ async function list(env) {
   });
   rows.sort((a, b) => a.rank - b.rank || b.users - a.users || Number(a.id) - Number(b.id));
   return rows;
+}
+
+/**
+ * A keyboard in the list: no sketch, but a shape. It needs a look when
+ * enough people answered and still don't agree.
+ * @param {any} r @param {any[]} votes  Most first. @param {any} [set]
+ */
+function keyboardRow(r, votes, set) {
+  const [top, next] = votes;
+  const agreed = top && Number(top.n) >= VOTES_FOR_LAYOUT && !(next && Number(next.n) === Number(top.n)) ? String(top.shape) : '';
+  const shape = set ? String(set.shape) : agreed;
+  const needs = !shape && votes.reduce((t, v) => t + Number(v.n), 0) >= VOTES_FOR_LAYOUT;
+  return { ...r, users: Number(r.users), shape, byYou: !!set, votes, needs, status: shape ? 'approved' : null, rank: shape ? 3 : needs ? 0 : 1 };
 }
 
 /** Whether a drawing is a plain FreeTheInput drawing (as worker.js / model.rs). @param {unknown} svg */
@@ -195,6 +214,19 @@ async function act(env, f) {
     } catch (err) {
       return `The test alert didn't send: ${err instanceof Error ? err.message : 'unknown problem'}.`;
     }
+  }
+  if (action === 'layout') {
+    // For everyone right away; "votes" gives it back to the votes.
+    const shape = String(f.get('shape') || '');
+    if (shape === 'votes') {
+      await env.DB.prepare('DELETE FROM keyboard_layouts WHERE device_id = ?1').bind(device).run();
+      return 'Back to what users pick.';
+    }
+    if (!Object.hasOwn(SHAPES, shape)) return 'Pick a shape.';
+    const kb = await env.DB.prepare("SELECT id FROM devices WHERE id = ?1 AND kind = 'keyboard'").bind(device).first();
+    if (!kb) return 'No keyboard with that number.';
+    await env.DB.prepare('INSERT INTO keyboard_layouts (device_id, shape, set_at) VALUES (?1, ?2, ?3) ON CONFLICT (device_id) DO UPDATE SET shape = excluded.shape, set_at = excluded.set_at').bind(device, shape, now).run();
+    return `Set to ${SHAPES[shape]}: live right away.`;
   }
   if (action === 'approve') {
     // Live for everyone right away, even with fewer than 3 votes.
@@ -245,8 +277,10 @@ async function act(env, f) {
     // One mouse under two names or USB IDs: everything of `device` moves to `into`.
     const into = Number(f.get('into'));
     if (!into || into === device) return 'Pick the other device to merge with.';
-    const there = await env.DB.prepare('SELECT id FROM devices WHERE id = ?1').bind(into).first();
+    const there = await env.DB.prepare('SELECT id, kind FROM devices WHERE id = ?1').bind(into).first();
     if (!there) return 'No device with that number.';
+    const from = await env.DB.prepare('SELECT kind FROM devices WHERE id = ?1').bind(device).first();
+    if (!from || from.kind !== there.kind) return 'Those are different kinds of device.';
     const keep = await env.DB.prepare("SELECT id FROM sketches WHERE device_id = ?1 AND status <> 'retired'").bind(into).first();
     await env.DB.batch([
       env.DB.prepare('UPDATE device_ids SET device_id = ?2 WHERE device_id = ?1').bind(device, into),
@@ -257,6 +291,10 @@ async function act(env, f) {
         ? env.DB.prepare("UPDATE sketches SET status = 'retired' WHERE device_id = ?1 AND status <> 'retired'").bind(device)
         : env.DB.prepare('SELECT 1').bind(),
       env.DB.prepare('UPDATE sketches SET device_id = ?2 WHERE device_id = ?1').bind(device, into),
+      env.DB.prepare('INSERT OR IGNORE INTO layout_votes (device_id, install_id, shape, created_at) SELECT ?2, install_id, shape, created_at FROM layout_votes WHERE device_id = ?1').bind(device, into),
+      env.DB.prepare('DELETE FROM layout_votes WHERE device_id = ?1').bind(device),
+      env.DB.prepare('INSERT OR IGNORE INTO keyboard_layouts (device_id, shape, set_at) SELECT ?2, shape, set_at FROM keyboard_layouts WHERE device_id = ?1').bind(device, into),
+      env.DB.prepare('DELETE FROM keyboard_layouts WHERE device_id = ?1').bind(device),
       env.DB.prepare('DELETE FROM devices WHERE id = ?1').bind(device),
     ]);
     return `Merged into #${into}.`;
@@ -357,9 +395,37 @@ function barBtn(action, title, sub, fields, kind = '') {
   return `<form method="post">${hidden}<input type="hidden" name="action" value="${esc(action)}"><button class="bar ${kind}"><span class="tile">${ICON[action] || '›'}</span><span class="grow"><b>${esc(title)}</b><small>${esc(sub)}</small></span></button></form>`;
 }
 
-const ICON = { approve: '✓', reject: '✕', replace: '↻', merge: '⇄', 'sketch-again': '⟳', 'test-alert': '!' };
+const ICON = { approve: '✓', reject: '✕', replace: '↻', merge: '⇄', 'sketch-again': '⟳', 'test-alert': '!', layout: '⌨' };
+/** Shapes, largest first. */
+const ORDER = ['full', 'compact', '75', '65', '60'];
 const NOTE = { no_good_photo: 'No good photo found', rejected: 'Sketch rejected: not searched again', limit_reached: "Search limit reached: searched another day" };
 const REASON = { wrong_mouse: 'Wrong mouse', bad_outline: 'Bad outline', buttons: 'Buttons in the wrong place', other: 'Other' };
+
+/** The Merge form. @param {number} id @param {string} what */
+function mergeForm(id, what) {
+  return `<form method="post" class="bar-form merge"><input type="hidden" name="action" value="merge"><input type="hidden" name="device" value="${id}"><span class="bar"><span class="tile">⇄</span><span class="grow"><b>Merge with another</b><small>The same ${what} as #</small></span><input name="into" inputmode="numeric" pattern="[0-9]+" placeholder="#" required><button>Merge</button></span></form>`;
+}
+
+/** A keyboard's card: what users picked, and the shape to use. @param {any} r from keyboardRow() */
+function keyboardCard(r) {
+  const id = Number(r.id);
+  const picks = r.votes.map((v) => `${esc(SHAPES[v.shape] || v.shape)} <b>${Number(v.n)}</b>`).join(' · ') || 'Nobody has picked a shape yet';
+  const state = r.shape ? `${SHAPES[r.shape]} (${r.byYou ? 'set by you' : 'votes'})` : r.needs ? 'Users disagree' : 'Waiting for picks';
+  return `<article class="card ${r.needs ? 'needs' : ''}">
+        <div class="pic"><span class="shape">${esc(r.shape ? SHAPES[r.shape] : '?')}</span></div>
+        <div class="info">
+          <div class="head"><h2>${esc(r.name)}</h2><span class="tag">#${id} · keyboard</span>${r.needs ? '<span class="pill">Needs a shape</span>' : ''}<span class="pill st">${esc(state)}</span></div>
+          <pre class="ids">${esc(r.ids || '')}</pre>
+          <p><b>${r.users}</b> ${r.users === 1 ? 'user' : 'users'} · <b>${Number(r.new7)}</b> new this week</p>
+          <p class="clicks">${picks}</p>
+          <div class="bars">
+            ${Object.keys(SHAPES).sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b)).map((s) => barBtn('layout', SHAPES[s], r.byYou && r.shape === s ? 'Set by you' : 'Use for everyone right away', { device: id, shape: s }, r.shape === s ? 'primary' : '')).join('')}
+            ${r.byYou ? barBtn('layout', 'Back to votes', 'Use what users pick instead', { device: id, shape: 'votes' }) : ''}
+            ${mergeForm(id, 'keyboard')}
+          </div>
+        </div>
+      </article>`;
+}
 
 /** The page. */
 function page(rows, who, done) {
@@ -370,6 +436,7 @@ function page(rows, who, done) {
           : `Approved${r.approved_by === 'reviewer' ? ' (by you)' : ' (votes)'}`;
   const cards = rows
     .map((r) => {
+      if (r.kind === 'keyboard') return keyboardCard(r);
       const can = [r.can_dpi && 'DPI', r.can_buttons && 'buttons', r.can_macros && 'macros'].filter(Boolean).join(', ') || 'standard buttons only';
       return `<article class="card ${r.needs ? 'needs' : ''} s-${esc(r.status || 'none')}">
         <div class="pic">${r.sketch ? `<img src="/sketch/${Number(r.sketch)}.svg" alt="Sketch">` : '<span class="none">No sketch</span>'}</div>
@@ -383,7 +450,7 @@ function page(rows, who, done) {
             <form method="post" enctype="multipart/form-data" class="bar-form"><input type="hidden" name="action" value="replace"><input type="hidden" name="device" value="${Number(r.id)}"><label class="bar"><span class="tile">↻</span><span class="grow"><b>Replace</b><small>Upload a corrected SVG: live right away</small></span><input type="file" name="svg" accept=".svg,image/svg+xml" required onchange="this.form.submit()"></label></form>
             ${r.sketch ? barBtn('reject', 'Reject', 'Remove it and never sketch this mouse again', { sketch: r.sketch }, 'danger') : ''}
             ${(r.sketch && r.status !== 'approved') || r.notes ? barBtn('sketch-again', 'Sketch again', 'Drop this one; FreeTheInput makes a new one', { device: r.id }) : ''}
-            <form method="post" class="bar-form merge"><input type="hidden" name="action" value="merge"><input type="hidden" name="device" value="${Number(r.id)}"><span class="bar"><span class="tile">⇄</span><span class="grow"><b>Merge with another</b><small>The same mouse as #</small></span><input name="into" inputmode="numeric" pattern="[0-9]+" placeholder="#" required><button>Merge</button></span></form>
+            ${mergeForm(Number(r.id), 'mouse')}
             ${r.sketch ? `<a class="bar" href="/sketch/${Number(r.sketch)}.svg?download"><span class="tile">↓</span><span class="grow"><b>Download SVG</b><small>To check or trace over</small></span></a>` : ''}
           </div>
         </div>
@@ -398,7 +465,7 @@ header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:s
 h1{margin:0;font-size:24px}.tools{display:flex;flex-wrap:wrap;gap:8px}main{padding:20px 28px;display:flex;flex-direction:column;gap:14px;max-width:1200px}
 .card{display:grid;grid-template-columns:200px 1fr;gap:18px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
 .card.needs,.card.s-flagged{border-color:#6b5a1a}.pic{background:var(--inset);border-radius:10px;display:flex;align-items:center;justify-content:center;min-height:180px}
-.pic img{max-width:100%;max-height:220px}.none{color:var(--muted)}h2{margin:0;font-size:17px}.head{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.pic img{max-width:100%;max-height:220px}.none{color:var(--muted)}.shape{font-size:22px;font-weight:700;text-align:center}h2{margin:0;font-size:17px}.head{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .tag{color:var(--muted);font-size:12px}.pill{border:1px solid #6b5a1a;color:#ffd36b;border-radius:99px;padding:1px 9px;font-size:12px}.pill.st{border-color:var(--line);color:var(--text)}
 .ids{margin:6px 0;color:var(--muted);font:12px ui-monospace,monospace;white-space:pre-wrap}p{margin:4px 0}.clicks{color:var(--muted)}.clicks b{color:var(--text)}
 .bars{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;margin-top:10px}form{margin:0}

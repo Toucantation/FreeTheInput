@@ -8,6 +8,8 @@
 //                 answers with its sketch (approved or draft) and status
 //   POST /answer  {install, device, answer, sketch?, svg?, reason?}
 //                 the user's answer to the prompt: shown / good / wrong / not_now
+//   POST /layout  {install, device, shape}  the shape a user says their
+//                 keyboard has; /device answers with the agreed one
 //   GET  /photos?name=…   top-down photos to trace (Brave image search; the
 //                 key stays here), until someone's FreeTheInput has drawn it
 //   POST /note    {install, name, note: 'no_good_photo'}  none of the photos
@@ -26,13 +28,16 @@
 // Bindings: D1 database DB; secrets BRAVE_API_KEY and IP_SALT.
 
 /** Requests one address may make a day, and new searches in all (the free search plan). */
-const PER_IP_DAY = { device: 200, answer: 100, photos: 20, note: 50 };
+const PER_IP_DAY = { device: 200, answer: 100, photos: 20, note: 50, layout: 50 };
 const ALL_PHOTOS_DAY = 30;
 const MAX_SVG = 64 * 1024;
 /** "Looks good" votes from different users that approve a draft. */
 const VOTES_TO_APPROVE = 3;
 /** "Something's wrong" from different users that take an approved sketch down. */
 const FLAGS_TO_REMOVE = 3;
+/** The shapes a keyboard can have (ui/js/keyboard-layout.js SHAPES), and users who must agree. */
+const SHAPES = ['full', 'compact', '75', '65', '60'];
+const VOTES_FOR_LAYOUT = 3;
 const REASONS = new Set(['wrong_mouse', 'bad_outline', 'buttons', 'other']);
 
 export default {
@@ -43,6 +48,7 @@ export default {
       const ip = req.headers.get('CF-Connecting-IP') || 'unknown';
       if (req.method === 'POST' && url.pathname === '/device') return await device(env, await body(req), ip);
       if (req.method === 'POST' && url.pathname === '/answer') return await answer(env, await body(req), ip);
+      if (req.method === 'POST' && url.pathname === '/layout') return await layout(env, await body(req), ip);
       if (req.method === 'GET' && url.pathname === '/photos') return await photos(env, url, ip);
       if (req.method === 'POST' && url.pathname === '/note') return await note(env, await body(req), ip);
       if (url.pathname === '/') return json({ service: 'FreeTheInput lookup', ok: true });
@@ -196,7 +202,37 @@ async function device(env, b, ip) {
   const id = await deviceFor(env, { name, usb: usbId(b.usb), kind: b.kind === 'keyboard' || b.kind === 'controller' ? b.kind : 'mouse', can });
   // Logged as soon as it's connected, whatever the user does next.
   await env.DB.prepare('INSERT OR IGNORE INTO sightings (device_id, install_id, first_seen) VALUES (?1, ?2, ?3)').bind(id, install, now()).run();
+  if (b.kind === 'keyboard') return json({ device: id, answer: 'none', sketch: null, layout: await layoutOf(env, id) });
   return json({ ...(await state(env, id, install)), searchable: specific(slug(name)), note: (await rejected(env, id)) ? 'rejected' : '' });
+}
+
+/**
+ * A keyboard's shape: the one Toucantation set, or the one most users
+ * picked if at least 3 did and no other has as many; '' otherwise.
+ * @param {{DB: D1Database}} env @param {number} deviceId
+ */
+async function layoutOf(env, deviceId) {
+  const set = await env.DB.prepare('SELECT shape FROM keyboard_layouts WHERE device_id = ?1').bind(deviceId).first();
+  if (set) return String(set.shape);
+  const { results } = await env.DB.prepare('SELECT shape, COUNT(*) AS n FROM layout_votes WHERE device_id = ?1 GROUP BY shape ORDER BY n DESC LIMIT 2').bind(deviceId).all();
+  const [top, next] = results || [];
+  return top && Number(top.n) >= VOTES_FOR_LAYOUT && !(next && Number(next.n) === Number(top.n)) ? String(top.shape) : '';
+}
+
+/** POST /layout: a user's keyboard's shape (a later pick replaces theirs). */
+async function layout(env, b, ip) {
+  const install = installId(b.install);
+  const deviceId = Number(b.device);
+  const shape = String(b.shape || '');
+  if (!install || !Number.isInteger(deviceId) || !SHAPES.includes(shape)) return json({ error: 'install, device and shape needed' }, 400);
+  if (!(await allowed(env, 'layout', ip, PER_IP_DAY.layout))) return json({ error: 'Too many requests today' }, 429);
+  const known = await env.DB.prepare("SELECT id FROM devices WHERE id = ?1 AND kind = 'keyboard'").bind(deviceId).first();
+  if (!known) return json({ error: 'Unknown keyboard' }, 404);
+  await env.DB.prepare(
+    `INSERT INTO layout_votes (device_id, install_id, shape, created_at) VALUES (?1, ?2, ?3, ?4)
+     ON CONFLICT (device_id, install_id) DO UPDATE SET shape = excluded.shape, created_at = excluded.created_at`,
+  ).bind(deviceId, install, shape, now()).run();
+  return json({ device: deviceId, layout: await layoutOf(env, deviceId) });
 }
 
 /**

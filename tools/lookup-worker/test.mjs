@@ -16,7 +16,7 @@ async function load(file, names) {
   return import(url.pathToFileURL(tmp).href);
 }
 const lookup = await load(path.join(here, 'worker.js'), ['slug', 'specific', 'safeDrawing']);
-const review = await load(path.join(here, '..', 'review-worker', 'worker.js'), ['list', 'act', 'exportZip', 'accessUser', 'fileName', 'alertText', 'page']);
+const review = await load(path.join(here, '..', 'review-worker', 'worker.js'), ['list', 'act', 'exportZip', 'accessUser', 'fileName', 'alertText', 'page', 'pending']);
 
 /** D1's interface over node:sqlite. */
 function d1(db) {
@@ -256,6 +256,46 @@ ok(!/brave\.com|site\.example/.test(everything()), 'still nothing from the searc
 void searched;
 const hashes = db.prepare('SELECT bucket FROM rate_limits').all().map((r) => r.bucket);
 ok(hashes.every((b) => !b.includes('9.9.9.9')), 'addresses are stored only as salted hashes');
+
+// Keyboards: a shape, agreed by 3 users or set on the review page.
+{
+  const kdb = freshDb();
+  const kenv = { DB: d1(kdb), IP_SALT: 'salt' };
+  const send = async (p, b) => {
+    const r = await lookup.default.fetch(new Request(`https://l${p}`, { method: 'POST', body: JSON.stringify(b), headers: { 'CF-Connecting-IP': '4.4.4.4' } }), kenv);
+    return [r.status, await r.json()];
+  };
+  const kb = (n, name = 'Acme Board 87', usb = '1234:8787') => send('/device', { install: user(n), name, usb, kind: 'keyboard', can: {} });
+  const pick = (n, device, shape) => send('/layout', { install: user(n), device, shape });
+  const [, a] = await kb(1);
+  ok(a.device > 0 && a.layout === '' && a.sketch === null, 'a new keyboard: logged, no shape yet');
+  await pick(1, a.device, 'compact');
+  await pick(1, a.device, 'compact');
+  await pick(2, a.device, 'compact');
+  ok((await kb(4))[1].layout === '', '2 users (one answering twice) are not enough');
+  await pick(3, a.device, 'compact');
+  ok((await kb(4))[1].layout === 'compact', '3 different users agree: everyone gets it');
+  await pick(3, a.device, '75');
+  const kpage = async () => (await review.list(kenv)).find((r) => r.id === a.device);
+  let row = await kpage();
+  ok((await kb(4))[1].layout === '' && row.needs && row.rank === 0 && review.pending([row]) === 1, 'users disagree: no shape, on the review list and in the alert');
+  await review.act(kenv, form({ action: 'layout', device: a.device, shape: '75' }));
+  row = await kpage();
+  ok((await kb(4))[1].layout === '75' && row.byYou && review.pending([row]) === 0, 'set on the review page: counts over the votes');
+  await review.act(kenv, form({ action: 'layout', device: a.device, shape: 'votes' }));
+  ok((await kb(4))[1].layout === '', 'Back to votes');
+  ok((await pick(5, a.device, '<svg>'))[0] === 400 && (await pick(5, 999, 'full'))[0] === 404, 'only known shapes, for known keyboards');
+  const [, m] = await send('/device', { install: user(1), name: 'Acme Mouse 5', usb: '1234:5555', kind: 'mouse', can: {} });
+  ok((await pick(1, m.device, 'full'))[0] === 404 && m.layout === undefined, 'a mouse has no shape');
+  ok(/different kinds/.test(await review.act(kenv, form({ action: 'merge', device: a.device, into: m.device }))), 'a keyboard is not merged into a mouse');
+  const [, b] = await kb(6, 'Acme Board 87 v2', '1234:8788');
+  await pick(6, b.device, 'compact');
+  await review.act(kenv, form({ action: 'merge', device: b.device, into: a.device }));
+  ok((await kb(4))[1].layout === 'compact', 'merging moves the picks along');
+  await kb(7, '<b>Evil</b> Board 9', '6666:6666');
+  const html = await review.page(await review.list(kenv), 'me', '').text();
+  ok(html.includes('Tenkeyless (TKL) (votes)') && !html.includes('<b>Evil') && html.includes('Use for everyone right away'), 'the page shows keyboards, with names escaped');
+}
 
 // The review page lets nobody in without a valid Access token.
 const noConfig = await review.accessUser(new Request('https://r/'), {});

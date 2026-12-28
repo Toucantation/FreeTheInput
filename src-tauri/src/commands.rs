@@ -277,6 +277,12 @@ pub async fn lookup_answer(answer: crate::lookup::Answer) -> Result<serde_json::
     crate::lookup::answer(answer).await
 }
 
+/// Sends the shape the user says their keyboard has.
+#[tauri::command]
+pub async fn lookup_layout(install: String, device: u64, shape: String) -> Result<(), String> {
+    crate::lookup::layout(&install, device, &shape).await
+}
+
 /// Photos of this mouse to trace (the sketch service).
 #[tauri::command]
 pub async fn lookup_photos(name: String) -> Result<crate::lookup::Photos, String> {

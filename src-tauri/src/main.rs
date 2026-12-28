@@ -202,6 +202,7 @@ fn main() {
             commands::lookup_available,
             commands::lookup_device,
             commands::lookup_answer,
+            commands::lookup_layout,
             commands::lookup_photos,
             commands::lookup_note,
             commands::third_party_notices,

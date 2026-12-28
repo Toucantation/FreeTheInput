@@ -3,8 +3,9 @@
 //! draft to vote on), takes the user's answer, and finds photos to trace
 //! (the UI traces them, ui/js/autodraw.js). Its address is built in
 //! (FTI_LOOKUP_URL, a repo variable in CI); without one, none of this runs.
+//! For a keyboard it doesn't know, the shape people with it picked.
 //! Sent: the device's name, USB ID and what FreeTheInput can change on it,
-//! the answer and reason, a sketch, the random install ID, and a note when
+//! the answer and reason, a sketch, a keyboard's shape, the random install ID, and a note when
 //! none of the photos was good enough. Nothing else. Photos found and their
 //! addresses are only passed to the UI, never saved (Brave's terms).
 
@@ -139,6 +140,16 @@ pub async fn answer(a: Answer) -> Result<serde_json::Value, String> {
     )
     .await?;
     Ok(safe_state(v))
+}
+
+/// The shape the user says their keyboard has: their vote for its layout.
+pub async fn layout(install: &str, device: u64, shape: &str) -> Result<(), String> {
+    post_json(
+        "/layout",
+        serde_json::json!({ "install": install, "device": device, "shape": shape }),
+    )
+    .await
+    .map(|_| ())
 }
 
 /// Photos of this mouse to trace: for each, its addresses (Brave's copy

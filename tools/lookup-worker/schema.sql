@@ -75,3 +75,20 @@ CREATE TABLE IF NOT EXISTS rate_limits (
   n      INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (bucket, day)
 );
+
+-- Each user's pick of the shape their keyboard has.
+CREATE TABLE IF NOT EXISTS layout_votes (
+  device_id  INTEGER NOT NULL REFERENCES devices(id),
+  install_id TEXT NOT NULL,
+  shape      TEXT NOT NULL CHECK (shape IN ('full','compact','75','65','60')),
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (device_id, install_id)
+);
+
+-- A keyboard's shape as Toucantation set it on the review page: it counts
+-- over any votes.
+CREATE TABLE IF NOT EXISTS keyboard_layouts (
+  device_id INTEGER PRIMARY KEY REFERENCES devices(id),
+  shape     TEXT NOT NULL CHECK (shape IN ('full','compact','75','65','60')),
+  set_at    INTEGER NOT NULL
+);

@@ -3,6 +3,7 @@
 
 import * as api from './api.js';
 import { esc, notesHtml, toast } from './ui.js';
+import { autolayout } from './keyboards.js';
 import { bugIcon, openBugReport, openWelcome } from './dialogs.js';
 import { ROUTINIST_ID, ensureRoutinist, manualDevices, moveReceiverKeys } from './model.js';
 import { devicesView } from './views/devices.js';
@@ -142,6 +143,7 @@ async function rescan(force = false) {
   // when one waits.
   askPlates(ctx, showNextPrompt);
   autodraw(ctx, showNextPrompt, force);
+  autolayout(ctx);
 }
 
 /** Sends the active profile to the devices, at most a few times a second. */
@@ -482,7 +484,10 @@ async function start() {
   // First start: the welcome, then any update's notes, then (once, also
   // after an update) the notice about the sketch service: nothing is sent
   // to it before that.
-  const notice = () => showLookupNotice(ctx, () => autodraw(ctx, showNextPrompt));
+  const notice = () => showLookupNotice(ctx, () => {
+    autodraw(ctx, showNextPrompt);
+    autolayout(ctx);
+  });
   if (!ctx.store.settings.welcomeSeen) openWelcome(ctx, true, () => whatsNew(notice));
   else whatsNew(notice);
   const report = document.getElementById('report-bug');

@@ -222,7 +222,7 @@ impl ManualDevice {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct KeyboardLayout {
-    /// "full" (with a number pad) or "compact".
+    /// "full" (with a number pad), "compact" (without), "75", "65" or "60".
     pub size: String,
     #[serde(default)]
     pub keys: Option<Vec<LayoutKey>>,
@@ -268,7 +268,7 @@ pub const MAX_LAYOUT_KEYS: usize = 300;
 impl KeyboardLayout {
     /// Keeps sizes, positions and labels sensible.
     fn normalize(&mut self) {
-        if self.size != "compact" {
+        if !["compact", "75", "65", "60"].contains(&self.size.as_str()) {
             self.size = "full".into();
         }
         if let Some(keys) = &mut self.keys {
@@ -1067,6 +1067,15 @@ mod tests {
             "compact"
         );
         assert_eq!(store.settings.keyboard_layouts["x"].size, "full");
+        // Every shape the UI offers (keyboard-layout.js SHAPES) is kept.
+        for size in ["full", "compact", "75", "65", "60"] {
+            let mut l = KeyboardLayout {
+                size: size.into(),
+                keys: None,
+            };
+            l.normalize();
+            assert_eq!(l.size, size);
+        }
         let k = &layout.keys.unwrap()[0];
         assert_eq!((k.x, k.y, k.w, k.h), (0.0, 0.0, 0.5, 6.0));
         assert_eq!(k.shape, "key");
