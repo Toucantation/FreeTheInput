@@ -1,12 +1,13 @@
 // @ts-check
 // Home screen: connected devices and the profile grid.
 
-import { ROUTINIST_ID, TILE_COLORS, deviceKey, newProfile, profileArt, recognizedSummary, routinistKeys, shortName, uniqueName } from '../model.js';
-import { HABITS_TIP, batteryBadge, controllerSvg, esc, habitsMark, hoverTip, icon, keyboardSvg, mouseSvg, withFrom } from '../ui.js';
+import { ROUTINIST_ID, TILE_COLORS, desktopProfile, deviceKey, inOrder, newOrder, newProfile, profileArt, recognizedSummary, routinistKeys, shortName, uniqueName } from '../model.js';
+import { HABITS_TIP, habitsMark, batteryBadge, controllerSvg, esc, hoverTip, icon, keyboardSvg, mouseSvg, withFrom } from '../ui.js';
 import { keyboardPreview, layoutKeys } from '../keyboard-layout.js';
 import { FALLBACK, drawingFor, drawingSvg, pickKey, whenLoaded } from '../mouseart.js';
 import { status as lookupStatus } from '../autodraw.js';
 import { plated } from '../plates.js';
+import { draggedOrder, movableCards, stopDrag } from '../carddrag.js';
 
 /**
  * The line at the bottom of a device card: how it's connected and what
@@ -95,7 +96,9 @@ export const devicesView = {
     const active = store.profiles.find((p) => p.id === store.activeProfileId) || store.profiles[0];
 
     const hidden = new Set(store.settings.hiddenDevices || []);
-    const shown = devices.filter((d) => view.showHidden || !hidden.has(deviceKey(d)));
+    const moving = draggedOrder();
+    const visible = devices.filter((d) => view.showHidden || !hidden.has(deviceKey(d)));
+    const shown = moving ? inOrder(visible, moving, (d) => d.id) : inOrder(visible, store.settings.deviceOrder || [], deviceKey);
     const hiddenCount = devices.length - devices.filter((d) => !hidden.has(deviceKey(d))).length;
     const base = `#/profile/${encodeURIComponent(active.id)}`;
 
@@ -108,7 +111,7 @@ export const devicesView = {
       const kind = d.kind === 'mouse' ? 'Mouse' : d.kind === 'keyboard' ? 'Keyboard' : 'Controller';
       const art = d.kind === 'controller' ? controllerSvg({ width: 190 }) : deviceArt(ctx, d, active);
       return `
-        <div class="card device-card ${d.kind === 'keyboard' ? 'wide' : ''}${hidden.has(deviceKey(d)) ? ' is-hidden' : ''}">
+        <div data-card="${esc(d.id)}" class="card device-card ${d.kind === 'keyboard' ? 'wide' : ''}${hidden.has(deviceKey(d)) ? ' is-hidden' : ''}">
           <a class="device-open" href="#/device/${encodeURIComponent(d.id)}" aria-label="${esc(d.name)}: its picture, buttons and details">
             <div class="row between gap-12" style="align-items:flex-start">
               <div class="stack gap-4">
@@ -139,7 +142,7 @@ export const devicesView = {
             ${profileArt(p, esc)}
             ${isActive ? '<span class="badge">Active</span>' : ''}
           </div>
-          <div class="meta"><b>${esc(p.name)}</b><span>${p.linkedGame ? esc(p.linkedGame) : 'No linked game'}</span></div>
+          <div class="meta"><b>${esc(p.name)}</b><span>${p.linkedGame ? esc(p.linkedGame) : desktopProfile(store) === p.id ? 'Desktop' : 'No linked game'}</span></div>
         </a>`;
       })
       .join('');
@@ -150,7 +153,7 @@ export const devicesView = {
           <div class="row wrap gap-16">
             <h1 id="devices-h">Connected Devices</h1>
             <button type="button" class="btn small" data-action="rescan">Refresh</button>
-            <span class="muted">${devices.length} ${devices.length === 1 ? 'device' : 'devices'}</span>
+            <span class="muted">${devices.length} ${devices.length === 1 ? 'device' : 'devices'}${shown.length > 1 ? ' · hold a card to move it' : ''}</span>
             ${hiddenCount ? `<button type="button" class="btn small" data-action="show-hidden">${icon('eye', 16)} ${view.showHidden ? 'Hide' : 'Show'} ${hiddenCount} hidden</button>` : ''}
           </div>
           <div class="row wrap gap-8">
@@ -166,20 +169,29 @@ export const devicesView = {
         <div class="section-head" style="justify-content:flex-start">
           <h2 id="profiles-h" style="font-size:30px">Profiles</h2>
           <button type="button" class="btn primary" data-action="add-profile">${icon('plus', 18)} Add Profile</button>
-          ${hoverTip(`<a class="btn" href="#/profile/${ROUTINIST_ID}/keybinds" aria-label="Edit Habits">Edit ${habitsMark(17)}${routinistKeys(store).length + (store.routinistDpi ? 1 : 0) ? ` · ${routinistKeys(store).length + (store.routinistDpi ? 1 : 0)}` : ''}</a>`, 'habits-tip', HABITS_TIP)}
+          ${hoverTip(`<a class="btn" href="#/profile/${ROUTINIST_ID}/keybinds" aria-label="Edit Habits"><span>Edit ${habitsMark()}${routinistKeys(store).length + (store.routinistDpi ? 1 : 0) ? ` · ${routinistKeys(store).length + (store.routinistDpi ? 1 : 0)}` : ''}</span></a>`, 'habits-tip', HABITS_TIP)}
           <span class="muted">Active: ${esc(active.name)}</span>
         </div>
         <div class="profile-grid">${tiles}</div>
       </section>`;
   },
 
-  mount(_root, ctx) {
+  mount(root, ctx) {
     // The mouse drawings load in the background: show them once they have.
     whenLoaded(() => ctx.rerender());
-    return () => whenLoaded(() => {});
+    const stop = movableCards(root, (ids) => {
+      const keys = ids.flatMap((id) => ctx.devices.filter((d) => d.id === id).map(deviceKey));
+      ctx.store.settings.deviceOrder = newOrder(ctx.store.settings.deviceOrder || [], keys);
+      ctx.commit();
+    }, () => ctx.rerender());
+    return () => {
+      stop();
+      whenLoaded(() => {});
+    };
   },
 
   leave() {
+    stopDrag();
     view.showHidden = false;
   },
 

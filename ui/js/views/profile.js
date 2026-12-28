@@ -3,10 +3,10 @@
 
 import * as api from '../api.js';
 import {
-  ROUTINIST_ID, TILE_COLORS, applyRoutinist, bindingsOf, canCopyAction, clone, describeAction, forgetProfileInMacros, getBinding,
-  dpiStagesText, inputName, profileArt, routinistKeys, shortName, shrinkPicture, uid, uniqueName,
+  ROUTINIST_ID, TILE_COLORS, agoText, applyRoutinist, bindingsOf, desktopProfile, canCopyAction, clone, describeAction, forgetProfileInMacros, getBinding,
+  dpiStagesText, inputName, profileArt, profileCounts, routinistKeys, setActive, shortName, shrinkPicture, uid, uniqueName,
 } from '../model.js';
-import { habitsMark, HABITS_TIP, controllerSvg, esc, hoverTip, icon, infoTip, toast, toggle } from '../ui.js';
+import { bar, habitsMark, HABITS_TIP, controllerSvg, esc, icon, infoTip, toast, toggle } from '../ui.js';
 import { whenLoaded } from '../mouseart.js';
 import { deviceArt } from './devices.js';
 import { colorWheelHtml, hexToHsv, hsvToHex, mountColorWheel, showColor } from '../colorwheel.js';
@@ -114,13 +114,20 @@ const wheel = {
 
 /** Shows a tile color on the profile's pictures while it's being picked. @param {string} hex */
 function previewTile(hex) {
-  document.querySelectorAll('.avatar, .game-art').forEach((el) => {
+  document.querySelectorAll('.avatar').forEach((el) => {
     if (el instanceof HTMLElement) el.style.background = hex;
   });
 }
 
-/** Whether the "Overwrite and apply ‘Habits’?" window is open. */
-let askRoutine = false;
+/** Whether the picture's menu (picture and tile color) is open. */
+let lookOpen = false;
+
+/**
+ * The "Overwrite and apply ${habitsMark()}?" window: which devices' it's about,
+ * or '' while it's closed.
+ * @type {'' | 'all' | import('../model.js').BindKind}
+ */
+let askRoutine = '';
 
 /** What the (i) by ‘Habits’ says. */
 const ROUTINE_TIP = HABITS_TIP;
@@ -182,54 +189,83 @@ function habitColumns(ctx, changes, withFrom = false) {
 }
 
 /**
- * The Habits row: "Apply your ‘Habits’?" with an (i) and Apply,
- * or a way to set one up.
+ * The Habits bars under a device: edit them, apply this device's, apply
+ * every device's.
+ * @param {import('../main.js').Ctx} ctx
+ * @param {import('../model.js').Profile} p
+ * @param {import('../model.js').BindKind} kind
+ * @param {string} id  For the (i).
+ */
+function habitBars(ctx, p, kind, id) {
+  const changes = routineChanges(ctx, p);
+  const edit = `#/profile/${ROUTINIST_ID}/keybinds?device=${kind}`;
+  const head = `<h3 class="row gap-8" style="margin:0 0 8px 4px;align-items:center">${habitsMark()}${infoTip(`habits-tip-${id}`, ROUTINE_TIP)}</h3>`;
+  if (!changes.length) {
+    return `<div class="card habit-rows">${head}${bar({ title: `Set up ${habitsMark()}`, label: 'Set up Habits', sub: 'What you use the same way in every game', icon: 'edit', href: edit })}</div>`;
+  }
+  /**
+   * @param {string} title
+   * @param {typeof changes} list
+   * @param {string} value
+   * @param {string} none  When there's nothing to apply.
+   */
+  const apply = (title, list, value, none) => {
+    const n = list.filter((c) => !c.same && c.ok).length;
+    const sub = n ? `${n} ${n === 1 ? 'change' : 'changes'}` : list.length ? 'Already in this profile' : none;
+    return bar({ title: title.replace('Habits', habitsMark()), label: `${title}: ${sub}`, sub, icon: 'check', action: 'routine-ask', value }).replace('<button ', n ? '<button ' : '<button disabled ');
+  };
+  const mine = changes.filter((c) => c.kind === kind);
+  return `<div class="card habit-rows">
+      ${head}
+      ${bar({ title: `Edit ${habitsMark()}`, label: 'Edit Habits', sub: mine.length ? `${mine.length} set for your ${KIND_NAMES[kind].toLowerCase()}` : `None set for your ${KIND_NAMES[kind].toLowerCase()} yet`, icon: 'edit', href: edit })}
+      ${apply('Apply Habits for this device', mine, kind, `None set for your ${KIND_NAMES[kind].toLowerCase()} yet`)}
+      ${apply('Apply Habits for all devices', changes, 'all', '')}
+    </div>`;
+}
+
+/**
+ * What's in the profile, at a glance.
  * @param {import('../main.js').Ctx} ctx
  * @param {import('../model.js').Profile} p
  */
-function routineCard(ctx, p) {
-  const edit = `#/profile/${ROUTINIST_ID}/keybinds`;
-  const changes = routineChanges(ctx, p);
-  if (!changes.length) {
-    return `<section class="card routine-card" aria-labelledby="routine-h">
-        <div class="stack gap-4 grow">
-          <span class="row gap-8" style="align-items:center"><h2 id="routine-h" style="font-size:18px;margin:0">${habitsMark(22)}</h2>${infoTip('routine-tip', ROUTINE_TIP)}</span>
-          <span class="muted small">Set the buttons and keys you use the same way in every game once, then apply them to any profile instead of starting from scratch.</span>
-        </div>
-        ${hoverTip(`<a class="btn" href="${edit}" aria-label="Set up Habits">Set up ${habitsMark(16)}</a>`, 'habits-btn-tip', HABITS_TIP)}
-      </section>`;
-  }
-  const todo = changes.filter((c) => !c.same && c.ok);
-  return `<section class="card" aria-labelledby="routine-h" style="gap:16px">
-      <div class="routine-card">
-        <div class="stack gap-4 grow">
-          <span class="row gap-8" style="align-items:center"><h2 id="routine-h" style="font-size:18px;margin:0" aria-label="Apply your Habits?">Apply your ${habitsMark(19)}?</h2>${infoTip('routine-tip', ROUTINE_TIP)}</span>
-          ${todo.length ? `<span class="muted small">${changes.length === 1 ? 'Your habit' : `Your ${changes.length} habits`}, by device:</span>` : '<span class="small" style="color:var(--accent)">This profile already has your ‘Habits’.</span>'}
-        </div>
-        <span class="row gap-8 wrap">
-          ${hoverTip(`<a class="btn" href="${edit}" aria-label="Edit Habits">Edit ${habitsMark(16)}</a>`, 'habits-btn-tip', HABITS_TIP)}
-          <button type="button" class="btn primary" data-action="routine-ask" ${todo.length ? '' : 'disabled'}>Apply</button>
-        </span>
-      </div>
-      ${habitColumns(ctx, changes)}
+function overview(ctx, p) {
+  const n = profileCounts(ctx.store, p);
+  const mouse = ctx.devices.find((d) => d.kind === 'mouse');
+  const dpi = p.mouse.dpiStages[p.mouse.activeDpiStage] || p.mouse.dpiStages[0];
+  const habits = routineChanges(ctx, p);
+  const pads = n.controller || ctx.devices.some((d) => d.kind === 'controller');
+  const last = ctx.store.activeProfileId === p.id ? 'Now' : p.lastActive ? agoText(p.lastActive) : 'Not yet';
+  /** @type {[string, string | number, string?][]} */
+  const facts = [
+    ['Mouse buttons changed', n.mouse],
+    ['Keys changed', n.keyboard],
+    ...(pads ? [/** @type {[string, number]} */ (['Controller buttons changed', n.controller])] : []),
+    ['Macros in use', n.macros],
+    ['Last active', last, p.lastActive ? new Date(p.lastActive).toLocaleString() : ''],
+    ...(habits.length ? [/** @type {[string, string]} */ ([`${habitsMark()} in this profile`, `${habits.filter((c) => c.same).length} of ${habits.length}`])] : []),
+    ...(mouse || p.mouse.dpiStages.length ? [/** @type {[string, string]} */ (['Starting DPI', dpi ? dpi.toLocaleString('en-US') : '–'])] : []),
+  ];
+  return `<section class="overview" aria-labelledby="overview-h">
+      <h2 class="eyebrow" id="overview-h">At a glance</h2>
+      <dl>${facts.map(([k, v, tip]) => `<div${tip ? ` title="${esc(tip)}"` : ''}><dd class="${v === 0 || v === 'Not yet' ? 'none' : ''}">${v}</dd><dt>${k}</dt></div>`).join('')}</dl>
     </section>`;
 }
 
 /**
- * "Overwrite and apply ‘Habits’ for this profile? [Yes] [No]",
+ * "Overwrite and apply ${habitsMark()} for this profile? [Yes] [No]",
  * listing what changes.
  * @param {import('../main.js').Ctx} ctx
  * @param {import('../model.js').Profile} p
  */
 function routineConfirm(ctx, p) {
-  const changes = routineChanges(ctx, p);
+  const changes = routineChanges(ctx, p).filter((c) => askRoutine === 'all' || c.kind === askRoutine);
   const todo = changes.filter((c) => !c.same && c.ok);
   const skipped = changes.filter((c) => !c.ok);
 
   return `<div class="modal-backdrop" data-action="routine-no">
       <div class="modal card" role="dialog" aria-modal="true" aria-labelledby="routine-ask-h" data-modal data-action="inside-modal">
         <div class="stack gap-4">
-          <h2 id="routine-ask-h">Overwrite and apply ‘Habits’ for this profile?</h2>
+          <h2 id="routine-ask-h">Overwrite and apply ${habitsMark()} ${askRoutine === 'all' ? 'for all devices' : `for your ${KIND_NAMES[/** @type {import('../model.js').BindKind} */ (askRoutine)].toLowerCase()}`}?</h2>
           <span class="muted small">${todo.length === 1 ? 'This changes in' : `These ${todo.length} change in`} ${esc(p.name)}. Every other button and key stays as it is.</span>
         </div>
         <div class="modal-scroll" data-keep-scroll>${habitColumns(ctx, todo, true)}</div>
@@ -272,11 +308,12 @@ export const profileView = {
     const isActive = ctx.store.activeProfileId === p.id;
     const base = `#/profile/${encodeURIComponent(p.id)}`;
     const onlyOne = ctx.store.profiles.length === 1;
+    const onDesktop = desktopProfile(ctx.store) === p.id;
     const confirming = confirmDelete === p.id;
 
-    let autoText = 'While the game is in front. Otherwise your everyday profile is used: the last non-game profile you picked.';
+    let autoText = 'While the game is in front. Otherwise your desktop profile is used.';
     if (!p.linkedGame) autoText = 'Link a game first.';
-    else if (ctx.info && ctx.info.os === 'linux') autoText = 'While the game is running. Otherwise your everyday profile is used: the last non-game profile you picked.';
+    else if (ctx.info && ctx.info.os === 'linux') autoText = 'While the game is running. Otherwise your desktop profile is used.';
 
     const custom = !TILE_COLORS.includes(p.color);
     const swatches = [...TILE_COLORS, ...(custom ? [p.color] : [])]
@@ -309,6 +346,7 @@ export const profileView = {
               { title: 'Manage Macros', desc: 'Record and assign key sequences', icon: 'macros', href: `macros?device=controller${pid}` },
             ])}
           </div>
+          ${habitBars(ctx, p, 'controller', `${n}`)}
         </section>`;
       }
       const id = `&id=${encodeURIComponent(d.id)}`;
@@ -334,6 +372,7 @@ export const profileView = {
             <h3 style="margin:0 0 8px 4px">Actions</h3>
             ${actionList(base, items)}
           </div>
+          ${habitBars(ctx, p, d.kind === 'mouse' ? 'mouse' : 'keyboard', `${n}`)}
         </section>`;
     };
     // Mice first, then keyboards, each in the order they were found.
@@ -345,7 +384,19 @@ export const profileView = {
       <header class="page-header" style="justify-content:flex-start">
         <div class="row gap-20" style="min-width:0">
           <a class="icon-btn" href="#/devices" aria-label="Back to Devices &amp; Profiles">${icon('back', 22)}</a>
-          <div class="avatar" style="background:${esc(p.color)}">${profileArt(p, esc)}</div>
+          <div class="look">
+            <button type="button" class="avatar" style="background:${esc(p.color)}" data-action="look" aria-haspopup="dialog" aria-expanded="${lookOpen}" aria-label="Change picture and tile color" title="Change picture and tile color">${profileArt(p, esc)}<span class="pencil">${icon('edit', 24)}</span></button>
+            ${lookOpen ? `<div class="look-menu card" role="dialog" aria-label="Picture and tile color">
+              <label class="option bar" for="art-file"><span class="icon-tile">${icon('image', 18)}</span><span class="grow"><span class="title">${p.art ? 'Change picture' : 'Add a picture'}</span></span></label>
+              <input id="art-file" type="file" accept="image/*" class="sr-only" data-change="art-file">
+              ${p.art ? bar({ title: 'Remove picture', icon: 'trash', action: 'remove-art' }) : ''}
+              <div class="field">
+                <span class="label" id="tile-l">Tile color</span>
+                <div class="swatches" role="radiogroup" aria-labelledby="tile-l">${swatches}${addColor}</div>
+              </div>
+              ${wheel.open ? colorWheelHtml(wheel.color, { apply: 'wheel-apply', cancel: 'wheel-cancel', value: 'wheel-value', hex: 'wheel-hex' }) : ''}
+            </div>` : ''}
+          </div>
           <div class="stack gap-4 name-slot">
             <label class="muted" for="profile-name">Edit Profile</label>
             <input id="profile-name" class="title-input name-full" value="${esc(p.name)}" maxlength="40" data-change="rename" autocomplete="off">
@@ -359,55 +410,48 @@ export const profileView = {
       </header>
 
       <div class="card">
-        <div class="row wrap" style="align-items:flex-start;gap:20px 40px">
-          <div class="row gap-20" style="align-items:flex-start;flex:0 1 auto;min-width:0">
-            <div class="game-art" style="background:${esc(p.color)}">${profileArt(p, esc)}</div>
-            <div class="stack gap-8" style="min-width:240px;max-width:460px">
-              <span class="eyebrow">Game</span>
-              <b style="font-size:20px;color:#fff">${p.linkedGame ? esc(p.linkedGame) : 'No game linked'}</b>
-              <span class="muted small" style="word-break:break-all">${p.gamePath ? esc(p.gamePath) : p.linkedGame ? 'Any program with this name' : 'Link a game to switch to this profile while you play it.'}</span>
-              <div class="row wrap gap-8" style="padding-top:4px">
-                <button type="button" class="btn ${p.linkedGame ? '' : 'primary'}" data-action="open-picker">${icon('plus', 16)} ${p.linkedGame ? 'Change game' : 'Link a game'}</button>
-                <label class="btn" for="art-file">Change picture</label>
-                <input id="art-file" type="file" accept="image/*" class="sr-only" data-change="art-file">
-                ${p.art ? '<button type="button" class="btn" data-action="remove-art">Remove picture</button>' : ''}
-                ${p.linkedGame ? '<button type="button" class="btn" data-action="unlink">Unlink</button>' : ''}
+        <div class="profile-top">
+          <section class="game-boxes" aria-labelledby="game-h">
+            <div><div class="game-box">
+              <span class="eyebrow" id="game-h">${onDesktop ? 'Used for' : 'Game'}</span>
+              <b style="font-size:20px;color:#fff;overflow-wrap:anywhere">${p.linkedGame ? esc(p.linkedGame) : onDesktop ? 'Desktop' : 'No game linked'}</b>
+              <span class="muted small" style="overflow-wrap:anywhere">${p.gamePath ? esc(p.gamePath) : p.linkedGame ? 'Any program with this name' : onDesktop ? 'Used whenever none of your linked games is in front.' : 'Link a game to switch to this profile while you play it, or use it for the desktop: whenever none of your linked games is in front.'}</span>
+              <div class="row wrap gap-8">
+                ${p.linkedGame || onDesktop ? '' : '<button type="button" class="btn primary" data-action="use-desktop">Use for desktop</button>'}
+                <button type="button" class="btn" data-action="open-picker">${icon(p.linkedGame ? 'edit' : 'link', 16)} ${p.linkedGame ? 'Change game' : 'Link a game'}</button>
+                ${p.linkedGame ? '<button type="button" class="btn" data-action="unlink">Unlink game</button>' : ''}
               </div>
-            </div>
-          </div>
-          <div class="stack gap-16" style="flex:0 1 auto">
-            <div class="field">
-              <span class="label" id="tile-l">Tile color</span>
-              <div class="swatches" role="radiogroup" aria-labelledby="tile-l">${swatches}${addColor}</div>
-            </div>
-            <div class="row gap-16" style="align-items:center">
-              <div class="stack gap-4" style="max-width:320px">
-                <span class="label" id="auto-l">Switch to this profile automatically</span>
-                <span class="muted small">${autoText}</span>
+            </div></div>
+            <div>
+              <div class="game-box">
+                <div class="split">
+                  <div class="stack gap-4">
+                    <span class="label" id="auto-l">Switch to this profile automatically</span>
+                    <span class="muted small">${autoText}</span>
+                  </div>
+                  ${toggle({ action: 'auto', checked: p.autoSwitch, labelledBy: 'auto-l' })}
+                </div>
               </div>
-              ${toggle({ action: 'auto', checked: p.autoSwitch, labelledBy: 'auto-l' })}
+              ${p.linkedGame ? `<div class="game-box">
+                <div class="stack gap-4">
+                  <span class="label">Macro overlay spot</span>
+                  <span class="muted small">${!ctx.store.settings.gameOverlay
+                    ? 'The macro overlay is off: turn it on in Settings → Games.'
+                    : p.overlayPosition
+                      ? 'This game has its own spot.'
+                      : 'Uses the spot set in Settings until you move it for this game.'}</span>
+                </div>
+                ${api.isDesktop || p.overlayPosition ? `<div class="row wrap gap-8">
+                  ${api.isDesktop ? '<button type="button" class="btn small" data-action="overlay-move">Move overlay</button>' : ''}
+                  ${p.overlayPosition ? '<button type="button" class="btn small" data-action="overlay-default">Use the default spot</button>' : ''}
+                </div>` : ''}
+              </div>` : ''}
             </div>
-            ${p.linkedGame ? `<div class="row gap-16" style="align-items:center">
-              <div class="stack gap-4" style="max-width:320px">
-                <span class="label">Macro overlay spot</span>
-                <span class="muted small">${!ctx.store.settings.gameOverlay
-                  ? 'The macro overlay is off: turn it on in Settings → Games.'
-                  : p.overlayPosition
-                    ? 'This game has its own spot.'
-                    : 'Uses the spot set in Settings until you move it for this game.'}</span>
-              </div>
-              <span class="row wrap gap-8">
-                ${api.isDesktop ? '<button type="button" class="btn small" data-action="overlay-move">Move overlay</button>' : ''}
-                ${p.overlayPosition ? '<button type="button" class="btn small" data-action="overlay-default">Use the default spot</button>' : ''}
-              </span>
-            </div>` : ''}
-          </div>
+          </section>
+          ${overview(ctx, p)}
         </div>
-        ${wheel.open ? colorWheelHtml(wheel.color, { apply: 'wheel-apply', cancel: 'wheel-cancel', value: 'wheel-value', hex: 'wheel-hex' }) : ''}
         ${pickerHtml(ctx)}
       </div>
-
-      ${routineCard(ctx, p)}
 
       ${columns ? `<div class="device-columns">${columns}</div>` : '<div class="empty">No devices connected.</div>'}
       ${askRoutine ? routineConfirm(ctx, p) : ''}`;
@@ -417,7 +461,11 @@ export const profileView = {
   leave() {
     confirmDelete = '';
     wheel.open = false;
-    askRoutine = false;
+    lookOpen = false;
+    askRoutine = '';
+    // Only the profile it was opened in shows the game list.
+    picker.open = false;
+    picker.filter = '';
   },
 
   // The color wheel can be dragged; Esc closes it.
@@ -431,41 +479,65 @@ export const profileView = {
       const onKey = (e) => {
         if (e.key !== 'Escape') return;
         e.preventDefault();
-        askRoutine = false;
+        askRoutine = '';
         ctx.rerender();
       };
       window.addEventListener('keydown', onKey, true);
       return () => window.removeEventListener('keydown', onKey, true);
     }
-    if (!wheel.open) return;
-    const stop = mountColorWheel(root, wheel.color, (c) => previewTile(hsvToHex(c)));
-    /** @param {KeyboardEvent} e */
-    const onEsc = (e) => {
-      if (e.key !== 'Escape') return;
+    if (!lookOpen) return;
+    const stop = wheel.open ? mountColorWheel(root, wheel.color, (c) => previewTile(hsvToHex(c))) : () => {};
+    const close = () => {
+      lookOpen = false;
       wheel.open = false;
       ctx.rerender();
     };
+    /** @param {KeyboardEvent} e */
+    const onEsc = (e) => {
+      if (e.key !== 'Escape') return;
+      if (wheel.open) {
+        wheel.open = false;
+        ctx.rerender();
+        return;
+      }
+      close();
+      const pic = document.querySelector('[data-action="look"]');
+      if (pic instanceof HTMLElement) pic.focus({ preventScroll: true });
+    };
+    // A click anywhere else closes the menu (and does what it was for).
+    /** @param {Event} e */
+    const onClick = (e) => {
+      if (e.target instanceof Element && e.target.isConnected && !e.target.closest('.look')) close();
+    };
     window.addEventListener('keydown', onEsc);
+    document.addEventListener('click', onClick);
     return () => {
       stop();
       window.removeEventListener('keydown', onEsc);
+      document.removeEventListener('click', onClick);
     };
   },
 
   actions: {
-    'routine-ask'(_el, ctx) {
-      askRoutine = true;
+    look(_el, ctx) {
+      lookOpen = !lookOpen;
+      wheel.open = false;
+      ctx.rerender();
+    },
+    'routine-ask'(el, ctx) {
+      askRoutine = /** @type {typeof askRoutine} */ (el.dataset.value || 'all');
       ctx.rerender();
     },
     'routine-no'(_el, ctx) {
-      askRoutine = false;
+      askRoutine = '';
       ctx.rerender();
     },
     async 'routine-yes'(_el, ctx) {
       const p = ctx.profile();
-      askRoutine = false;
+      const only = askRoutine === 'all' || !askRoutine ? undefined : askRoutine;
+      askRoutine = '';
       if (!p) return ctx.rerender();
-      const { copied, skipped } = applyRoutinist(ctx.store, p);
+      const { copied, skipped } = applyRoutinist(ctx.store, p, only);
       await ctx.commit();
       toast(`‘Habits’ applied to ${p.name}${skipped ? ` (${skipped} left out)` : ''}.`);
       return copied;
@@ -551,12 +623,21 @@ export const profileView = {
       if (!name) return toast('Type the program name, like game.exe.', 'error');
       await linkGame(ctx, { name, exe: name, path: '', appId: null, source: 'program' });
     },
+    async 'use-desktop'(_el, ctx) {
+      const p = ctx.profile();
+      if (!p) return;
+      setActive(ctx.store, p.id);
+      await ctx.commit();
+      toast(`${p.name} is your desktop profile now.`);
+    },
     async unlink(_el, ctx) {
       const p = ctx.profile();
       if (!p) return;
       p.linkedGame = null;
       p.gamePath = null;
       p.autoSwitch = false;
+      // The picture goes with it, also one the user added.
+      p.art = null;
       await ctx.commit();
     },
     async 'remove-art'(_el, ctx) {
@@ -615,7 +696,7 @@ export const profileView = {
     async activate(_el, ctx) {
       const p = ctx.profile();
       if (!p) return;
-      ctx.store.activeProfileId = p.id;
+      setActive(ctx.store, p.id);
       await ctx.commit();
     },
     async duplicate(_el, ctx) {
@@ -623,6 +704,7 @@ export const profileView = {
       if (!p) return;
       const copy = clone(p);
       copy.id = uid('p');
+      copy.lastActive = null;
       copy.name = uniqueName(
         ctx.store.profiles.map((x) => x.name),
         `${p.name} copy`,
@@ -688,6 +770,8 @@ async function linkGame(ctx, g) {
   const p = ctx.profile();
   if (!p) return;
   picker.open = false;
+  // Another game's picture doesn't stay on this one.
+  if (p.linkedGame) p.art = null;
   p.linkedGame = g.source === 'steam' ? g.name : g.exe || g.name;
   p.gamePath = g.path || null;
   p.autoSwitch = true;
@@ -698,13 +782,18 @@ async function linkGame(ctx, g) {
     );
   }
   const id = p.id;
+  const linked = p.linkedGame;
   await ctx.commit();
   try {
     const art = await api.gameArt(g.appId, g.path || null);
     // Saving replaced the profile objects: find this one again.
     const fresh = ctx.store.profiles.find((x) => x.id === id);
     if (art && fresh) {
-      fresh.art = await shrinkPicture(art);
+      const picture = await shrinkPicture(art);
+      const now = ctx.store.profiles.find((x) => x.id === id);
+      // Unlinked again, or linked to another game, meanwhile.
+      if (!now || now.linkedGame !== linked) return;
+      now.art = picture;
       await ctx.commit();
     } else if (g.source === 'steam') {
       toast("Steam hasn't saved a picture for this game yet. Use Change picture to pick one.");

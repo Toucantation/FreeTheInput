@@ -62,6 +62,9 @@ pub struct Device {
     pub supports_macros: bool,
     /// G-keys (keyboards) that FreeTheInput can read, e.g. 9 on a G915 X.
     pub gkeys: u8,
+    /// Its G-keys send numbers (set up in G HUB) instead of F13–F21.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub gkeys_numbered: bool,
     /// The last battery reading, for wireless devices that report one.
     pub battery: Option<BatteryInfo>,
     /// True for the pretend demo devices.
@@ -174,6 +177,7 @@ pub fn scan(settings: &AppSettings, state: &SourceState, force: bool) -> DeviceS
     let mut asleep_ids: Vec<u16> = Vec::new();
     if settings.logitech_enabled {
         let (found, detail) = logitech::scan(&state.logitech, force);
+        logitech::check_gkey_mode(&found);
         direct_ids.extend(found.iter().map(|f| f.product_id));
         let mut sleeping = Vec::new();
         if let Ok(c) = state.logitech.lock() {
@@ -319,19 +323,22 @@ pub fn apply(
         .cloned()
         .collect();
     let mut capturing = false;
-    // G915 X G-keys type F13–F21 until G HUB sets them up.
-    let mut gkey_fkeys = false;
+    // Logitech G-keys type F13–F21 (a G915 X's until G HUB sets them up).
+    // How many G-keys may (0: none are read as G-keys).
+    let mut gkey_fkeys = 0;
     if settings.logitech_enabled {
         let found = state.logitech.lock().map(|c| c.found()).unwrap_or_default();
         let gkeys_changed = keyboard_codes.iter().any(|c| is_gkey(c));
         logitech::set_gkey_table(&settings.gkey_ids);
-        gkey_fkeys = settings.gkeys_as_fkeys
-            && found.iter().any(|f| {
-                f.gkeys
-                    .is_some_and(|g| g.kind == logitech::GkeyKind::KeyIds)
-            });
+        if !settings.gkeys_off {
+            let most = found.iter().filter_map(|f| f.gkeys).map(|g| g.count).max();
+            gkey_fkeys = most.unwrap_or(0);
+        }
         log.extend(logitech::apply_gkeys(&found, gkeys_changed));
-        log.extend(logitech::gkeys_type_fkeys(&found, gkey_fkeys));
+        log.extend(logitech::gkeys_type_fkeys(
+            &found,
+            settings.gkeys_as_fkeys && !settings.gkeys_off,
+        ));
         let m = &profile.mouse;
         let host = logitech::HostRequest {
             takeover: settings.logitech_dpi_takeover,
@@ -387,7 +394,7 @@ pub fn apply(
     kbhook::set_gkey_fkeys(gkey_fkeys);
     let ordinary: HashSet<String> = keyboard_codes
         .into_iter()
-        .filter(|c| gkey_fkeys || !is_gkey(c))
+        .filter(|c| gkey_fkeys > 0 || !is_gkey(c))
         .collect();
     if let Some(note) = kbhook::set_remapped(ordinary) {
         log.push(format!("Keyboard: {note}"));
@@ -472,6 +479,7 @@ fn input_device(d: &inputs::InputDevice) -> Device {
         supports_buttons: keyboard && cfg!(windows),
         supports_macros: keyboard && cfg!(windows),
         gkeys: 0,
+        gkeys_numbered: false,
         battery: None,
         simulated: false,
         source: "hid".into(),
@@ -502,8 +510,9 @@ fn input_device(d: &inputs::InputDevice) -> Device {
 fn logitech_device(f: &logitech::Found) -> Device {
     let dpi = f.dpi.as_ref();
     let simple = !f.controlled();
-    // Keyboard keys can be changed on any keyboard (Windows).
-    let any_keyboard = simple && f.is_keyboard() && cfg!(windows);
+    // Keyboard keys can be changed on any keyboard (Windows), one with
+    // G-keys too.
+    let any_keyboard = f.is_keyboard() && cfg!(windows);
     Device {
         id: format!("logitech-{:04x}-{}", f.product_id, f.slot),
         kind: if f.is_keyboard() {
@@ -540,6 +549,7 @@ fn logitech_device(f: &logitech::Found) -> Device {
         supports_buttons: f.buttons.is_some() || any_keyboard,
         supports_macros: f.buttons.is_some() || any_keyboard,
         gkeys: f.gkeys.map(|g| g.count).unwrap_or(0),
+        gkeys_numbered: logitech::gkeys_numbered(&f.key()),
         battery: logitech::battery_of(&f.key()).map(|b| BatteryInfo {
             percent: b.percent,
             charging: b.charging,
@@ -598,6 +608,7 @@ pub fn demo_mouse() -> Device {
         supports_buttons: true,
         supports_macros: true,
         gkeys: 0,
+        gkeys_numbered: false,
         battery: None,
         simulated: true,
         source: "demo".into(),
@@ -625,6 +636,7 @@ pub fn demo_keyboard() -> Device {
         supports_buttons: true,
         supports_macros: true,
         gkeys: 0,
+        gkeys_numbered: false,
         battery: None,
         simulated: true,
         source: "demo".into(),

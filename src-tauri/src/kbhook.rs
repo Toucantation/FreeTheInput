@@ -9,7 +9,7 @@
 //! Linux: not yet (it needs exclusive access to the keyboard device).
 
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{OnceLock, RwLock};
 
 /// Physical keys (KeyboardEvent.code) the active profile changes.
@@ -32,29 +32,74 @@ const GKEY_FKEYS: [(&str, &str); 9] = [
     ("F21", "G9"),
 ];
 
-static GKEY_FKEYS_ON: AtomicBool = AtomicBool::new(false);
+static GKEY_COUNT: AtomicU8 = AtomicU8::new(0);
 
-/// While on, F13–F21 count as G1–G9: a changed G-key is handled when its
-/// F-key comes in, and an unchanged one still types its F-key. On while a
-/// keyboard whose G-keys may type F13–F21 (G915 X) is connected.
-pub fn set_gkey_fkeys(on: bool) {
-    GKEY_FKEYS_ON.store(on, Ordering::SeqCst);
+/// How many of F13–F21 count as G-keys: a changed G-key is handled when its
+/// F-key comes in, and an unchanged one does nothing (no program sees an
+/// F13 the keyboard has no key for). As many as the connected Logitech
+/// keyboard has; 0 leaves them alone.
+pub fn set_gkey_fkeys(count: u8) {
+    GKEY_COUNT.store(count, Ordering::SeqCst);
+    #[cfg(windows)]
+    if count > 0 {
+        let _ = win::install();
+    }
 }
 
-/// Whether F13–F21 count as G1–G9 now.
-pub fn gkey_fkeys() -> bool {
-    GKEY_FKEYS_ON.load(Ordering::SeqCst)
+/// The F-keys that count as G-keys now, with their names.
+fn gkey_fkeys() -> &'static [(&'static str, &'static str)] {
+    let n = GKEY_COUNT.load(Ordering::Relaxed) as usize;
+    &GKEY_FKEYS[..n.min(GKEY_FKEYS.len())]
+}
+
+static MACRO_KEYS_ON: AtomicBool = AtomicBool::new(false);
+
+/// While on (a BlackWidow whose M1–M5 FreeTheInput switched on is
+/// connected, razer.rs), an unchanged M-key does nothing instead of typing
+/// F13–F17: as before it was switched on.
+pub fn set_macro_keys(on: bool) {
+    MACRO_KEYS_ON.store(on, Ordering::SeqCst);
+    #[cfg(windows)]
+    if on {
+        let _ = win::install();
+    }
+}
+
+/// Whether a key (after [`counts_as`]) is a keyboard's own G- or M-key,
+/// which only does what a profile gives it.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn own_key(name: &str) -> bool {
+    gkey_fkeys().iter().any(|(_, g)| *g == name)
+        || (MACRO_KEYS_ON.load(Ordering::Relaxed)
+            && crate::razer::MACRO_KEYS.iter().any(|(f, _)| *f == name))
 }
 
 /// The key a physical key counts as: G1–G9 for F13–F21 while that's on.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn counts_as(code: &'static str) -> &'static str {
-    if GKEY_FKEYS_ON.load(Ordering::Relaxed) {
-        if let Some((_, g)) = GKEY_FKEYS.iter().find(|(f, _)| *f == code) {
-            return g;
-        }
+    gkey_fkeys()
+        .iter()
+        .find(|(f, _)| *f == code)
+        .map_or(code, |(_, g)| g)
+}
+
+type OnKey = Box<dyn Fn(&str, bool) + Send + Sync>;
+
+/// Told when a changed key, or a G- or M-key, goes down or up (its id, see [`input_id`]).
+static ON_KEY: OnceLock<OnKey> = OnceLock::new();
+
+/// A changed key is swallowed, so FreeTheInput's own window never sees it
+/// either: this is how Map Keybinds hears it was pressed. Keys that aren't
+/// changed, or a G- or M-key, are never told.
+pub fn set_on_key(f: OnKey) {
+    let _ = ON_KEY.set(f);
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn tell(id: &str, down: bool) {
+    if let Some(f) = ON_KEY.get() {
+        f(id, down);
     }
-    code
 }
 
 /// The id the action engine uses for a keyboard key.
@@ -116,7 +161,7 @@ mod win {
     use std::sync::{Mutex, OnceLock};
     use std::thread;
 
-    use super::{counts_as, input_id, remapped};
+    use super::{counts_as, input_id, own_key, remapped, tell};
     use crate::actions;
     use crate::inject::SIGNATURE;
     use crate::keys;
@@ -164,6 +209,9 @@ mod win {
                     let id = input_id(code);
                     if down {
                         if held.insert(code) {
+                            // First, so the window knows before the keys the
+                            // action types get there.
+                            tell(&id, true);
                             actions::button("keyboard", &id, true);
                         } else {
                             // The key is being held: Windows repeats it.
@@ -171,6 +219,7 @@ mod win {
                         }
                     } else {
                         held.remove(code);
+                        tell(&id, false);
                         actions::button("keyboard", &id, false);
                     }
                 }
@@ -190,7 +239,8 @@ mod win {
                     // F13–F21 may really be G-keys (G915 X out of the box).
                     let name = counts_as(name);
                     let changed = remapped().read().map(|r| r.contains(name)).unwrap_or(false);
-                    if changed {
+                    // Told to the window too, so Map Keybinds can pick it.
+                    if changed || own_key(name) {
                         let down = wparam == WM_KEYDOWN || wparam == WM_SYSKEYDOWN;
                         if let Ok(q) = queue().lock() {
                             let _ = q.send((name, down));
@@ -248,13 +298,25 @@ mod tests {
 
     #[test]
     fn f13_to_f21_count_as_gkeys_only_when_on() {
-        set_gkey_fkeys(false);
+        set_gkey_fkeys(0);
         assert_eq!(counts_as("F13"), "F13");
-        set_gkey_fkeys(true);
+        set_gkey_fkeys(9);
         assert_eq!(counts_as("F13"), "G1");
         assert_eq!(counts_as("F21"), "G9");
         assert_eq!(counts_as("F22"), "F22");
         assert_eq!(counts_as("KeyA"), "KeyA");
-        set_gkey_fkeys(false);
+        // Without anything assigned they do nothing; other keys work.
+        assert!(own_key("G1") && own_key("G9"));
+        assert!(!own_key("F22") && !own_key("KeyA"));
+        // A keyboard with five G-keys: F18 isn't one of them.
+        set_gkey_fkeys(5);
+        assert_eq!((counts_as("F17"), counts_as("F18")), ("G5", "F18"));
+        assert!(!own_key("G6"));
+        set_gkey_fkeys(0);
+        assert!(!own_key("G1"));
+        set_macro_keys(true);
+        assert!(own_key("F13") && own_key("F17") && !own_key("F18"));
+        set_macro_keys(false);
+        assert!(!own_key("F13"));
     }
 }

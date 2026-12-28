@@ -146,6 +146,12 @@ pub fn notify_test(app: tauri::AppHandle) -> Result<(), String> {
     crate::notify::test(&app)
 }
 
+/// Map Keybinds → Mouse is open (or no longer): buttons only pick themselves.
+#[tauri::command]
+pub fn pick_buttons(on: bool) {
+    crate::mousehook::set_picking(on);
+}
+
 /// Starts setting up G-keys (Map Keybinds): each G-key pressed from now on
 /// is recorded, and does nothing else.
 #[tauri::command]
@@ -275,6 +281,12 @@ pub async fn lookup_device(device: crate::lookup::DeviceInfo) -> Result<serde_js
 #[tauri::command]
 pub async fn lookup_answer(answer: crate::lookup::Answer) -> Result<serde_json::Value, String> {
     crate::lookup::answer(answer).await
+}
+
+/// Sends the shape the user says their keyboard has.
+#[tauri::command]
+pub async fn lookup_layout(install: String, device: u64, shape: String) -> Result<(), String> {
+    crate::lookup::layout(&install, device, &shape).await
 }
 
 /// Photos of this mouse to trace (the sketch service).

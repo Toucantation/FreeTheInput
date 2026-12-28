@@ -69,6 +69,7 @@
  * @property {boolean} autoSwitch
  * @property {string|null} [gamePath]  The game's folder (Steam) or program path.
  * @property {string|null} [art]  The profile's picture as a data: URL.
+ * @property {number|null} [lastActive]  When another profile took over from it (ms).
  * @property {string} color
  * @property {MouseSettings} mouse
  * @property {KeyboardSettings} keyboard
@@ -82,13 +83,16 @@
  * @property {boolean} demoDevices
  * @property {boolean} logitechEnabled
  * @property {boolean} logitechDpiTakeover  Let FreeTheInput set DPI and polling rate on Logitech mice.
+ * @property {string} [desktopProfile]  The profile for when no linked game is in front (its id); '' until one is picked.
  * @property {boolean} autoAddGames  Add a profile when a Steam game starts that has none.
  * @property {boolean} closeToTray  Closing the window keeps FreeTheInput running in the tray.
  * @property {boolean} startWithComputer  Start in the tray when you log in.
  * @property {boolean} notifyProfileChange  Show a notification when the active profile changes.
  * @property {{x: number, y: number} | null} [overlayPosition]  Where the overlay sits, as a share (0–1) of the room on the screen; null: top-right corner.
  * @property {boolean} [gameOverlay]  While a game is played, show its profile's macro buttons and names in a corner of the screen.
- * @property {boolean} gkeysAsFkeys  Read F13–F21 as G1–G9 while a Logitech keyboard with G-keys is connected.
+ * @property {boolean} [gkeysOff]  Leave F13–F21 alone. Otherwise they're G1–G9 while a Logitech keyboard with G-keys is connected.
+ * @property {boolean} gkeysAsFkeys  A keyboard whose G-keys were set up in G HUB may be switched back to F13–F21 (the user said so).
+ * @property {boolean} [gkeysAsked]  The question about that was answered.
  * @property {boolean} [alwaysDpi]  Always use alwaysDpiValue on mice, in every profile (DPI stages and DPI buttons are left out; sniper still works).
  * @property {number} [alwaysDpiValue]  The DPI used while alwaysDpi is on.
  * @property {boolean} [checkUpdates]  Look for a newer version at start and once a day (builds that can update).
@@ -103,6 +107,7 @@
  * @property {{id: string, kind: 'mouse'|'keyboard'|'controller', name: string}[]} [manualDevices]  Devices added by hand because they weren't found.
  * @property {Record<string, number>} [sidePlates]  Mice whose side plate comes off, by name: how many buttons the one that's on has (plates.js).
  * @property {string[]} [hiddenDevices]  Devices hidden from the Devices page, by deviceKey.
+ * @property {string[]} [deviceOrder]  The order of the cards on the Devices page, by deviceKey; others come after.
  * @property {Record<string, string>} [foundDrawings]  Drawings FreeTheInput made by itself from a photo found online, by pickKey.
  * @property {boolean} [lookupOnline]  Find pictures of new mice online (on unless turned off).
  * @property {Record<string, SketchPrompt>} [sketchPrompts]  Mice without a drawing (pickKey), as the sketch service knows them (autodraw.js).
@@ -139,6 +144,7 @@
  * @property {boolean} supportsButtons
  * @property {boolean} supportsMacros
  * @property {number} [gkeys]  G-keys FreeTheInput can read (keyboards), e.g. 9 on a G915 X.
+ * @property {boolean} [gkeysNumbered]  Its G-keys send numbers (set up in G HUB) instead of F13–F21.
  * @property {{code: string, label: string}[]} [extraKeys]  Keys beyond the usual ones that type a key of their own (a Razer BlackWidow's M1–M5 type F13–F17), drawn in Map Keybinds.
  * @property {{percent: number|null, charging: boolean, full: boolean, powered?: boolean} | null} [battery]  Last battery reading (wireless devices).
  * @property {boolean} simulated
@@ -172,6 +178,43 @@ export function isBasic(d) {
  */
 export function deviceKey(d) {
   return (d.usbId || (d.receiverId ? `${d.receiverId} ${d.name || ''}`.trim().slice(0, 200) : d.id)).toLowerCase();
+}
+
+/**
+ * `items` in a saved order; ones it doesn't mention come last, as they were.
+ * @template T
+ * @param {T[]} items
+ * @param {string[]} order
+ * @param {(item: T) => string} keyOf
+ */
+export function inOrder(items, order, keyOf) {
+  const at = (/** @type {T} */ x) => {
+    const i = order.indexOf(keyOf(x));
+    return i < 0 ? order.length : i;
+  };
+  return [...items].sort((a, b) => at(a) - at(b));
+}
+
+/**
+ * The saved order after the cards shown were moved to `keys`. Devices that
+ * aren't there now (unplugged, hidden) keep their places.
+ * @param {string[]} order
+ * @param {string[]} keys
+ */
+export function newOrder(order, keys) {
+  const now = [...new Set(keys)];
+  const all = [...order, ...now.filter((k) => !order.includes(k))];
+  let i = 0;
+  return all.map((k) => (now.includes(k) ? now[i++] : k));
+}
+
+/** What a connected keyboard calls keys of its own, by code (a Razer BlackWidow's M1 types F13). @type {Map<string, string>} */
+const ownLabels = new Map();
+
+/** Learns the names of the connected keyboards' own keys, for codeLabel(). @param {Device[]} devices */
+export function nameOwnKeys(devices) {
+  ownLabels.clear();
+  for (const d of devices) for (const k of d.extraKeys || []) ownLabels.set(k.code, k.label);
 }
 
 /**
@@ -347,7 +390,7 @@ export function newMacro(name) {
 
 /** @returns {AppSettings} */
 export function defaultSettings() {
-  return { demoDevices: true, logitechEnabled: true, logitechDpiTakeover: true, autoAddGames: true, closeToTray: true, startWithComputer: false, notifyProfileChange: true, gameOverlay: false, overlayPosition: null, gkeyIds: [], gkeysAsFkeys: false, alwaysDpi: false, alwaysDpiValue: 800, checkUpdates: true, installUpdates: false, tester: false, testChannel: null, welcomeSeen: false, keyboardLayout: null, keyboardLayouts: {}, mouseModels: {}, mouseDrawings: {}, foundDrawings: {}, lookupOnline: true, sketchPrompts: {}, installId: '', lookupNoticeSeen: false, sidePlates: {}, manualDevices: [], hiddenDevices: [] };
+  return { demoDevices: true, logitechEnabled: true, logitechDpiTakeover: true, autoAddGames: true, closeToTray: true, startWithComputer: false, notifyProfileChange: true, gameOverlay: false, overlayPosition: null, gkeyIds: [], gkeysAsFkeys: false, gkeysOff: false, gkeysAsked: false, alwaysDpi: false, alwaysDpiValue: 800, checkUpdates: true, installUpdates: false, tester: false, testChannel: null, welcomeSeen: false, keyboardLayout: null, keyboardLayouts: {}, mouseModels: {}, mouseDrawings: {}, foundDrawings: {}, lookupOnline: true, sketchPrompts: {}, installId: '', lookupNoticeSeen: false, sidePlates: {}, manualDevices: [], hiddenDevices: [], deviceOrder: [], desktopProfile: '' };
 }
 
 /** @returns {Store} */
@@ -592,6 +635,8 @@ export function describeAction(action, store, profile) {
  * @param {string} code
  */
 export function codeLabel(code) {
+  const own = ownLabels.get(code);
+  if (own) return own;
   if (/^Key[A-Z]$/.test(code)) return code.slice(3);
   if (/^Digit\d$/.test(code)) return code.slice(5);
   if (/^Numpad\d$/.test(code)) return `Num ${code.slice(6)}`;
@@ -826,6 +871,73 @@ export function routinistKeys(store) {
 }
 
 /**
+ * What's changed in a profile: how many buttons and keys on each kind of
+ * device, and how many different macros they play.
+ * @param {Store} store
+ * @param {Profile} p
+ */
+export function profileCounts(store, p) {
+  const changed = { mouse: 0, keyboard: 0, controller: 0 };
+  const macros = new Set();
+  for (const kind of BIND_KINDS) {
+    for (const b of bindingsOf(p, kind)) {
+      if (b.action.type === 'default') continue;
+      changed[kind]++;
+      for (const id of macroIds(b.action)) if (findMacro(store, p, id)) macros.add(id);
+    }
+  }
+  return { ...changed, macros: macros.size };
+}
+
+/**
+ * Switches to a profile, and notes when the one before was last in use.
+ * @param {Store} store
+ * @param {string} id
+ */
+export function setActive(store, id) {
+  const was = store.profiles.find((x) => x.id === store.activeProfileId);
+  if (was && was.id !== id) was.lastActive = Date.now();
+  store.activeProfileId = id;
+  const p = store.profiles.find((x) => x.id === id);
+  if (p && !isGameProfile(p)) store.settings.desktopProfile = id;
+}
+
+/** Whether a profile is switched to by itself (as switcher.rs is_game). @param {Profile} p */
+const isGameProfile = (p) => p.autoSwitch && !!(p.linkedGame || p.gamePath);
+
+/**
+ * The profile used while no linked game is in front: the last one picked
+ * that isn't a game's, or the first (as switcher.rs decides).
+ * @param {Store} store
+ * @returns {string} Its id, or ''.
+ */
+export function desktopProfile(store) {
+  const plain = store.profiles.filter((p) => !isGameProfile(p));
+  const p = plain.find((x) => x.id === store.settings.desktopProfile) || plain.find((x) => x.id === store.activeProfileId) || plain[0];
+  return p ? p.id : '';
+}
+
+/**
+ * When something was, in a few words: "Just now", "5 minutes ago",
+ * "Yesterday", "Dec 3".
+ * @param {number} at  Milliseconds.
+ * @param {number} [now]
+ */
+export function agoText(at, now = Date.now()) {
+  const min = Math.floor((now - at) / 60000);
+  const some = (/** @type {number} */ n, /** @type {string} */ unit) => `${n} ${unit}${n === 1 ? '' : 's'} ago`;
+  if (min < 1) return 'Just now';
+  if (min < 60) return some(min, 'minute');
+  if (min < 24 * 60) return some(Math.floor(min / 60), 'hour');
+  const day = (/** @type {number} */ t) => new Date(t).setHours(0, 0, 0, 0);
+  const days = Math.round((day(now) - day(at)) / 86400000);
+  if (days <= 1) return 'Yesterday';
+  if (days < 7) return some(days, 'day');
+  const d = new Date(at);
+  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', ...(d.getFullYear() === new Date(now).getFullYear() ? {} : { year: 'numeric' }) });
+}
+
+/**
  * A button's or key's name, e.g. "Side button (forward)", "Key Caps Lock",
  * "Controller A".
  * @param {BindKind} kind
@@ -915,19 +1027,21 @@ export function copyBinding(store, from, to, kind, binding) {
  * stays as it is.
  * @param {Store} store
  * @param {Profile} profile
+ * @param {BindKind} [only]  Just this kind of device's.
  * @returns {{copied: number, skipped: number}}
  */
-export function applyRoutinist(store, profile) {
+export function applyRoutinist(store, profile, only) {
   const r = store.routinist;
   let copied = 0;
   let skipped = 0;
   if (!r) return { copied, skipped };
-  if (store.routinistDpi) {
+  if (store.routinistDpi && (!only || only === 'mouse')) {
     profile.mouse.dpiStages = [...r.mouse.dpiStages];
     profile.mouse.activeDpiStage = Math.min(r.mouse.activeDpiStage, r.mouse.dpiStages.length - 1);
     copied++;
   }
   for (const { kind, binding } of routinistKeys(store)) {
+    if (only && kind !== only) continue;
     if (copyBinding(store, r, profile, kind, binding)) copied++;
     else skipped++;
   }
@@ -978,6 +1092,12 @@ export function moveReceiverKeys(s, devices) {
     if (i >= 0 && s.hiddenDevices) {
       s.hiddenDevices.splice(i, 1);
       if (!s.hiddenDevices.includes(key)) s.hiddenDevices.push(key);
+      moved = true;
+    }
+    const at = (s.deviceOrder || []).indexOf(old);
+    if (at >= 0 && s.deviceOrder) {
+      if (s.deviceOrder.includes(key)) s.deviceOrder.splice(at, 1);
+      else s.deviceOrder[at] = key;
       moved = true;
     }
   }

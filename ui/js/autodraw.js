@@ -128,7 +128,7 @@ export async function serviceBuiltIn() {
  * not from the PC or the person).
  * @param {Ctx} ctx
  */
-function installId(ctx) {
+export function installId(ctx) {
   const s = ctx.store.settings;
   if (!s.installId) s.installId = crypto.randomUUID();
   return s.installId;

@@ -81,6 +81,7 @@ const BAR_ICONS = [
   [/(edit|change|set up|pick its|set it|place|tick|untick|only this)/, 'edit'],
   [/(report)/, 'info'],
   [/(github|source)/, 'branch'],
+  [/(use for desktop)/, 'check'],
   [/(license|welcome|explain|what does|tester code|show )/, 'info'],
   [/(done|save|got it|^yes$|apply|unlock|use this|add it|ok$|set as active|this one|switch|update|^link$)/, 'check'],
 ];
@@ -237,16 +238,16 @@ export function hoverTip(trigger, id, text) {
 }
 
 /**
- * The Habits wordmark (assets/habits.svg), used wherever Habits is named
- * on a button or as a title.
- * @param {number} [height]  in pixels
+ * The Habits wordmark: the words' own letters around the shaky, yellow-green
+ * "i", so it's the same font, weight and size as what's around it. Used
+ * wherever Habits is named.
  */
-export function habitsMark(height = 18) {
-  return `<img class="habits-mark" src="assets/habits.svg" alt="Habits" style="height:${height}px">`;
+export function habitsMark() {
+  return '<span class="habits-mark" role="img" aria-label="Habits">Hab<svg viewBox="0 0 300 760" aria-hidden="true"><path d="M150 236V342L78 446L222 548L150 652V760M150 14V146"/></svg>ts</span>';
 }
 
 /** What ‘Habits’ are for, shown on hover wherever they're offered. */
-export const HABITS_TIP = 'Your <b>‘Habits’</b> are the buttons and keys you set the same way in every game, like Mouse 8 → F24. Set them once, then use <b>Apply</b> on any profile\'s page to copy just these into it. Nothing else in that profile changes, and a new profile doesn\'t have to start from scratch.';
+export const HABITS_TIP = 'Your <b>' + habitsMark() + '</b> are the buttons and keys you set the same way in every game, like Mouse 8 → F24. Set them once, then use <b>Apply</b> on any profile\'s page to copy just these into it. Nothing else in that profile changes, and a new profile doesn\'t have to start from scratch.';
 
 /**
  * A row of connected options where one is selected.

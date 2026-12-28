@@ -769,15 +769,71 @@ fn fkey_keyboards() -> &'static Mutex<BTreeSet<String>> {
     S.get_or_init(|| Mutex::new(BTreeSet::new()))
 }
 
-/// With "Read F13–F21 as G-keys" on: makes G915 X-style keyboards (0x1B05)
+/// Keyboards whose key customization is on (their G-keys send numbers), or
+/// known to be off, by key.
+fn gkey_modes() -> &'static Mutex<HashMap<String, bool>> {
+    static M: OnceLock<Mutex<HashMap<String, bool>>> = OnceLock::new();
+    M.get_or_init(Mutex::default)
+}
+
+fn set_gkey_mode(key: &str, numbered: bool) {
+    if let Ok(mut m) = gkey_modes().lock() {
+        m.insert(key.to_string(), numbered);
+    }
+}
+
+/// Whether a keyboard's G-keys send numbers instead of F13–F21, as last read.
+pub fn gkeys_numbered(key: &str) -> bool {
+    gkey_modes()
+        .lock()
+        .is_ok_and(|m| m.get(key).copied().unwrap_or(false))
+}
+
+/// Whether FreeTheInput keeps keyboards typing F13–F21 (the user said so).
+static KEEP_FKEYS: AtomicBool = AtomicBool::new(false);
+
+/// Asks each G915 X-style keyboard (0x1B05), once, whether its G-keys send
+/// numbers. Only reads.
+pub fn check_gkey_mode(found: &[Found]) {
+    for f in found {
+        let Some(GkeyCaps {
+            index,
+            kind: GkeyKind::KeyIds,
+            ..
+        }) = f.gkeys
+        else {
+            continue;
+        };
+        let key = f.key();
+        if gkey_modes().lock().is_ok_and(|m| m.contains_key(&key)) {
+            continue;
+        }
+        let Ok(api) = api() else { return };
+        let Ok(d) = api.open_path(&f.path) else {
+            continue;
+        };
+        let mut t = HidTransport(d);
+        let mut dev = HidppDevice {
+            transport: &mut t,
+            index: f.slot,
+            timeout: APPLY_TIMEOUT,
+        };
+        if let Ok((now, at_power_up)) = dev.key_customization(index) {
+            set_gkey_mode(&key, now || at_power_up);
+        }
+    }
+}
+
+/// When the user said yes: makes G915 X-style keyboards (0x1B05)
 /// type F13–F21 with their G-keys, now and after every power-up, by
 /// switching their key customization off. With it on, the keyboard hands
 /// out G-key numbers that can change at each power-up; F13–F21 never
 /// change. Each keyboard is checked once (again after a wake), and only
-/// written when customization is on. Nothing is done with the setting off:
-/// the G-keys are left as they are.
+/// written when customization is on. Without a yes the keyboard is left as
+/// it is.
 pub fn gkeys_type_fkeys(found: &[Found], wanted: bool) -> Vec<String> {
     let mut lines = Vec::new();
+    KEEP_FKEYS.store(wanted, Ordering::SeqCst);
     if !wanted {
         return lines;
     }
@@ -813,6 +869,7 @@ pub fn gkeys_type_fkeys(found: &[Found], wanted: bool) -> Vec<String> {
             });
         match result {
             Ok(switched) => {
+                set_gkey_mode(&key, false);
                 if let Ok(mut s) = fkey_keyboards().lock() {
                     s.insert(key);
                 }
@@ -1034,17 +1091,20 @@ fn spawn_gkey_listener(
                                 note_gkey_report(&r, kind);
                             }
                             // Fn+1 on a G915 X switches key customization
-                            // back on (event 6, bit 0). With F13–F21 read as
-                            // G-keys, it's switched off again, or the G-keys
-                            // would stop typing F13–F21.
+                            // on or off (event 6, bit 0). When FreeTheInput
+                            // keeps it off, it's switched off again, or the
+                            // G-keys would stop typing F13–F21.
                             if kind == GkeyKind::KeyIds
                                 && r.len() > 4
                                 && r[1] == slot
                                 && r[2] == index
                                 && r[3] == 0x60
-                                && r[4] & 0x01 != 0
-                                && crate::kbhook::gkey_fkeys()
                             {
+                                let on = r[4] & 0x01 != 0;
+                                if !on || !KEEP_FKEYS.load(Ordering::SeqCst) {
+                                    set_gkey_mode(&key, on);
+                                    continue;
+                                }
                                 let mut dev = HidppDevice {
                                     transport: &mut t,
                                     index: slot,

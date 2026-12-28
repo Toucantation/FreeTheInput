@@ -16,7 +16,7 @@ async function load(file, names) {
   return import(url.pathToFileURL(tmp).href);
 }
 const lookup = await load(path.join(here, 'worker.js'), ['slug', 'specific', 'safeDrawing']);
-const review = await load(path.join(here, '..', 'review-worker', 'worker.js'), ['list', 'act', 'exportZip', 'accessUser', 'fileName']);
+const review = await load(path.join(here, '..', 'review-worker', 'worker.js'), ['list', 'act', 'exportZip', 'accessUser', 'fileName', 'alertText', 'page', 'pending', 'category', 'viewOf', 'BOARDS']);
 
 /** D1's interface over node:sqlite. */
 function d1(db) {
@@ -257,6 +257,86 @@ void searched;
 const hashes = db.prepare('SELECT bucket FROM rate_limits').all().map((r) => r.bucket);
 ok(hashes.every((b) => !b.includes('9.9.9.9')), 'addresses are stored only as salted hashes');
 
+// Keyboards: a shape, agreed by 3 users or set on the review page.
+{
+  const kdb = freshDb();
+  const kenv = { DB: d1(kdb), IP_SALT: 'salt' };
+  const send = async (p, b) => {
+    const r = await lookup.default.fetch(new Request(`https://l${p}`, { method: 'POST', body: JSON.stringify(b), headers: { 'CF-Connecting-IP': '4.4.4.4' } }), kenv);
+    return [r.status, await r.json()];
+  };
+  const kb = (n, name = 'Acme Board 87', usb = '1234:8787') => send('/device', { install: user(n), name, usb, kind: 'keyboard', can: {} });
+  const pick = (n, device, shape) => send('/layout', { install: user(n), device, shape });
+  const [, a] = await kb(1);
+  ok(a.device > 0 && a.layout === '' && a.sketch === null, 'a new keyboard: logged, no shape yet');
+  await pick(1, a.device, 'compact');
+  await pick(1, a.device, 'compact');
+  await pick(2, a.device, 'compact');
+  ok((await kb(4))[1].layout === '', '2 users (one answering twice) are not enough');
+  await pick(3, a.device, 'compact');
+  ok((await kb(4))[1].layout === 'compact', '3 different users agree: everyone gets it');
+  await pick(3, a.device, '75');
+  const kpage = async () => (await review.list(kenv)).find((r) => r.id === a.device);
+  let row = await kpage();
+  ok((await kb(4))[1].layout === '' && row.needs && row.rank === 0 && review.pending([row]) === 1, 'users disagree: no shape, on the review list and in the alert');
+  await review.act(kenv, form({ action: 'layout', device: a.device, shape: '75' }));
+  row = await kpage();
+  ok((await kb(4))[1].layout === '75' && row.byYou && review.pending([row]) === 0, 'set on the review page: counts over the votes');
+  await review.act(kenv, form({ action: 'layout', device: a.device, shape: 'votes' }));
+  ok((await kb(4))[1].layout === '', 'Back to votes');
+  ok((await pick(5, a.device, '<svg>'))[0] === 400 && (await pick(5, 999, 'full'))[0] === 404, 'only known shapes, for known keyboards');
+  const [, m] = await send('/device', { install: user(1), name: 'Acme Mouse 5', usb: '1234:5555', kind: 'mouse', can: {} });
+  ok((await pick(1, m.device, 'full'))[0] === 404 && m.layout === undefined, 'a mouse has no shape');
+  ok(/different kinds/.test(await review.act(kenv, form({ action: 'merge', device: a.device, into: m.device }))), 'a keyboard is not merged into a mouse');
+  const [, b] = await kb(6, 'Acme Board 87 v2', '1234:8788');
+  await pick(6, b.device, 'compact');
+  await review.act(kenv, form({ action: 'merge', device: b.device, into: a.device }));
+  ok((await kb(4))[1].layout === 'compact', 'merging moves the picks along');
+  await kb(7, '<b>Evil</b> Board 9', '6666:6666');
+  await review.act(kenv, form({ action: 'layout', device: a.device, shape: 'compact' }));
+  const html = await review.page(await review.list(kenv), 'me', '').text();
+  ok(html.includes('Tenkeyless (TKL) (set by you)') && !html.includes('<b>Evil') && html.includes('Use for everyone right away'), 'the page shows keyboards, with names escaped');
+}
+
+// The review page's categories, filters and deleting.
+{
+  const cdb = freshDb();
+  const cenv = { DB: d1(cdb) };
+  const add = (id, kind, name, status, note) => {
+    cdb.exec(`INSERT INTO devices (id, kind, name, first_seen) VALUES (${id}, '${kind}', '${name}', 1); INSERT INTO device_ids VALUES ('1:${id}', 'n-${id}', ${id}); INSERT INTO sightings (device_id, install_id, first_seen, answer) VALUES (${id}, 'u', 1, 'good')`);
+    if (status) cdb.exec(`INSERT INTO sketches (id, device_id, svg, status, created_at) VALUES (${id}, ${id}, '<svg/>', '${status}', ${id}); INSERT INTO votes VALUES (${id}, 'u', 'good', NULL, ${id})`);
+    if (note) cdb.exec(`INSERT INTO search_notes VALUES ('n-${id}', '${note}', ${id})`);
+  };
+  add(1, 'mouse', 'Draft Mouse', 'draft');
+  add(2, 'mouse', 'Flagged Mouse', 'flagged');
+  add(3, 'mouse', 'Old Approved', 'approved');
+  add(4, 'mouse', 'New Approved', 'approved');
+  add(5, 'mouse', 'Rejected Mouse', 'retired', 'rejected');
+  add(6, 'mouse', 'Photoless Mouse', '', 'no_good_photo');
+  add(7, 'mouse', 'Fresh Mouse', '');
+  add(8, 'keyboard', 'Fresh Board', '');
+  const all = async () => review.list(cenv);
+  const cats = Object.fromEntries((await all()).map((r) => [r.name, review.category(r)]));
+  ok(JSON.stringify(cats, Object.keys(cats).sort()) === JSON.stringify({ 'Draft Mouse': 'pending', 'Flagged Mouse': 'flagged', 'Fresh Board': 'waiting', 'Fresh Mouse': 'waiting', 'New Approved': 'approved', 'Old Approved': 'approved', 'Photoless Mouse': 'pending', 'Rejected Mouse': 'rejected' }), 'every device is in its category');
+  ok(review.pending(await all()) === 3, 'the alert counts pending and flagged, not ones rejected here');
+  const show = async (q) => review.page(await all(), 'me', '', review.viewOf(new URL(`https://r/?${q}`))).text();
+  const first = await show('');
+  ok(first.includes('<h2>Draft Mouse') && !first.includes('<h2>Fresh Mouse') && first.includes('class="tab lit"'), 'opens on Pending approval, lit up');
+  const done = await show('tab=approved&kind=mouse');
+  ok(done.indexOf('<h2>New Approved') > 0 && done.indexOf('<h2>New Approved') < done.indexOf('<h2>Old Approved'), 'approved: newest first');
+  const boards = await show('tab=waiting&kind=keyboard');
+  ok(boards.includes('<h2>Fresh Board') && !boards.includes('<h2>Fresh Mouse'), 'filtered by kind');
+  ok((await show('tab=<script>&kind=x')).includes('<h2>Draft Mouse') && (await show('tab=rejected')).includes('/sketch/5.svg'), 'an odd address is ignored; a rejected device shows its sketch');
+  await review.act(cenv, form({ action: 'delete-sketch', sketch: 3 }));
+  ok(!cdb.prepare('SELECT 1 FROM sketches WHERE id = 3').get() && !cdb.prepare('SELECT 1 FROM votes WHERE sketch_id = 3').get() && !!cdb.prepare('SELECT 1 FROM devices WHERE id = 3').get(), 'Delete this sketch: it and its votes go, the device stays');
+  for (const id of [1, 5, 8]) await review.act(cenv, form({ action: 'delete-device', device: id }));
+  const left = ['devices', 'device_ids', 'sightings'].map((x) => cdb.prepare(`SELECT COUNT(*) AS n FROM ${x}`).get().n);
+  ok(left.join() === '5,5,5' && !cdb.prepare("SELECT 1 FROM search_notes WHERE name_slug = 'n-5'").get(), 'Delete this device: nothing of it is left, the others stay');
+  // The keyboards drawn are the app's.
+  const app = await import(`data:text/javascript,${encodeURIComponent(fs.readFileSync(new URL('../../ui/js/keyboard-layout.js', import.meta.url), 'utf8'))}`);
+  ok(app.SHAPES.every((x) => { const k = app.defaultLayout(x.id, 0); const z = app.layoutSize(k); const b = review.BOARDS[x.id]; return b[0] === z.w && b[1] === z.h && b[2].split('M').length - 1 === k.length; }), 'keyboard drawings match the app');
+}
+
 // The review page lets nobody in without a valid Access token.
 const noConfig = await review.accessUser(new Request('https://r/'), {});
 const noToken = await review.accessUser(new Request('https://r/'), { ACCESS_TEAM: 'team.cloudflareaccess.com', ACCESS_AUD: 'aud' });
@@ -264,6 +344,61 @@ ok(noConfig === null && noToken === null, 'the review page refuses without Acces
 const forged = await review.default.fetch(new Request('https://r/', { headers: { 'Cf-Access-Jwt-Assertion': 'eyJhbGciOiJub25lIn0.eyJlbWFpbCI6InhAeS56In0.' } }), { DB: env.DB, ACCESS_TEAM: 'team.cloudflareaccess.com', ACCESS_AUD: 'aud' });
 ok(forged.status === 403, 'a forged token is refused');
 ok(review.fileName('Razer Viper V3 Pro') === 'razer-viper-v3-pro.svg', 'exported files get plain names');
+
+// The daily Discord alert.
+{
+  const realFetch = globalThis.fetch;
+  const HOOK = 'https://discord.com/api/webhooks/123/abc_DEF-9';
+  let posts = [];
+  let answer = 204;
+  globalThis.fetch = async (u, init) => { posts.push([String(u), JSON.parse(init.body)]); return new Response(null, { status: answer }); };
+  const adb = new DatabaseSync(':memory:');
+  adb.exec(fs.readFileSync(path.join(here, 'schema.sql'), 'utf8'));
+  const aenv = { DB: d1(adb), DISCORD_WEBHOOK_URL: HOOK };
+  let nid = 0;
+  const add = (name, users, status, votes = []) => {
+    const id = ++nid;
+    adb.prepare('INSERT INTO devices (id, name, first_seen) VALUES (?, ?, 1)').run(id, name);
+    adb.prepare('INSERT INTO device_ids (usb_id, name_slug, device_id) VALUES (?, ?, ?)').run(`1:${id}`, `slug-${id}`, id);
+    for (let i = 0; i < users; i++) adb.prepare('INSERT INTO sightings (device_id, install_id, first_seen) VALUES (?, ?, 1)').run(id, `u${i}`);
+    if (status) {
+      adb.prepare("INSERT INTO sketches (id, device_id, svg, status, created_at) VALUES (?, ?, 'x', ?, 1)").run(id, id, status);
+      votes.forEach(([v, why], i) => adb.prepare('INSERT INTO votes (sketch_id, install_id, vote, reason, created_at) VALUES (?, ?, ?, ?, 1)').run(id, `u${i}`, v, why));
+    }
+    return id;
+  };
+  await review.default.scheduled({ scheduledTime: Date.UTC(2026, 11, 28, 15, 0) }, aenv);
+  ok(posts.length === 0, 'no alert when there are no devices');
+  add('Approved Mouse', 9, 'approved');
+  add('New Mouse', 2, null);
+  await review.default.scheduled({ scheduledTime: Date.UTC(2026, 11, 28, 15, 0) }, aenv);
+  ok(posts.length === 0, 'no alert for approved mice, or new ones FreeTheInput can still sketch');
+  add('Draft @everyone', 2, 'draft', [['good', null], ['good', null]]);
+  const at8 = { scheduledTime: Date.UTC(2026, 11, 28, 15, 0) };
+  await review.default.scheduled(at8, aenv);
+  ok(posts.length === 1 && posts[0][0] === HOOK && posts[0][1].content === '8:00AM\n**IMPORTANT**-- There is currently 1 sketch that is pending review.', 'one pending: the message is a time and a count');
+  add('Popular Mouse', 3, null);
+  add('Flagged Mouse', 1, 'flagged', [['wrong', 'wrong_mouse']]);
+  const stuckId = add('Stuck Mouse', 1, null);
+  adb.prepare("INSERT INTO search_notes VALUES (?, 'no_good_photo', 1)").run(`slug-${stuckId}`);
+  posts = [];
+  await review.default.scheduled(at8, aenv);
+  ok(posts[0][1].content === '8:00AM\n**IMPORTANT**-- There are currently 4 sketches that are pending review.', 'drafts, flagged, needed and no-photo mice all count');
+  ok(posts[0][1].allowed_mentions.parse.length === 0, 'the alert mentions nobody');
+  answer = 404;
+  const failed = await review.act(aenv, form({ action: 'test-alert' }));
+  ok(failed.includes('404') && !failed.includes('abc_DEF'), 'a failed test says why, without the secret address');
+  answer = 204;
+  posts = [];
+  const none = await review.act({ DB: aenv.DB }, form({ action: 'test-alert' }));
+  const elsewhere = await review.act({ DB: aenv.DB, DISCORD_WEBHOOK_URL: 'https://evil.example/api/webhooks/1/a' }, form({ action: 'test-alert' }));
+  ok(none.includes('missing') && elsewhere.includes('missing') && posts.length === 0, 'nothing is sent without a Discord webhook address');
+  adb.exec('DELETE FROM votes; DELETE FROM sketches; DELETE FROM sightings; DELETE FROM device_ids; DELETE FROM devices');
+  const sent = await review.act(aenv, form({ action: 'test-alert' }));
+  ok(sent.includes('sent') && posts[0][1].content.includes('currently 0 sketches'), 'a test posts even with nothing pending');
+  ok((await review.page([], 'me', '').text()).includes('Send test alert'), 'the page has the test bar');
+  globalThis.fetch = realFetch;
+}
 
 // The Console copy of the schema makes exactly the same tables.
 {

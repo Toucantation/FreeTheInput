@@ -84,8 +84,50 @@ export function shortLabel(/** @type {string} */ code) {
 const G_COLUMN = 1.25;
 
 /**
- * The keyboard drawn for a size: "full" (with a number pad) or "compact"
- * (without). `gkeys` G-keys go down the left (G1–G5) and, past five, along
+ * The shapes a keyboard can have (as in tools/lookup-worker/worker.js and
+ * model.rs KeyboardLayout).
+ * @type {{id: string, name: string, sub: string}[]}
+ */
+export const SHAPES = [
+  { id: 'full', name: 'Full size', sub: 'With a number pad' },
+  { id: 'compact', name: 'Tenkeyless (TKL)', sub: 'No number pad; arrows set apart' },
+  { id: '75', name: '75%', sub: 'F keys and arrows, all close together' },
+  { id: '65', name: '65%', sub: 'Arrows, but no F keys' },
+  { id: '60', name: '60%', sub: 'No arrows and no F keys' },
+];
+
+/** The keys of a shape, before any G-keys. @param {string} size @returns {typeof KEYS} */
+function shapeKeys(size) {
+  if (size === 'compact') return KEYS.filter(([code]) => !/^Num/.test(code));
+  if (!['75', '65', '60'].includes(size)) return KEYS;
+  // The letters' block, from the number row down; Esc in the corner unless
+  // there's a row of F keys.
+  const y0 = size === '75' ? 1.25 : 0;
+  /** @type {typeof KEYS} */
+  const keys = KEYS.filter(([, , x, y]) => y >= 1.5 && x < 15).map(([code, label, x, y, w, h]) => [code, label, x, y - 1.5 + y0, w, h]);
+  if (size !== '75') keys[0] = ['Escape', 'Esc', 0, 0, 1, 1];
+  if (size === '60') return keys;
+  // Arrows tucked in at the bottom right, and a column beside Enter.
+  const right = /** @type {[string, string][]} */ (size === '75' ? [['Home', 'Home'], ['PageUp', 'PgUp'], ['PageDown', 'PgDn'], ['End', 'End']] : [['Delete', 'Del'], ['PageUp', 'PgUp'], ['PageDown', 'PgDn'], ['End', 'End']]);
+  /** @type {typeof KEYS} */
+  const out = keys.filter(([code]) => !['ShiftRight', 'AltRight', 'MetaRight', 'ContextMenu', 'ControlRight'].includes(code));
+  right.forEach(([code, label], n) => out.push([code, label, 15, y0 + n, 1, 1]));
+  out.push(
+    ['ShiftRight', 'Shift', 12.25, y0 + 3, 1.75, 1], ['ArrowUp', '↑', 14, y0 + 3, 1, 1],
+    ['AltRight', 'Alt', 10, y0 + 4, 1, 1], ['MetaRight', 'Win', 11, y0 + 4, 1, 1], ['ControlRight', 'Ctrl', 12, y0 + 4, 1, 1],
+    ['ArrowLeft', '←', 13, y0 + 4, 1, 1], ['ArrowDown', '↓', 14, y0 + 4, 1, 1], ['ArrowRight', '→', 15, y0 + 4, 1, 1],
+  );
+  if (size === '75') {
+    out.push(['Escape', 'Esc', 0, 0, 1, 1]);
+    for (let n = 1; n <= 12; n++) out.push([`F${n}`, `F${n}`, n, 0, 1, 1]);
+    out.push(['PrintScreen', 'PrtSc', 13, 0, 1, 1], ['Insert', 'Ins', 14, 0, 1, 1], ['Delete', 'Del', 15, 0, 1, 1]);
+  }
+  return out;
+}
+
+/**
+ * The keyboard drawn for a size (one of SHAPES). `gkeys` G-keys go down the
+ * left (G1–G5) and, past five, along
  * the top (G6 and up), as on the G915 X. Without G-keys, `extra` keys (a
  * Razer BlackWidow's M1–M5) go down the left instead.
  * @param {string} size
@@ -94,18 +136,17 @@ const G_COLUMN = 1.25;
  * @returns {LayoutKey[]}
  */
 export function defaultLayout(size, gkeys, others = []) {
-  const compact = size === 'compact';
   const column = gkeys > 0 ? [] : others.slice(0, 6);
   const left = gkeys > 0 || column.length ? G_COLUMN : 0;
   const extra = Math.max(0, Math.min(gkeys - 5, 8));
   const top = extra ? 1.25 : 0;
+  // The number row, where the column on the left starts.
+  const first = top + (size === '75' ? 1.25 : size === '65' || size === '60' ? 0 : 1.5);
   /** @type {LayoutKey[]} */
-  const keys = KEYS
-    .filter(([code]) => !(compact && /^Num/.test(code)))
-    .map(([code, label, x, y, w = 1, h = 1]) => ({ code, label, x: x + left, y: y + top, w, h, shape: 'key' }));
-  for (let n = 1; n <= Math.min(gkeys, 5); n++) keys.push({ code: `G${n}`, label: `G${n}`, x: 0, y: top + 0.5 + n, w: 1, h: 1, shape: 'key' });
+  const keys = shapeKeys(size).map(([code, label, x, y, w = 1, h = 1]) => ({ code, label, x: x + left, y: y + top, w, h, shape: 'key' }));
+  for (let n = 1; n <= Math.min(gkeys, 5); n++) keys.push({ code: `G${n}`, label: `G${n}`, x: 0, y: first + n - 1, w: 1, h: 1, shape: 'key' });
   for (let n = 0; n < extra; n++) keys.push({ code: `G${n + 6}`, label: `G${n + 6}`, x: left + n, y: 0, w: 1, h: 1, shape: 'key' });
-  column.forEach((k, n) => keys.push({ code: k.code, label: k.label, x: 0, y: top + 1.5 + n, w: 1, h: 1, shape: 'key' }));
+  column.forEach((k, n) => keys.push({ code: k.code, label: k.label, x: 0, y: first + n, w: 1, h: 1, shape: 'key' }));
   return keys;
 }
 
@@ -148,8 +189,10 @@ export function keyStyle(/** @type {LayoutKey} */ k, /** @type {number} */ w, /*
  */
 export function keyboardMap(o) {
   const { w: WIDTH, h: HEIGHT } = layoutSize(o.keys);
-  const keys = o.keys.filter((k) => k.code).map((k) => {
+  const keys = o.keys.map((k) => {
     const { code, label } = k;
+    // Added in Edit layout, but it doesn't say yet which key it is.
+    if (!code) return `<span class="kb-key blank" style="${keyStyle(k, WIDTH, HEIGHT)}" title="Not set up yet: Edit layout, then Listen"><span>${o.esc(label || '?')}</span></span>`;
     const changed = o.changed.has(code);
     const cls = ['kb-key', k.shape === 'circle' ? 'circle' : '', changed ? 'changed' : '', code === o.selected ? 'selected' : ''].filter(Boolean).join(' ');
     const name = label || 'Space';

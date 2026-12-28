@@ -57,8 +57,8 @@ p { margin: 0; line-height: 1.5; }
 /* Brand */
 .brand { display: flex; align-items: center; gap: 12px; padding: 0 8px; text-decoration: none; }
 .brand-mark { width: 44px; height: 44px; flex-shrink: 0; border: 2px solid var(--accent); border-radius: 12px; display: flex; align-items: center; justify-content: center; position: relative; }
-.brand-mark span { font-family: var(--font-display); font-size: 17px; font-weight: 700; letter-spacing: -0.05em; color: #fff; }
-.brand-mark b { color: var(--accent); }
+/* The letters are drawn, not typed: every PC shows the same ones, in the middle. */
+.brand-mark svg { display: block; }
 .brand-mark i { position: absolute; right: -3px; top: 8px; width: 6px; height: 10px; background: var(--sidebar); }
 .brand-word { font-family: var(--font-display); font-size: 21px; letter-spacing: -0.035em; white-space: nowrap; }
 .brand-word b { color: #fff; } .brand-word span { color: var(--muted); } .brand-word em { font-style: normal; font-weight: 700; color: var(--accent); }
@@ -90,6 +90,8 @@ p { margin: 0; line-height: 1.5; }
 .kb-key:hover span { border-color: var(--line-strong); color: #fff; }
 .kb-key.changed span { background: #2A3416; border-color: #4C6A12; color: var(--accent); }
 .kb-key.selected span { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); color: #fff; }
+.kb-key.blank span { border-style: dashed; color: var(--muted); background: transparent; }
+.kb-key.down span { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .kb-key:focus-visible span { outline: 2px solid var(--accent); outline-offset: 2px; }
 .kb-key.circle span { border-radius: 50%; border-bottom-width: 1px; }
 .kb-map.editing { background-image: radial-gradient(circle, #2A3142 1px, transparent 1.2px); background-size: calc(100% / var(--grid-w, 24) / 2) calc(100% / var(--grid-h, 8) / 2); border-radius: var(--radius-sm); outline: 1px dashed var(--line-strong); outline-offset: 6px; touch-action: none; user-select: none; }
@@ -146,8 +148,9 @@ p { margin: 0; line-height: 1.5; }
 .btn.tile-only > .icon-tile { font-size: 16px; font-weight: 700; color: #fff; }
 .btn:disabled > .icon-tile { opacity: .5; }
 .btn > .icon-tile .rec-dot { margin: 0; }
-.habits-mark { display: inline-block; vertical-align: middle; width: auto; }
-.btn .habits-mark { margin: 0 -2px; }
+.habits-mark { white-space: nowrap; }
+.habits-mark svg { width: .3em; height: .76em; vertical-align: baseline; overflow: visible; margin: 0 .01em; }
+.habits-mark path { fill: none; stroke: var(--accent); stroke-width: 122; stroke-linejoin: miter; }
 .icon-btn { width: 44px; height: 44px; flex-shrink: 0; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--panel); color: #fff; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 .icon-btn.small { width: 36px; height: 36px; border-radius: 9px; }
 .icon-btn:hover:not(:disabled) { border-color: #3D475C; }
@@ -240,6 +243,14 @@ a.device-card:hover, a.device-card:focus-visible { border-color: var(--accent); 
 .add-steps li.done span { border-color: var(--accent); color: var(--accent); }
 .linklike { background: none; border: 0; padding: 0; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
 .device-card.wide { flex-basis: 460px; }
+/* Holding a card moves it: its links and words aren't dragged or marked. */
+[data-card] { user-select: none; }
+[data-card] a, [data-card] img { -webkit-user-drag: none; }
+/* A card being moved: it follows the pointer, and its spot is outlined. */
+.drag-ghost { position: fixed; left: 0; top: 0; z-index: 60; margin: 0; pointer-events: none; border-color: var(--accent); box-shadow: 0 24px 60px rgba(0, 0, 0, .6); }
+.drag-spot { outline: 2px dashed var(--accent); outline-offset: -2px; background: transparent; }
+.drag-spot > * { visibility: hidden; }
+.moving-card, .moving-card * { cursor: grabbing !important; user-select: none; }
 .device-art { height: 170px; display: flex; align-items: center; justify-content: center; }
 .kb-svg { max-width: 100%; height: auto; }
 .profile-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 18px; }
@@ -253,9 +264,38 @@ a.device-card:hover, a.device-card:focus-visible { border-color: var(--accent); 
 .profile-tile .meta span { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .art-cover { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .art-icon { width: 48px; height: 48px; object-fit: contain; image-rendering: auto; }
-.game-art { position: relative; width: 184px; height: 86px; flex-shrink: 0; border-radius: 12px; overflow: hidden; display: flex; align-items: center; justify-content: center; font-family: var(--font-display); font-size: 36px; font-weight: 700; color: #fff; border: 1px solid var(--line); }
 .game-list { display: flex; flex-direction: column; gap: 6px; max-height: 340px; overflow-y: auto; padding-right: 6px; scrollbar-width: thin; }
 .avatar { position: relative; overflow: hidden;  width: 64px; height: 64px; flex-shrink: 0; border-radius: 16px; display: flex; align-items: center; justify-content: center; font-family: var(--font-display); font-size: 30px; font-weight: 700; color: #fff; }
+.look { position: relative; flex-shrink: 0; }
+.look > .avatar { width: 150px; height: 76px; padding: 0; border: 1px solid var(--line); cursor: pointer; }
+.look > .avatar:hover, .look > .avatar:focus-visible, .look > .avatar[aria-expanded="true"] { border-color: var(--accent); }
+.look .pencil { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(8, 10, 14, .55); color: var(--accent); opacity: 0; transition: opacity .12s; }
+.look > .avatar:hover .pencil, .look > .avatar:focus-visible .pencil, .look > .avatar[aria-expanded="true"] .pencil { opacity: 1; }
+/* The profile's letter makes way for the pencil; a picture stays, dimmed. */
+.look > .avatar:hover, .look > .avatar:focus-visible, .look > .avatar[aria-expanded="true"] { font-size: 0; }
+.look-menu { position: absolute; left: 0; top: calc(100% + 10px); z-index: 30; width: max-content; max-width: min(560px, calc(100vw - 340px)); padding: 16px; gap: 10px; border-color: var(--line-strong); box-shadow: 0 24px 60px rgba(0, 0, 0, .6); }
+.look-menu label.option { cursor: pointer; }
+.look-menu .field { padding-top: 6px; }
+.profile-top { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(560px, 100%), 1fr)); gap: 28px 40px; align-items: start; }
+/* The game on the left; switching and the overlay's spot stacked beside it. */
+.game-boxes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr)); gap: 12px; }
+.game-boxes > div { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.game-box { display: flex; flex-direction: column; justify-content: center; gap: 10px; flex: 1; padding: 16px 18px; border-radius: 12px; background: var(--inset); border: 1px solid var(--line); min-width: 0; }
+.game-box .split { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.game-box .btn { background: var(--panel); }
+.overview { display: flex; flex-direction: column; gap: 12px; }
+.overview h2 { margin: 0; }
+.overview dl { margin: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.overview dl > div { display: flex; flex-direction: column; gap: 2px; padding: 14px 16px; border-radius: 12px; background: var(--inset); border: 1px solid var(--line); }
+.overview dd { margin: 0; font-family: var(--font-display); font-size: 22px; font-weight: 700; color: #fff; }
+.overview dd.none { color: var(--muted); }
+.overview dt { font-size: 13px; color: var(--muted); }
+/* Habits rows: the same size as the Actions above them. */
+.habit-rows .option.bar { min-height: 64px; padding: 10px 14px; }
+.habit-rows .option.bar .icon-tile { width: 42px; height: 42px; border-radius: 12px; }
+.habit-rows .option.bar .title { font-size: 15px; }
+.habit-rows .option.bar .sub { font-size: 13px; }
+.option:disabled { opacity: .55; cursor: default; }
 .swatches { display: flex; flex-wrap: wrap; gap: 6px; }
 .swatch { width: 44px; height: 44px; padding: 0; border-radius: 50%; border: 2px solid transparent; background: transparent; display: inline-flex; align-items: center; justify-content: center; }
 .swatch span { width: 30px; height: 30px; border-radius: 50%; }
@@ -438,6 +478,9 @@ button.github-link { width: 100%; font: inherit; font-size: 14px; font-weight: 6
 
 /* Devices page: the same pictures as Map Keybinds, small. */
 .device-art .kb-preview { max-width: 100%; }
+.shape-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 10px; }
+.shape-pic { width: 190px; flex-shrink: 0; }
+.shape-list .kb-key span { border-radius: 2px; border-width: 1px; }
 .device-column .device-art { width: 100%; max-width: 540px; }
 .device-art .kb-preview { width: 100%; max-height: 170px; }
 .device-art .mouse-mini svg { max-height: 170px; }

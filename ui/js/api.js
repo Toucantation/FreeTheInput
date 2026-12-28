@@ -127,6 +127,20 @@ export async function logitechListen(seconds) {
   return 'Listening is only available in the desktop app.';
 }
 
+let picking = false;
+
+/**
+ * While on (Map Keybinds → Mouse) and FreeTheInput is the window in front,
+ * mouse buttons other than the left one only pick themselves: they don't do
+ * what they're set to, or what Windows does with them.
+ * @param {boolean} on
+ */
+export function pickButtons(on) {
+  if (on === picking) return;
+  picking = on;
+  if (isDesktop) invoke('pick_buttons', { on }).catch(() => {});
+}
+
 /** Starts setting up G-keys: each G-key pressed from now on is recorded. */
 export async function gkeyLearnStart() {
   if (isDesktop) await invoke('gkey_learn_start');
@@ -204,7 +218,8 @@ export function onStoreChanged(callback) {
 
 /**
  * Calls back when a button is pressed or released on a mouse whose buttons
- * FreeTheInput handles (desktop app only).
+ * FreeTheInput handles, or a G-key or changed key on a keyboard ("kbd:KeyA")
+ * (desktop app only).
  * @param {(e: {button: string, down: boolean}) => void} callback
  */
 export function onMouseButton(callback) {
@@ -216,7 +231,7 @@ export function onMouseButton(callback) {
 /** @returns {Promise<AppInfo>} */
 export async function appInfo() {
   if (isDesktop) return invoke('app_info');
-  return { version: '0.1.2', configPath: '', portable: false, os: '' };
+  return { version: '0.1.3', configPath: '', portable: false, os: '' };
 }
 
 /**
@@ -253,7 +268,7 @@ export async function thirdPartyNotices() {
  */
 export async function updateStatus(check) {
   if (isDesktop) return invoke('update_status', { check });
-  return { supported: false, portable: false, current: '0.1.2', checked: false, latest: null, notes: null, error: null, page: 'https://github.com/Toucantation/FreeTheInput/releases/latest' };
+  return { supported: false, portable: false, current: '0.1.3', checked: false, latest: null, notes: null, error: null, page: 'https://github.com/Toucantation/FreeTheInput/releases/latest' };
 }
 
 /**
@@ -319,7 +334,7 @@ export async function cutOut(rgb) {
 
 /**
  * @typedef {{id: number, status: 'draft'|'flagged'|'approved', votes: number, needed: number, approvedBy: string|null, myVote: string|null, svg: string|null}} ServerSketch
- * @typedef {{device: number, answer: string, sketch: ServerSketch|null, searchable?: boolean, note?: string, conflict?: boolean}} SketchState
+ * @typedef {{device: number, answer: string, sketch: ServerSketch|null, layout?: string, searchable?: boolean, note?: string, conflict?: boolean}} SketchState
  */
 
 /**
@@ -340,6 +355,14 @@ export async function lookupDevice(device) {
 export async function lookupAnswer(answer) {
   if (isDesktop) return invoke('lookup_answer', { answer });
   throw new Error('No sketch service here.');
+}
+
+/**
+ * Sends the shape the user says their keyboard has (keyboard-layout.js SHAPES).
+ * @param {string} install @param {number} device @param {string} shape
+ */
+export async function lookupLayout(install, device, shape) {
+  if (isDesktop) await invoke('lookup_layout', { install, device, shape });
 }
 
 /** Installs the newer version and restarts FreeTheInput (throws on failure). */

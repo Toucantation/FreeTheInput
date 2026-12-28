@@ -3,8 +3,9 @@
 
 import * as api from './api.js';
 import { esc, notesHtml, toast } from './ui.js';
+import { autolayout } from './keyboards.js';
 import { bugIcon, openBugReport, openWelcome } from './dialogs.js';
-import { ROUTINIST_ID, ensureRoutinist, manualDevices, moveReceiverKeys } from './model.js';
+import { ROUTINIST_ID, ensureRoutinist, manualDevices, moveReceiverKeys, nameOwnKeys } from './model.js';
 import { devicesView } from './views/devices.js';
 import { catalogView } from './views/catalog.js';
 import { profileView } from './views/profile.js';
@@ -18,7 +19,7 @@ import { addView } from './views/add.js';
 import { useFoundDrawings, useOwnDrawings } from './mouseart.js';
 import { watchButtons } from './ui.js';
 import { askPlates, autodraw, serviceBuiltIn } from './autodraw.js';
-import { showLookupNotice, showNextPrompt } from './sketchprompt.js';
+import { askGkeys, showLookupNotice, showNextPrompt } from './sketchprompt.js';
 
 /** @typedef {import('./model.js').Store} Store */
 /** @typedef {import('./model.js').Profile} Profile */
@@ -132,6 +133,7 @@ async function rescan(force = false) {
     // Then devices added by hand, then pretend ones.
     ctx.devices = [...scan.devices, ...manualDevices(ctx.store.settings)].sort((a, b) => Number(a.simulated) - Number(b.simulated));
     ctx.sources = scan.sources;
+    nameOwnKeys(ctx.devices);
     if (moveReceiverKeys(ctx.store.settings, ctx.devices)) await ctx.commit();
   } catch (err) {
     toast(`Couldn't look for devices: ${err}`, 'error');
@@ -142,6 +144,8 @@ async function rescan(force = false) {
   // when one waits.
   askPlates(ctx, showNextPrompt);
   autodraw(ctx, showNextPrompt, force);
+  autolayout(ctx);
+  if (ctx.store.settings.welcomeSeen) askGkeys(ctx);
 }
 
 /** Sends the active profile to the devices, at most a few times a second. */
@@ -327,6 +331,16 @@ document.addEventListener('click', (ev) => {
 
 window.addEventListener('hashchange', render);
 
+// The web view's own shortcuts: F5 would reload the app, F3 opens a search
+// box that takes the keyboard, F7 asks about a text cursor. Not in a browser,
+// where they're the browser's.
+if (api.isDesktop) {
+  window.addEventListener('keydown', (e) => {
+    const ctrl = e.ctrlKey && !e.altKey && ['KeyF', 'KeyG', 'KeyJ', 'KeyP', 'KeyR', 'KeyU'].includes(e.code);
+    if (ctrl || ['F3', 'F5', 'F7'].includes(e.code)) e.preventDefault();
+  }, true);
+}
+
 // An (i)'s explanation is placed on the screen itself (not inside its box),
 // so a scrolling list or a window around it can't cut it off. Below the (i),
 // or above it near the bottom, and kept inside the window.
@@ -472,7 +486,10 @@ async function start() {
   // First start: the welcome, then any update's notes, then (once, also
   // after an update) the notice about the sketch service: nothing is sent
   // to it before that.
-  const notice = () => showLookupNotice(ctx, () => autodraw(ctx, showNextPrompt));
+  const notice = () => showLookupNotice(ctx, () => {
+    autodraw(ctx, showNextPrompt);
+    autolayout(ctx);
+  });
   if (!ctx.store.settings.welcomeSeen) openWelcome(ctx, true, () => whatsNew(notice));
   else whatsNew(notice);
   const report = document.getElementById('report-bug');

@@ -57,6 +57,9 @@ pub struct AppSettings {
     pub logitech_dpi_takeover: bool,
     /// Add a profile when a Steam game starts that has none.
     pub auto_add_games: bool,
+    /// The profile for when no linked game is in front (its id): the last
+    /// one picked that isn't a game's. Empty until one is picked.
+    pub desktop_profile: String,
     /// Closing the window keeps FreeTheInput running in the tray.
     pub close_to_tray: bool,
     /// Start FreeTheInput (in the tray) when you log in.
@@ -74,9 +77,14 @@ pub struct AppSettings {
     /// (G915 X), G1 first, learned with "Set up G-keys" in Map Keybinds.
     /// Empty: the usual numbers.
     pub gkey_ids: Vec<u8>,
-    /// Read F13–F21 as G1–G9 while a G915 X is connected (its G-keys type
-    /// those until G HUB sets them up).
+    /// Leave F13–F21 alone. Otherwise they're read as G1–G9 while a
+    /// Logitech keyboard with G-keys is connected (none has F13–F21 keys).
+    pub gkeys_off: bool,
+    /// A keyboard whose G-keys were set up in G HUB (they send numbers) may
+    /// be switched back to typing F13–F21: the user said so.
     pub gkeys_as_fkeys: bool,
+    /// The question about that was answered.
+    pub gkeys_asked: bool,
     /// Always use `always_dpi_value` on mice, in every profile: the profiles'
     /// DPI stages and the DPI up/down/cycle buttons are left out (sniper
     /// mode still works while its button is held).
@@ -138,6 +146,9 @@ pub struct AppSettings {
     /// Devices hidden from the Devices page, by their key (USB id, else
     /// device id). Only used by the UI.
     pub hidden_devices: Vec<String>,
+    /// The order of the cards on the Devices page, by the same keys; devices
+    /// not in it come after. Only used by the UI.
+    pub device_order: Vec<String>,
 }
 
 /// A mouse without a drawing, as the sketch service knows it.
@@ -219,7 +230,7 @@ impl ManualDevice {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct KeyboardLayout {
-    /// "full" (with a number pad) or "compact".
+    /// "full" (with a number pad), "compact" (without), "75", "65" or "60".
     pub size: String,
     #[serde(default)]
     pub keys: Option<Vec<LayoutKey>>,
@@ -255,6 +266,7 @@ const MAX_SKETCH_PROMPTS: usize = 64;
 const MAX_MANUAL_DEVICES: usize = 16;
 /// Hidden devices that are remembered.
 const MAX_HIDDEN_DEVICES: usize = 32;
+const MAX_DEVICE_ORDER: usize = 64;
 /// Largest drawing kept, in bytes (they're about 5–15 KB).
 const MAX_MOUSE_DRAWING_LEN: usize = 64 * 1024;
 
@@ -264,7 +276,7 @@ pub const MAX_LAYOUT_KEYS: usize = 300;
 impl KeyboardLayout {
     /// Keeps sizes, positions and labels sensible.
     fn normalize(&mut self) {
-        if self.size != "compact" {
+        if !["compact", "75", "65", "60"].contains(&self.size.as_str()) {
             self.size = "full".into();
         }
         if let Some(keys) = &mut self.keys {
@@ -293,6 +305,7 @@ impl Default for AppSettings {
             logitech_enabled: true,
             logitech_dpi_takeover: true,
             auto_add_games: true,
+            desktop_profile: String::new(),
             // Many Linux desktops have no tray, so there it's opt-in.
             close_to_tray: cfg!(windows),
             start_with_computer: false,
@@ -300,8 +313,9 @@ impl Default for AppSettings {
             game_overlay: false,
             overlay_position: None,
             gkey_ids: Vec::new(),
-            // Off unless asked for: F13–F21 are left alone.
+            gkeys_off: false,
             gkeys_as_fkeys: false,
+            gkeys_asked: false,
             always_dpi: false,
             always_dpi_value: 800,
             check_updates: true,
@@ -322,6 +336,7 @@ impl Default for AppSettings {
             side_plates: std::collections::BTreeMap::new(),
             manual_devices: Vec::new(),
             hidden_devices: Vec::new(),
+            device_order: Vec::new(),
         }
     }
 }
@@ -457,6 +472,10 @@ impl AppSettings {
         self.hidden_devices
             .retain(|k| (1..=200).contains(&k.len()) && seen.insert(k.clone()));
         self.hidden_devices.truncate(MAX_HIDDEN_DEVICES);
+        let mut seen = std::collections::BTreeSet::new();
+        self.device_order
+            .retain(|k| (1..=200).contains(&k.len()) && seen.insert(k.clone()));
+        self.device_order.truncate(MAX_DEVICE_ORDER);
     }
 
     /// The DPI every profile uses, if "Always use one DPI" is on.
@@ -635,6 +654,10 @@ pub struct Profile {
     /// the profile's page); None: the spot in Settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overlay_position: Option<OverlayPosition>,
+    /// When another profile took over from this one, in milliseconds since
+    /// 1970; None: not since this was added.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_active: Option<u64>,
 }
 
 /// Largest profile picture kept, in characters of its data: URL.
@@ -659,6 +682,7 @@ impl Profile {
             controller: ControllerSettings::default(),
             macros: Vec::new(),
             overlay_position: None,
+            last_active: None,
         }
     }
 
@@ -1053,6 +1077,15 @@ mod tests {
             "compact"
         );
         assert_eq!(store.settings.keyboard_layouts["x"].size, "full");
+        // Every shape the UI offers (keyboard-layout.js SHAPES) is kept.
+        for size in ["full", "compact", "75", "65", "60"] {
+            let mut l = KeyboardLayout {
+                size: size.into(),
+                keys: None,
+            };
+            l.normalize();
+            assert_eq!(l.size, size);
+        }
         let k = &layout.keys.unwrap()[0];
         assert_eq!((k.x, k.y, k.w, k.h), (0.0, 0.0, 0.5, 6.0));
         assert_eq!(k.shape, "key");
@@ -1295,7 +1328,8 @@ mod tests {
                 {"id":"manual-2","kind":"toaster","name":"Bad kind"},
                 {"id":"manual-3","kind":"keyboard","name":"   "},
                 {"id":"manual-4","kind":"controller","name":"Pad"}],
-              "hiddenDevices":["046d:c08b","046d:c08b",""]}"#,
+              "hiddenDevices":["046d:c08b","046d:c08b",""],
+              "deviceOrder":["b","a","b",""]}"#,
         )
         .unwrap();
         s.normalize();
@@ -1306,6 +1340,7 @@ mod tests {
             .collect();
         assert_eq!(kept, [("manual-1", "My Mouse"), ("manual-4", "Pad")]);
         assert_eq!(s.hidden_devices, ["046d:c08b"]);
+        assert_eq!(s.device_order, ["b", "a"]);
         let old: AppSettings = serde_json::from_str("{}").unwrap();
         assert!(old.manual_devices.is_empty() && old.hidden_devices.is_empty());
     }

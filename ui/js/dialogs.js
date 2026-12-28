@@ -7,11 +7,12 @@ import { esc, toast } from './ui.js';
 export const REPO = 'https://github.com/Toucantation/FreeTheInput';
 
 /**
- * The bug icon with a line through it (Report a bug).
+ * The bug icon with a line through it (Report a bug):
+ * yellow-green and red everywhere, whatever it's on.
  * @param {number} [size]
  */
 export function bugIcon(size = 20) {
-  return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 8.5a3 3 0 0 1 6 0"/><rect x="8" y="8.5" width="8" height="10" rx="4"/><path d="M12 12v6.5M8 13H5M19 13h-3M8.5 17l-2.5 2M15.5 17l2.5 2M8.5 9.5 6 8M15.5 9.5 18 8"/><circle cx="12" cy="12" r="10.5" stroke="var(--danger)"/><path d="M4.6 4.6l14.8 14.8" stroke="var(--danger)"/></svg>`;
+  return `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 8.5a3 3 0 0 1 6 0"/><rect x="8" y="8.5" width="8" height="10" rx="4"/><path d="M12 12v6.5M8 13H5M19 13h-3M8.5 17l-2.5 2M15.5 17l2.5 2M8.5 9.5 6 8M15.5 9.5 18 8"/><circle cx="12" cy="12" r="10.5" stroke="var(--danger)"/><path d="M4.6 4.6l14.8 14.8" stroke="var(--danger)"/></svg>`;
 }
 
 /**
@@ -139,7 +140,7 @@ function reportDetails(ctx) {
   if (!lines.length) lines.push('No devices found');
   const active = ctx.store.profiles.find((p) => p.id === ctx.store.activeProfileId);
   lines.push(`Profiles: ${ctx.store.profiles.length}${active ? ' (one active)' : ''}; macros: ${ctx.store.profiles.reduce((n, p) => n + p.macros.length, 0) + ctx.store.sharedMacros.length}`);
-  lines.push(`Settings: Logitech direct ${s.logitechEnabled ? 'on' : 'off'}, control from FreeTheInput ${s.logitechDpiTakeover ? 'on' : 'off'}, F13–F21 as G-keys ${s.gkeysAsFkeys ? 'on' : 'off'}, overlay ${s.gameOverlay ? 'on' : 'off'}, demo devices ${s.demoDevices ? 'on' : 'off'}`);
+  lines.push(`Settings: Logitech direct ${s.logitechEnabled ? 'on' : 'off'}, control from FreeTheInput ${s.logitechDpiTakeover ? 'on' : 'off'}, F13–F21 as G-keys ${s.gkeysOff ? 'off' : 'on'}${s.gkeysAsFkeys ? ' (keyboard switched over)' : ''}, overlay ${s.gameOverlay ? 'on' : 'off'}, demo devices ${s.demoDevices ? 'on' : 'off'}`);
   for (const l of ctx.lastApply) lines.push(`Last sent: ${l}`);
   return lines;
 }
@@ -181,7 +182,7 @@ export function openBugReport(ctx) {
         <div class="row gap-8" style="justify-content:flex-end"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn primary" data-save ${st.issue ? '' : 'disabled title="Pick what\'s wrong first"'}>Save report &amp; open GitHub</button></div>`;
     }
     body.innerHTML = `
-      <div class="row gap-12" style="align-items:center"><span style="color:var(--danger);display:inline-flex">${bugIcon(28)}</span><h2 id="bug-h" style="margin:0">Report a bug</h2></div>
+      <div class="row gap-12" style="align-items:center">${bugIcon(28)}<h2 id="bug-h" style="margin:0">Report a bug</h2></div>
       ${inner}`;
     const ta = body.querySelector('[data-text]');
     if (ta instanceof HTMLTextAreaElement) ta.addEventListener('input', () => (st.text = ta.value));

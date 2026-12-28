@@ -12,7 +12,7 @@ Two Cloudflare Workers share one D1 database:
 |---|---|
 | `fti-lookup` (`worker.js` here) | **Public**: the app talks to it. Logs devices, keeps one shared draft per device, counts votes, searches for photos (Brave image search; the key stays here) and passes them straight to the app. |
 | `fti-review` (`../review-worker/worker.js`) | **Private** review page: one list of every device, with Approve, Replace, Reject, Merge and Export. Only members of the Cloudflare account get in (Cloudflare Access), and it checks Access's token itself as well. |
-| `fti-sketches` (D1, `schema.sql`) | Devices, their names and USB IDs, users' answers, sketches, votes, search notes and request counts. |
+| `fti-sketches` (D1, `schema.sql`) | Devices, their names and USB IDs, users' answers, sketches, votes, keyboard shapes, search notes and request counts. |
 
 Approved sketches are also added to the repo (`ui/assets/mice`, listed in
 `own.json`) before each release, from **Export approved**, so they ship in
@@ -81,6 +81,11 @@ DROP TABLE IF EXISTS sketches;
    - `ACCESS_TEAM`: your team domain, like `toucantation.cloudflareaccess.com`
    - `ACCESS_AUD`: the application's **Audience (AUD) tag**
    Without these the page lets nobody in, even through Access.
+3. The daily Discord alert (optional): add the **Secret**
+   `DISCORD_WEBHOOK_URL` (Discord: the server's Settings → Integrations →
+   Webhooks → Copy Webhook URL), then **Settings** → **Triggers** → **Cron
+   Triggers** → `0 15 * * *` (8:00 AM in Arizona). It posts only on days when
+   sketches are pending. **Send test alert** on the page tries it at once.
 
 If you deploy with wrangler instead, fill in the `database_id` (and the
 review page's two variables) in each folder's `wrangler.toml` first: a
@@ -100,6 +105,29 @@ repo → **Settings** → **Secrets and variables** → **Actions** →
 **Variables** → `FTI_LOOKUP_URL` = `https://fti-lookup.toucantation.workers.dev`
 (no slash at the end). The next build has it built in. Until then the app
 never contacts the service.
+
+## The review page's categories
+
+**Pending approval** (drafts to check, no good photo, keyboards users disagree
+about), **Review was rejected** (users said something's wrong), **Recently
+approved**, **Recently rejected** (on this page), **Waiting** (nothing to do)
+and **All**, each for mice, keyboards or controllers. The first two light up
+while there's something in them, and are what the daily alert counts.
+**Delete this sketch** erases a sketch and its votes; **Delete this device**
+erases everything about it (it comes back if someone with it opens the app).
+
+## Keyboards
+
+Keyboards need no sketch, only a shape: full size, tenkeyless, 75%, 65% or
+60%. Well-known models are built into the app (`ui/js/keyboards.js`) and
+never reach the service. For the rest, users pick the shape once and that's
+their vote: the shape at least 3 picked, with no other tied with it, is used
+for everyone. When 3 or more answered and don't agree, the keyboard is at the
+top of the review page (and counts in the daily alert); a shape set there
+counts over any votes. Tables: `layout_votes`, `keyboard_layouts`.
+
+To add this to a service set up before it: paste `schema-console.sql` in the
+database's Console first, then deploy both workers' code.
 
 ## The rules (worker.js)
 
