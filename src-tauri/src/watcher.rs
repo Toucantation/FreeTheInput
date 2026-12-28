@@ -82,6 +82,16 @@ pub fn start(app: AppHandle) {
         }),
         wake: Box::new(move || resend_after_wake(&for_wake)),
     });
+    let for_keys = app.clone();
+    crate::kbhook::set_on_key(Box::new(move |id, down| {
+        let _ = for_keys.emit(
+            BUTTON_EVENT,
+            ButtonEvent {
+                button: id.to_string(),
+                down,
+            },
+        );
+    }));
     let watcher = app.clone();
     let _ = thread::Builder::new()
         .name("device-watcher".into())

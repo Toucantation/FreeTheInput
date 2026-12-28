@@ -204,7 +204,8 @@ export function onStoreChanged(callback) {
 
 /**
  * Calls back when a button is pressed or released on a mouse whose buttons
- * FreeTheInput handles (desktop app only).
+ * FreeTheInput handles, or a G-key or changed key on a keyboard ("kbd:KeyA")
+ * (desktop app only).
  * @param {(e: {button: string, down: boolean}) => void} callback
  */
 export function onMouseButton(callback) {

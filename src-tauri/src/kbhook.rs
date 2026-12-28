@@ -57,6 +57,25 @@ fn counts_as(code: &'static str) -> &'static str {
     code
 }
 
+type OnKey = Box<dyn Fn(&str, bool) + Send + Sync>;
+
+/// Told when a changed key goes down or up (its id, see [`input_id`]).
+static ON_KEY: OnceLock<OnKey> = OnceLock::new();
+
+/// A changed key is swallowed, so FreeTheInput's own window never sees it
+/// either: this is how Map Keybinds hears it was pressed. Keys that aren't
+/// changed are never told.
+pub fn set_on_key(f: OnKey) {
+    let _ = ON_KEY.set(f);
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn tell(id: &str, down: bool) {
+    if let Some(f) = ON_KEY.get() {
+        f(id, down);
+    }
+}
+
 /// The id the action engine uses for a keyboard key.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn input_id(code: &str) -> String {
@@ -116,7 +135,7 @@ mod win {
     use std::sync::{Mutex, OnceLock};
     use std::thread;
 
-    use super::{counts_as, input_id, remapped};
+    use super::{counts_as, input_id, remapped, tell};
     use crate::actions;
     use crate::inject::SIGNATURE;
     use crate::keys;
@@ -164,6 +183,9 @@ mod win {
                     let id = input_id(code);
                     if down {
                         if held.insert(code) {
+                            // First, so the window knows before the keys the
+                            // action types get there.
+                            tell(&id, true);
                             actions::button("keyboard", &id, true);
                         } else {
                             // The key is being held: Windows repeats it.
@@ -171,6 +193,7 @@ mod win {
                         }
                     } else {
                         held.remove(code);
+                        tell(&id, false);
                         actions::button("keyboard", &id, false);
                     }
                 }

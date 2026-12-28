@@ -5,7 +5,7 @@ import { DEFAULT_MOUSE_BUTTONS, DPI_STAGE_COLORS, MAX_DPI, MAX_DPI_STAGES, MIN_D
 import { habitsMark, HABITS_TIP, esc, hoverTip, icon, backFor, openedFrom, pageHeader, profileNav, rememberDevice, segmented, takeoverCard, toast, toggle } from '../ui.js';
 
 /** @param {import('../main.js').Ctx} ctx */
-function mouseInfo(ctx) {
+export function mouseInfo(ctx) {
   // The mouse whose column or card this was opened from, else the first one.
   const id = ctx.query.get('id');
   const device = ctx.devices.find((d) => d.kind === 'mouse' && d.id === id) || ctx.devices.find((d) => d.kind === 'mouse');
@@ -51,6 +51,93 @@ function typedDpi(el, ctx, max) {
   return fitDpi(n, { ...info, maxDpi: Math.min(max || info.maxDpi, info.maxDpi) });
 }
 
+/**
+ * The list of DPI stages with its sliders and "Add stage": on Manage DPI,
+ * and for ‘Habits’ on their Map Keybinds page. `pre` goes before the names
+ * of its actions (see stageActions).
+ * @param {import('../model.js').MouseSettings} m
+ * @param {ReturnType<typeof mouseInfo>} info
+ * @param {string} pre
+ * @param {string} labelledBy
+ */
+export function stageEditor(m, info, pre, labelledBy) {
+  const stages = m.dpiStages
+    .map((dpi, i) => {
+      const on = m.activeDpiStage === i;
+      const color = DPI_STAGE_COLORS[i % DPI_STAGE_COLORS.length];
+      return `
+      <div class="stage ${on ? 'active' : ''}">
+        <button type="button" class="stage-radio" role="radio" aria-checked="${on}" aria-label="Make stage ${i + 1} active" data-action="${pre}pick" data-index="${i}" style="border-color:${color}">
+          <span style="background:${on ? color : 'transparent'}"></span>
+        </button>
+        <div class="stage-value">
+          <label class="muted small" for="dpi-num-${i}">Stage ${i + 1}</label>
+          <span class="row gap-8">
+            <input id="dpi-num-${i}" class="input dpi-num" type="number" inputmode="numeric" min="${info.minDpi}" max="${info.maxDpi}" step="${info.step}" value="${dpi}"
+              data-input="${pre}sync" data-change="${pre}set" data-index="${i}" data-pair="dpi-range-${i}">
+            <span class="muted small">DPI</span>
+          </span>
+        </div>
+        <input id="dpi-range-${i}" type="range" min="${info.minDpi}" max="${info.maxDpi}" step="${info.step}" value="${dpi}" aria-label="Stage ${i + 1} DPI slider"
+          style="accent-color:${color}" data-input="${pre}sync" data-change="${pre}set" data-index="${i}" data-pair="dpi-num-${i}">
+        <button type="button" class="icon-btn small" aria-label="Remove stage ${i + 1}" data-action="${pre}remove" data-index="${i}" ${m.dpiStages.length === 1 ? 'disabled' : ''}>${icon('close', 16)}</button>
+      </div>`;
+    })
+    .join('');
+  return `
+          <div class="stack gap-8" role="radiogroup" aria-labelledby="${labelledBy}">${stages}</div>
+          <div class="row between muted small"><span>${fmt(info.minDpi)}</span><span>Drag a slider or type a value (steps of ${info.step})</span><span>${fmt(info.maxDpi)}</span></div>
+          <button type="button" class="btn dashed" data-action="${pre}add" ${m.dpiStages.length >= MAX_DPI_STAGES ? 'disabled' : ''}>${icon('plus', 16)} Add stage</button>`;
+}
+
+/**
+ * What the stage editor's controls do, for the profile (or ‘Habits’) the
+ * page is showing.
+ * @param {string} pre
+ */
+export function stageActions(pre) {
+  return {
+    // Keeps a slider and its number box showing the same value while you drag or type.
+    [`${pre}sync`](/** @type {HTMLElement} */ el) {
+      const input = /** @type {HTMLInputElement} */ (el);
+      const pair = el.dataset.pair ? document.getElementById(el.dataset.pair) : null;
+      if (pair instanceof HTMLInputElement && input.value !== '' && Number.isFinite(Number(input.value))) {
+        pair.value = input.value;
+      }
+    },
+    async [`${pre}set`](/** @type {HTMLElement} */ el, /** @type {import('../main.js').Ctx} */ ctx) {
+      const p = ctx.profile();
+      const dpi = typedDpi(el, ctx);
+      if (!p || dpi === null) return ctx.rerender();
+      p.mouse.dpiStages[Number(el.dataset.index)] = dpi;
+      await ctx.commit();
+    },
+    async [`${pre}pick`](/** @type {HTMLElement} */ el, /** @type {import('../main.js').Ctx} */ ctx) {
+      const p = ctx.profile();
+      if (!p) return;
+      p.mouse.activeDpiStage = Number(el.dataset.index);
+      await ctx.commit();
+    },
+    async [`${pre}add`](/** @type {HTMLElement} */ _el, /** @type {import('../main.js').Ctx} */ ctx) {
+      const p = ctx.profile();
+      if (!p || p.mouse.dpiStages.length >= MAX_DPI_STAGES) return;
+      const last = p.mouse.dpiStages[p.mouse.dpiStages.length - 1] || 800;
+      p.mouse.dpiStages.push(fitDpi(last * 2, mouseInfo(ctx)));
+      await ctx.commit();
+    },
+    async [`${pre}remove`](/** @type {HTMLElement} */ el, /** @type {import('../main.js').Ctx} */ ctx) {
+      const p = ctx.profile();
+      if (!p || p.mouse.dpiStages.length <= 1) return;
+      const i = Number(el.dataset.index);
+      p.mouse.dpiStages.splice(i, 1);
+      if (p.mouse.activeDpiStage >= p.mouse.dpiStages.length || p.mouse.activeDpiStage > i) {
+        p.mouse.activeDpiStage = Math.max(0, p.mouse.activeDpiStage - 1);
+      }
+      await ctx.commit();
+    },
+  };
+}
+
 /** @type {import('../main.js').View} */
 export const dpiView = {
   nav: 'devices',
@@ -65,30 +152,6 @@ export const dpiView = {
 
     const r = ctx.store.routinist;
     const habitsHaveThese = !!ctx.store.routinistDpi && !!r && JSON.stringify(r.mouse.dpiStages) === JSON.stringify(m.dpiStages) && r.mouse.activeDpiStage === m.activeDpiStage;
-    const stages = m.dpiStages
-      .map((dpi, i) => {
-        const on = m.activeDpiStage === i;
-        const color = DPI_STAGE_COLORS[i % DPI_STAGE_COLORS.length];
-        return `
-        <div class="stage ${on ? 'active' : ''}">
-          <button type="button" class="stage-radio" role="radio" aria-checked="${on}" aria-label="Make stage ${i + 1} active" data-action="pick" data-index="${i}" style="border-color:${color}">
-            <span style="background:${on ? color : 'transparent'}"></span>
-          </button>
-          <div class="stage-value">
-            <label class="muted small" for="dpi-num-${i}">Stage ${i + 1}</label>
-            <span class="row gap-8">
-              <input id="dpi-num-${i}" class="input dpi-num" type="number" inputmode="numeric" min="${info.minDpi}" max="${info.maxDpi}" step="${info.step}" value="${dpi}"
-                data-input="sync" data-change="set" data-index="${i}" data-pair="dpi-range-${i}">
-              <span class="muted small">DPI</span>
-            </span>
-          </div>
-          <input id="dpi-range-${i}" type="range" min="${info.minDpi}" max="${info.maxDpi}" step="${info.step}" value="${dpi}" aria-label="Stage ${i + 1} DPI slider"
-            style="accent-color:${color}" data-input="sync" data-change="set" data-index="${i}" data-pair="dpi-num-${i}">
-          <button type="button" class="icon-btn small" aria-label="Remove stage ${i + 1}" data-action="remove" data-index="${i}" ${m.dpiStages.length === 1 ? 'disabled' : ''}>${icon('close', 16)}</button>
-        </div>`;
-      })
-      .join('');
-
     const buttonOptions = info.buttons
       .map((b) => `<option value="${esc(b.id)}" ${b.id === m.sniper.button ? 'selected' : ''}>${esc(b.label)}</option>`)
       .join('');
@@ -112,9 +175,7 @@ export const dpiView = {
           <p class="muted">${info.logitech
             ? 'Click a circle to make that stage active; it is sent to your mouse. A button set to DPI cycle switches between them.'
             : 'The DPI button on your mouse cycles through these stages. Click a circle to make that stage active.'}</p>
-          <div class="stack gap-8" role="radiogroup" aria-labelledby="stages-h">${stages}</div>
-          <div class="row between muted small"><span>${fmt(info.minDpi)}</span><span>Drag a slider or type a value (steps of ${info.step})</span><span>${fmt(info.maxDpi)}</span></div>
-          <button type="button" class="btn dashed" data-action="add" ${m.dpiStages.length >= MAX_DPI_STAGES ? 'disabled' : ''}>${icon('plus', 16)} Add stage</button>
+          ${stageEditor(m, info, '', 'stages-h')}
           <div class="row between wrap gap-12" style="align-items:center;padding-top:12px;border-top:1px solid var(--line)">
             <span class="muted small" style="flex:1 1 220px">${habitsHaveThese ? 'These DPI stages are in your ‘Habits’.' : 'Use these DPI stages in every game: put them in your ‘Habits’, then apply them on any profile\'s page.'}</span>
             ${hoverTip(`<button type="button" class="btn small" data-action="to-habits">${icon('copy', 16)} Copy to ${habitsMark(15)}${habitsHaveThese ? ' again' : ''}</button>`, 'dpi-habits-tip', HABITS_TIP)}
@@ -187,44 +248,7 @@ export const dpiView = {
       await ctx.commit();
       toast(`DPI stages copied to ‘Habits’: ${dpiStagesText(p.mouse)}.`);
     },
-    // Keeps a slider and its number box showing the same value while you drag or type.
-    sync(el) {
-      const input = /** @type {HTMLInputElement} */ (el);
-      const pair = el.dataset.pair ? document.getElementById(el.dataset.pair) : null;
-      if (pair instanceof HTMLInputElement && input.value !== '' && Number.isFinite(Number(input.value))) {
-        pair.value = input.value;
-      }
-    },
-    async set(el, ctx) {
-      const p = ctx.profile();
-      const dpi = typedDpi(el, ctx);
-      if (!p || dpi === null) return ctx.rerender();
-      p.mouse.dpiStages[Number(el.dataset.index)] = dpi;
-      await ctx.commit();
-    },
-    async pick(el, ctx) {
-      const p = ctx.profile();
-      if (!p) return;
-      p.mouse.activeDpiStage = Number(el.dataset.index);
-      await ctx.commit();
-    },
-    async add(_el, ctx) {
-      const p = ctx.profile();
-      if (!p || p.mouse.dpiStages.length >= MAX_DPI_STAGES) return;
-      const last = p.mouse.dpiStages[p.mouse.dpiStages.length - 1] || 800;
-      p.mouse.dpiStages.push(fitDpi(last * 2, mouseInfo(ctx)));
-      await ctx.commit();
-    },
-    async remove(el, ctx) {
-      const p = ctx.profile();
-      if (!p || p.mouse.dpiStages.length <= 1) return;
-      const i = Number(el.dataset.index);
-      p.mouse.dpiStages.splice(i, 1);
-      if (p.mouse.activeDpiStage >= p.mouse.dpiStages.length || p.mouse.activeDpiStage > i) {
-        p.mouse.activeDpiStage = Math.max(0, p.mouse.activeDpiStage - 1);
-      }
-      await ctx.commit();
-    },
+    ...stageActions(''),
     async sniper(_el, ctx) {
       const p = ctx.profile();
       if (!p) return;
