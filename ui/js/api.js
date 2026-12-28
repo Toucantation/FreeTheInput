@@ -231,7 +231,7 @@ export function onMouseButton(callback) {
 /** @returns {Promise<AppInfo>} */
 export async function appInfo() {
   if (isDesktop) return invoke('app_info');
-  return { version: '0.1.2', configPath: '', portable: false, os: '' };
+  return { version: '0.1.3', configPath: '', portable: false, os: '' };
 }
 
 /**
@@ -268,7 +268,7 @@ export async function thirdPartyNotices() {
  */
 export async function updateStatus(check) {
   if (isDesktop) return invoke('update_status', { check });
-  return { supported: false, portable: false, current: '0.1.2', checked: false, latest: null, notes: null, error: null, page: 'https://github.com/Toucantation/FreeTheInput/releases/latest' };
+  return { supported: false, portable: false, current: '0.1.3', checked: false, latest: null, notes: null, error: null, page: 'https://github.com/Toucantation/FreeTheInput/releases/latest' };
 }
 
 /**
