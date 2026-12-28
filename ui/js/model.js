@@ -69,7 +69,6 @@
  * @property {boolean} autoSwitch
  * @property {string|null} [gamePath]  The game's folder (Steam) or program path.
  * @property {string|null} [art]  The profile's picture as a data: URL.
- * @property {boolean|null} [artFromGame]  Whether it came from the linked game (unlinking removes it). Null: not known, set by an older version.
  * @property {number|null} [lastActive]  When another profile took over from it (ms).
  * @property {string} color
  * @property {MouseSettings} mouse
@@ -373,7 +372,6 @@ export function newProfile(name, color = TILE_COLORS[0]) {
     autoSwitch: false,
     gamePath: null,
     art: null,
-    artFromGame: null,
     color,
     mouse: defaultMouse(),
     keyboard: defaultKeyboard(),
@@ -792,34 +790,6 @@ export function shrinkPicture(src, maxW = 460, maxH = 460) {
     img.onerror = () => reject(new Error("That file isn't a picture this app can show."));
     img.src = src;
   });
-}
-
-/**
- * Whether two pictures look the same (small copies of them compared).
- * @param {string} a
- * @param {string} b
- * @returns {Promise<boolean>}
- */
-export async function samePicture(a, b) {
-  if (a === b) return true;
-  const small = (/** @type {string} */ src) => new Promise((/** @type {(v: Uint8ClampedArray | null) => void} */ resolve) => {
-    const img = new Image();
-    img.onload = () => {
-      const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = 16;
-      const g = canvas.getContext('2d');
-      if (!g) return resolve(null);
-      g.drawImage(img, 0, 0, 16, 16);
-      resolve(g.getImageData(0, 0, 16, 16).data);
-    };
-    img.onerror = () => resolve(null);
-    img.src = src;
-  });
-  const [x, y] = await Promise.all([small(a), small(b)]);
-  if (!x || !y) return false;
-  let off = 0;
-  for (let i = 0; i < x.length; i++) off += Math.abs(x[i] - y[i]);
-  return off / x.length < 6;
 }
 
 /**
