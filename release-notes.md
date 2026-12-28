@@ -21,7 +21,7 @@
 - **New profile page:** what's changed at a glance, and a menu for the picture and color on the profile's picture.
 - **Habits** can be applied to one device or all of them, and can hold your DPI stages.
 - **Use for desktop** picks the profile used when none of your games is in front.
-- Unlinking a game removes its picture from the profile. A picture you picked yourself stays.
+- Unlinking a game also removes the profile's picture.
 
 ## Installing
 - A new-looking installer.
