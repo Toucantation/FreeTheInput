@@ -637,6 +637,10 @@ pub struct Profile {
     /// The profile's picture, as a data: URL (game cover art or icon).
     #[serde(default)]
     pub art: Option<String>,
+    /// Whether that picture came from the linked game (unlinking removes it)
+    /// or was picked by the user. None: set before this was kept.
+    #[serde(default)]
+    pub art_from_game: Option<bool>,
     /// Tile color shown on the Profiles screen.
     #[serde(default = "default_tile_color")]
     pub color: String,
@@ -676,6 +680,7 @@ impl Profile {
             auto_switch: false,
             game_path: None,
             art: None,
+            art_from_game: None,
             color: default_tile_color(),
             mouse: MouseSettings::default(),
             keyboard: KeyboardSettings::default(),
