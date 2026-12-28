@@ -4,7 +4,7 @@
 import * as api from '../api.js';
 import {
   ROUTINIST_ID, TILE_COLORS, agoText, applyRoutinist, bindingsOf, desktopProfile, canCopyAction, clone, describeAction, forgetProfileInMacros, getBinding,
-  dpiStagesText, inputName, profileArt, profileCounts, routinistKeys, setActive, shortName, samePicture, shrinkPicture, uid, uniqueName,
+  dpiStagesText, inputName, profileArt, profileCounts, routinistKeys, setActive, shortName, shrinkPicture, uid, uniqueName,
 } from '../model.js';
 import { bar, habitsMark, HABITS_TIP, controllerSvg, esc, icon, infoTip, toast, toggle } from '../ui.js';
 import { whenLoaded } from '../mouseart.js';
@@ -633,28 +633,17 @@ export const profileView = {
     async unlink(_el, ctx) {
       const p = ctx.profile();
       if (!p) return;
-      const { id, art, gamePath } = p;
       p.linkedGame = null;
       p.gamePath = null;
       p.autoSwitch = false;
-      // The game's picture goes with it; one the user picked stays.
-      const unsure = !!art && typeof p.artFromGame !== 'boolean';
-      if (p.artFromGame) {
-        p.art = null;
-        p.artFromGame = null;
-      }
-      await ctx.commit();
-      if (!unsure || !art || !(await isGamePicture(art, gamePath || null))) return;
-      const fresh = ctx.store.profiles.find((x) => x.id === id);
-      if (!fresh || fresh.linkedGame || fresh.art !== art) return;
-      fresh.art = null;
+      // The picture goes with it, also one the user added.
+      p.art = null;
       await ctx.commit();
     },
     async 'remove-art'(_el, ctx) {
       const p = ctx.profile();
       if (!p) return;
       p.art = null;
-      p.artFromGame = null;
       await ctx.commit();
     },
     async 'art-file'(el, ctx) {
@@ -670,7 +659,6 @@ export const profileView = {
           r.readAsDataURL(file);
         });
         p.art = await shrinkPicture(/** @type {string} */ (raw));
-        p.artFromGame = false;
         await ctx.commit();
       } catch (err) {
         toast(`${err instanceof Error ? err.message : err}`, 'error');
@@ -772,23 +760,6 @@ export const profileView = {
 };
 
 /**
- * Whether a profile's picture is its linked game's, for profiles saved
- * before that was kept: gets the game's picture again and compares.
- * @param {string} art
- * @param {string|null} path
- */
-async function isGamePicture(art, path) {
-  if (!path) return false;
-  try {
-    const steam = (await api.listSteamGames()).find((g) => g.path === path);
-    const theirs = await api.gameArt(steam ? steam.appId : null, path);
-    return !!theirs && (await samePicture(art, theirs));
-  } catch {
-    return false;
-  }
-}
-
-/**
  * Links a game to the profile being edited, names the profile after it if it
  * still has a default name, turns on automatic switching, and fetches its
  * picture (Steam art or the program's icon).
@@ -799,6 +770,8 @@ async function linkGame(ctx, g) {
   const p = ctx.profile();
   if (!p) return;
   picker.open = false;
+  // Another game's picture doesn't stay on this one.
+  if (p.linkedGame) p.art = null;
   p.linkedGame = g.source === 'steam' ? g.name : g.exe || g.name;
   p.gamePath = g.path || null;
   p.autoSwitch = true;
@@ -807,11 +780,6 @@ async function linkGame(ctx, g) {
       ctx.store.profiles.filter((x) => x.id !== p.id).map((x) => x.name),
       g.name.replace(/\.exe$/i, ''),
     );
-  }
-  // Another game's picture doesn't stay on this one.
-  if (p.artFromGame) {
-    p.art = null;
-    p.artFromGame = null;
   }
   const id = p.id;
   const linked = p.linkedGame;
@@ -826,7 +794,6 @@ async function linkGame(ctx, g) {
       // Unlinked again, or linked to another game, meanwhile.
       if (!now || now.linkedGame !== linked) return;
       now.art = picture;
-      now.artFromGame = true;
       await ctx.commit();
     } else if (g.source === 'steam') {
       toast("Steam hasn't saved a picture for this game yet. Use Change picture to pick one.");

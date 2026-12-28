@@ -201,7 +201,6 @@ pub fn profile_for_game(store: &Store, game: &Game, art: Option<String>) -> Prof
     p.linked_game = Some(game.name.clone());
     p.game_path = Some(game.path.clone());
     p.auto_switch = true;
-    p.art_from_game = art.is_some().then_some(true);
     p.art = art;
     p
 }
