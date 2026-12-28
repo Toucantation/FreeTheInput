@@ -69,9 +69,25 @@ pub fn start(app: AppHandle) {
     );
     let for_buttons = app.clone();
     let for_wake = app.clone();
+    let picked = std::sync::Mutex::new(std::collections::HashSet::<(String, String)>::new());
     logitech::set_hooks(logitech::Hooks {
         button: Box::new(move |device, button, down| {
-            actions::button(device, button, down);
+            // On Map Keybinds → Mouse a button only picks itself.
+            let id = (device.to_string(), button.to_string());
+            let only_picks = picked.lock().is_ok_and(|mut p| {
+                if !down {
+                    return p.remove(&id);
+                }
+                let take =
+                    button != "left" && !button.starts_with("kbd:") && crate::mousehook::picking();
+                if take {
+                    p.insert(id);
+                }
+                take
+            });
+            if !only_picks {
+                actions::button(device, button, down);
+            }
             let _ = for_buttons.emit(
                 BUTTON_EVENT,
                 ButtonEvent {
@@ -85,6 +101,16 @@ pub fn start(app: AppHandle) {
     let for_keys = app.clone();
     crate::kbhook::set_on_key(Box::new(move |id, down| {
         let _ = for_keys.emit(
+            BUTTON_EVENT,
+            ButtonEvent {
+                button: id.to_string(),
+                down,
+            },
+        );
+    }));
+    let for_picks = app.clone();
+    crate::mousehook::set_on_button(Box::new(move |id, down| {
+        let _ = for_picks.emit(
             BUTTON_EVENT,
             ButtonEvent {
                 button: id.to_string(),

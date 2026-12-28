@@ -90,7 +90,9 @@
  * @property {boolean} notifyProfileChange  Show a notification when the active profile changes.
  * @property {{x: number, y: number} | null} [overlayPosition]  Where the overlay sits, as a share (0–1) of the room on the screen; null: top-right corner.
  * @property {boolean} [gameOverlay]  While a game is played, show its profile's macro buttons and names in a corner of the screen.
- * @property {boolean} gkeysAsFkeys  Read F13–F21 as G1–G9 while a Logitech keyboard with G-keys is connected.
+ * @property {boolean} [gkeysOff]  Leave F13–F21 alone. Otherwise they're G1–G9 while a Logitech keyboard with G-keys is connected.
+ * @property {boolean} gkeysAsFkeys  A keyboard whose G-keys were set up in G HUB may be switched back to F13–F21 (the user said so).
+ * @property {boolean} [gkeysAsked]  The question about that was answered.
  * @property {boolean} [alwaysDpi]  Always use alwaysDpiValue on mice, in every profile (DPI stages and DPI buttons are left out; sniper still works).
  * @property {number} [alwaysDpiValue]  The DPI used while alwaysDpi is on.
  * @property {boolean} [checkUpdates]  Look for a newer version at start and once a day (builds that can update).
@@ -142,6 +144,7 @@
  * @property {boolean} supportsButtons
  * @property {boolean} supportsMacros
  * @property {number} [gkeys]  G-keys FreeTheInput can read (keyboards), e.g. 9 on a G915 X.
+ * @property {boolean} [gkeysNumbered]  Its G-keys send numbers (set up in G HUB) instead of F13–F21.
  * @property {{code: string, label: string}[]} [extraKeys]  Keys beyond the usual ones that type a key of their own (a Razer BlackWidow's M1–M5 type F13–F17), drawn in Map Keybinds.
  * @property {{percent: number|null, charging: boolean, full: boolean, powered?: boolean} | null} [battery]  Last battery reading (wireless devices).
  * @property {boolean} simulated
@@ -387,7 +390,7 @@ export function newMacro(name) {
 
 /** @returns {AppSettings} */
 export function defaultSettings() {
-  return { demoDevices: true, logitechEnabled: true, logitechDpiTakeover: true, autoAddGames: true, closeToTray: true, startWithComputer: false, notifyProfileChange: true, gameOverlay: false, overlayPosition: null, gkeyIds: [], gkeysAsFkeys: false, alwaysDpi: false, alwaysDpiValue: 800, checkUpdates: true, installUpdates: false, tester: false, testChannel: null, welcomeSeen: false, keyboardLayout: null, keyboardLayouts: {}, mouseModels: {}, mouseDrawings: {}, foundDrawings: {}, lookupOnline: true, sketchPrompts: {}, installId: '', lookupNoticeSeen: false, sidePlates: {}, manualDevices: [], hiddenDevices: [], deviceOrder: [], desktopProfile: '' };
+  return { demoDevices: true, logitechEnabled: true, logitechDpiTakeover: true, autoAddGames: true, closeToTray: true, startWithComputer: false, notifyProfileChange: true, gameOverlay: false, overlayPosition: null, gkeyIds: [], gkeysAsFkeys: false, gkeysOff: false, gkeysAsked: false, alwaysDpi: false, alwaysDpiValue: 800, checkUpdates: true, installUpdates: false, tester: false, testChannel: null, welcomeSeen: false, keyboardLayout: null, keyboardLayouts: {}, mouseModels: {}, mouseDrawings: {}, foundDrawings: {}, lookupOnline: true, sketchPrompts: {}, installId: '', lookupNoticeSeen: false, sidePlates: {}, manualDevices: [], hiddenDevices: [], deviceOrder: [], desktopProfile: '' };
 }
 
 /** @returns {Store} */

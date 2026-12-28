@@ -8,7 +8,7 @@ import {
   recognizedSummary, setBinding, shortName,
   isBasic,
 } from '../model.js';
-import { gkeyLearnHeard, gkeyLearnStart, gkeyLearnStop, onMouseButton } from '../api.js';
+import { gkeyLearnHeard, gkeyLearnStart, gkeyLearnStop, onMouseButton, pickButtons } from '../api.js';
 import { keyboardMap, layoutKeys } from '../keyboard-layout.js';
 import { KEY_LIST, bestKey, keyChoice, matchRank } from '../key-list.js';
 import {
@@ -162,11 +162,11 @@ function copyPicker(ctx, p, device, binding, what) {
       const now = there ? bindingText(ctx, x, there) : 'Default';
       const same = !!there && JSON.stringify(there.action) === JSON.stringify(binding.action) && (there.label || null) === (binding.label || null);
       let sub = same ? 'Already the same' : `Now: ${now}`;
-      if (!ok) sub = 'Only macros shared with every profile can go in ‘Habits’';
+      if (!ok) sub = 'Only macros shared with every profile can go in ' + habitsMark();
       const on = ok && pick.includes(x.id);
       return `<label class="share-row ${ok ? '' : 'here'}">
           <span class="share-avatar" style="background:${routine ? 'var(--accent)' : esc(x.color)};${routine ? 'color:var(--accent-ink)' : ''}">${routine ? 'H' : esc((x.name.trim()[0] || '?').toUpperCase())}</span>
-          <span class="grow"><span class="row gap-4" style="align-items:center"><span class="title">${routine ? habitsMark(16) : esc(x.name)}</span>${routine ? infoTip('copy-routine-tip', 'Adds this to your <b>‘Habits’</b>: the buttons and keys you set the same way in every game. It doesn\'t change any profile now; <b>Apply</b> on a profile\'s page copies your ‘Habits’ into that profile.', 'What does copying to Habits do?') : ''}</span><span class="muted small">${esc(sub)}</span></span>
+          <span class="grow"><span class="row gap-4" style="align-items:center"><span class="title">${routine ? habitsMark() : esc(x.name)}</span>${routine ? infoTip('copy-routine-tip', 'Adds this to your <b>' + habitsMark() + '</b>: the buttons and keys you set the same way in every game. It doesn\'t change any profile now; <b>Apply</b> on a profile\'s page copies your ' + habitsMark() + ' into that profile.', 'What does copying to Habits do?') : ''}</span><span class="muted small">${esc(sub)}</span></span>
           <input type="checkbox" class="check" data-change="copy-tick" data-value="${esc(x.id)}" ${on ? 'checked' : ''} ${ok ? '' : 'disabled'}>
         </label>`;
     })
@@ -362,15 +362,19 @@ function gkeyNote(ctx) {
         </div>`;
   }
   const saved = ctx.store.settings.gkeyIds || [];
-  const fkeys = ctx.store.settings.gkeysAsFkeys === true;
+  // Sending numbers (set up in G HUB), and not switched over.
+  const numbered = !!(board && board.gkeysNumbered) && ctx.store.settings.gkeysAsFkeys !== true;
+  const fkeys = !ctx.store.settings.gkeysOff && !numbered;
   return `
         <div class="row between" style="flex-wrap:wrap;gap:12px">
           <p class="muted small" style="margin:0;flex:1 1 320px">${total
             ? (fkeys
-              ? `G1–G${total} on your keyboard: press one, or click it here, to change it. They type F13–F${12 + total}, which FreeTheInput reads as G1–G${total}, and it keeps the keyboard that way, so they stay right after a restart.`
-              : `G1–G${total} on your keyboard: press one, or click it here, to change it. Out of the box they type F13–F${12 + total}, which FreeTheInput leaves alone unless Settings → Read F13–F21 as G-keys is on. With key customization on (Fn+1 or G HUB), they send numbers instead, which can change after a restart: ${saved.length ? `set up here (G1–G${saved.length}). If a G-key picks the wrong one, turn on Read F13–F21 as G-keys in Settings, which fixes it for good.` : 'click Set up G-keys so FreeTheInput knows which is which, or turn on Read F13–F21 as G-keys in Settings, which needs no setup.'}`)
+              ? `G1–G${total} on your keyboard: press one, or click it here, to change it. One you haven't changed does nothing.`
+              : numbered
+                ? `G1–G${total} on your keyboard: press one, or click it here, to change it. They're set up in G HUB, so they send numbers that can change after a restart. ${saved.length ? `Set up here (G1–G${saved.length}).` : 'Click Set up G-keys so FreeTheInput knows which is which'}${saved.length ? ' If one picks the wrong key, use Let FreeTheInput handle them, which fixes it for good.' : ', or let FreeTheInput handle them, which needs no setup.'}`
+                : `Your G-keys type F13–F${12 + total}, and FreeTheInput leaves them alone: Settings → Read F13–F21 as G-keys is off.`)
             : 'G1–G5 work on Logitech keyboards that have them: press one, or click it here, to change it. On older keyboards, G-keys only report presses once one is changed, and then FreeTheInput handles all of them, so set the others too.'}</p>
-          ${total && !fkeys ? `<button type="button" class="btn" data-action="gkeys-setup">${saved.length ? 'Set up G-keys again' : 'Set up G-keys'}</button>` : ''}
+          ${numbered ? `<span class="row wrap gap-8"><button type="button" class="btn" data-action="gkeys-take">Let FreeTheInput handle them</button><button type="button" class="btn" data-action="gkeys-setup">${saved.length ? 'Set up G-keys again' : 'Set up G-keys'}</button></span>` : ''}
         </div>`;
 }
 
@@ -511,8 +515,8 @@ function pressedCode(ctx, code) {
   const f = /^F(1[3-9]|2[01])$/.exec(code);
   // Whichever keyboard's drawing is open: the key says nothing about where
   // it came from.
-  const gkeys = ctx.devices.some((d) => d.kind === 'keyboard' && d.gkeys);
-  return f && gkeys && ctx.store.settings.gkeysAsFkeys === true ? `G${Number(f[1]) - 12}` : code;
+  const n = Math.max(0, ...ctx.devices.filter((d) => d.kind === 'keyboard').map((d) => d.gkeys || 0));
+  return f && !ctx.store.settings.gkeysOff && Number(f[1]) - 12 <= n ? `G${Number(f[1]) - 12}` : code;
 }
 
 /**
@@ -529,7 +533,7 @@ function habitDpi(ctx, p) {
         <div class="setting-row">
           <div class="stack gap-4">
             <h2 id="habit-dpi-h">DPI stages</h2>
-            <span class="muted">${on ? `One of your ‘Habits’: applying them sets a profile's DPI stages to these. Starts at <b style="color:#fff">${(m.dpiStages[m.activeDpiStage] || m.dpiStages[0]).toLocaleString('en-US')} DPI</b>; click a circle to start at another.` : 'Not one of your ‘Habits’: applying them leaves each profile\'s DPI as it is. Turn this on to use the same DPI stages in every game.'}</span>
+            <span class="muted">${on ? `One of your ${habitsMark()}: applying them sets a profile's DPI stages to these. Starts at <b style="color:#fff">${(m.dpiStages[m.activeDpiStage] || m.dpiStages[0]).toLocaleString('en-US')} DPI</b>; click a circle to start at another.` : 'Not one of your ' + habitsMark() + ': applying them leaves each profile\'s DPI as it is. Turn this on to use the same DPI stages in every game.'}</span>
           </div>
           ${toggle({ action: 'habit-dpi', checked: on, labelledBy: 'habit-dpi-h' })}
         </div>
@@ -739,7 +743,7 @@ export const keybindsView = {
         .join('');
       left = `
         <section class="card" aria-labelledby="btns-h">
-          <div class="card-head"><h2 id="btns-h">Buttons</h2><span class="row wrap gap-12" style="align-items:center">${devicePicker(ctx, 'mouse')}<span class="muted small">${logitech && takeover ? 'Pick a button, or press it on your mouse' : 'Pick a button, or press it on your mouse (left: click an empty spot)'}</span></span></div>
+          <div class="card-head"><h2 id="btns-h">Buttons</h2><span class="row wrap gap-12" style="align-items:center">${devicePicker(ctx, 'mouse')}<span class="muted small">${logitech && takeover ? 'Pick a button, or press it on your mouse' : 'Pick a button, or press it on your mouse (for the left one, click it here)'}</span></span></div>
           ${mouse && isBasic(mouse) ? `<div class="notice">Your ${esc(shortName(mouse.name))}${recognizedSummary(mouse) ? ` (${esc(recognizedSummary(mouse))})` : ''}: its right button, wheel click and side buttons can be changed, like on any mouse (Windows). The left button always clicks. Extra buttons beyond these need FreeTheInput to support this mouse.</div>` : ''}
           <div class="row wrap gap-24">
             <div class="mouse-map">
@@ -867,17 +871,17 @@ export const keybindsView = {
             <span class="muted">Now: ${esc(bindingText(ctx, p, binding))}</span>
           </div>
           ${logitech && !takeover ? '<div class="notice">Saved in this profile. Turn on <b>Control from FreeTheInput</b> to use it on your mouse.</div>' : ''}
-          ${routine ? `<span class="muted small">${binding ? 'One of your ‘Habits’: applying them to a profile sets this there.' : 'Not one of your ‘Habits’: applying them leaves this as it is in each profile.'}</span>` : ''}
+          ${routine ? `<span class="muted small">${binding ? 'One of your ' + habitsMark() + ': applying them to a profile sets this there.' : 'Not one of your ' + habitsMark() + ': applying them leaves this as it is in each profile.'}</span>` : ''}
           <div class="opt-grid" style="grid-template-columns:repeat(3,minmax(0,1fr))" role="radiogroup" aria-label="Action type">${cats}</div>
           ${panel}
           <div class="field">
             <label for="bind-label">Label (optional)</label>
             <input id="bind-label" class="input" placeholder="e.g. Melee" maxlength="30" value="${esc(binding && binding.label ? binding.label : '')}" data-change="label" autocomplete="off">
           </div>
-          ${routine && macros(ctx, p).length ? '<span class="muted small">‘Habits’ can use macros shared with every profile.</span>' : ''}
+          ${routine && macros(ctx, p).length ? '<span class="muted small">' + habitsMark() + ' can use macros shared with every profile.</span>' : ''}
           <div class="row wrap gap-8" style="justify-content:flex-end;padding-top:8px;border-top:1px solid var(--line)">
             <button type="button" class="btn" data-action="copy-open" ${binding && binding.action.type !== 'default' ? '' : 'disabled title="Set it first"'}>${icon('copy', 16)} ${routine ? 'Copy to profiles…' : 'Copy to other profiles…'}</button>
-            <button type="button" class="btn" data-action="reset" ${binding ? '' : 'disabled'}>${routine ? `Take out of Habits` : device === 'keyboard' ? 'Remove this change' : 'Reset to default'}</button>
+            <button type="button" class="btn" data-action="reset" ${binding ? '' : 'disabled'}>${routine ? `<span>Take out of ${habitsMark()}</span>` : device === 'keyboard' ? 'Remove this change' : 'Reset to default'}</button>
           </div>
         </section>`;
     }
@@ -886,7 +890,7 @@ export const keybindsView = {
       ${pageHeader({
         ...(routine ? { back: '#/devices', backLabel: 'Back to Devices & Profiles' } : backFor(ctx.query, base)),
         eyebrow: routine ? undefined : `Edit Profile (${p.name})`,
-        eyebrowHtml: routine ? habitsMark(16) : undefined,
+        eyebrowHtml: routine ? habitsMark() : undefined,
         title: 'Map Keybinds',
         nav: routine ? '<a class="btn small primary" href="#/devices">Done</a>' : profileNav(base, 'keybinds', openedFrom(ctx.query)),
         right: `<div class="seg" role="radiogroup" aria-label="Device">
@@ -895,12 +899,12 @@ export const keybindsView = {
           ${device === 'controller' || ctx.devices.some((d) => d.kind === 'controller') || controllerBindings(p).length ? `<a role="radio" aria-checked="${device === 'controller'}" href="${withFrom(`${base}/keybinds?device=controller`, openedFrom(ctx.query))}" style="display:inline-flex;align-items:center;min-height:40px;padding:0 14px;border-radius:9px;text-decoration:none;font-weight:600;font-size:14px;color:${device === 'controller' ? '#fff' : 'var(--muted-2)'};background:${device === 'controller' ? '#232B3B' : 'transparent'}">Controller</a>` : ''}
         </div>`,
       })}
-      ${routine ? `<div class="notice"><b style="color:#fff">Your ‘Habits’</b> are the buttons and keys you set the same way in every game. Set only those here: anything left at Default isn't one of them. On a profile's page, <b>Apply</b> copies these into that profile and leaves the rest of it alone. Nothing here does anything by itself.</div>` : ''}
+      ${routine ? `<div class="notice"><b style="color:#fff">Your ${habitsMark()}</b> are the buttons and keys you set the same way in every game. Set only those here: anything left at Default isn't one of them. On a profile's page, <b>Apply</b> copies these into that profile and leaves the rest of it alone. Nothing here does anything by itself.</div>` : ''}
       ${routine && device === 'mouse' ? habitDpi(ctx, p) : ''}
       ${device === 'keyboard' ? keyboardCard(ctx, p, list, input) : ''}
       <div class="${device === 'mouse' && mouseDrawing(ctx, mouse) ? 'stack gap-24' : 'grid-2'}">${left}${right}</div>
       <div class="footer-bar">
-        <span class="status"><span class="dot"></span>${routine ? 'Changes to your ‘Habits’ save as you make them. They reach a profile when you apply them there.' : `Changes to ${esc(deviceName)} save as you make them`}</span>
+        <span class="status"><span class="dot"></span>${routine ? '<span>' + 'Changes to your ' + habitsMark() + ' save as you make them. They reach a profile when you apply them there.</span>' : `Changes to ${esc(deviceName)} save as you make them`}</span>
       </div>
       ${state.copyPick && binding ? copyPicker(ctx, p, device, binding, inputLabel(device, input, buttons)) : ''}`;
   },
@@ -988,6 +992,12 @@ export const keybindsView = {
       openEditor(ctx, gkeyCount(ctx), extraKeys(ctx));
       state.capturing = '';
       ctx.rerender();
+    },
+    async 'gkeys-take'(_el, ctx) {
+      ctx.store.settings.gkeysAsFkeys = true;
+      ctx.store.settings.gkeysOff = false;
+      await ctx.commit();
+      window.setTimeout(() => ctx.rescan(), 1500);
     },
     async 'gkeys-setup'(_el, ctx) {
       const total = gkeyCount(ctx);
@@ -1155,6 +1165,7 @@ export const keybindsView = {
   // Leaving the screen cancels setting up G-keys.
   leave() {
     leaveEditor();
+    pickButtons(false);
     steering = false;
     downHere.clear();
     heldKeys.clear();
@@ -1255,7 +1266,8 @@ export const keybindsView = {
     window.addEventListener('pointerdown', onClick, true);
     lightKeys(root);
     // Pressing a button on the mouse selects it (not the left button: that's
-    // how you click around this screen).
+    // how you click around this screen), and does nothing else here.
+    pickButtons(context(ctx).device === 'mouse');
     onPress = (e) => {
       const { device, buttons } = context(ctx);
       if (e.down) expectTyping(e.button, ctx);
@@ -1287,20 +1299,6 @@ export const keybindsView = {
       state.cat = '';
       ctx.rerender();
     };
-    // The left button can't be pressed "on the mouse" like the others (it's
-    // how you click around), so clicking an empty spot of the page selects it.
-    /** @param {MouseEvent} e */
-    const onLeft = (e) => {
-      if (e.button !== 0 || state.capturing || state.copyPick || editing()) return;
-      const t = e.target;
-      if (!(t instanceof Element) || t.closest('button, a, input, select, textarea, label, summary, [data-action], [contenteditable], .mouse-art')) return;
-      const { device, buttons } = context(ctx);
-      if (device !== 'mouse' || !buttons.some((b) => b.id === 'left') || state.mouseSel === 'left') return;
-      state.mouseSel = 'left';
-      state.cat = '';
-      ctx.rerender();
-    };
-    root.addEventListener('mousedown', onLeft);
     // The mouse drawing: labels at the ends of their lines, the picked and
     // changed buttons marked, and clicking a button on it picks it.
     whenLoaded(() => ctx.rerender());
@@ -1339,7 +1337,6 @@ export const keybindsView = {
     return () => {
       root.removeEventListener('click', onArt);
       window.removeEventListener('resize', drawn);
-      root.removeEventListener('mousedown', onLeft);
       window.removeEventListener('keydown', onKey, true);
       window.removeEventListener('keyup', onKeyUp, true);
       window.removeEventListener('blur', onBlur);

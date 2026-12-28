@@ -148,8 +148,9 @@ p { margin: 0; line-height: 1.5; }
 .btn.tile-only > .icon-tile { font-size: 16px; font-weight: 700; color: #fff; }
 .btn:disabled > .icon-tile { opacity: .5; }
 .btn > .icon-tile .rec-dot { margin: 0; }
-.habits-mark { display: inline-block; vertical-align: middle; width: auto; }
-.btn .habits-mark { margin: 0 -2px; }
+.habits-mark { white-space: nowrap; }
+.habits-mark svg { width: .3em; height: .76em; vertical-align: baseline; overflow: visible; margin: 0 .01em; }
+.habits-mark path { fill: none; stroke: var(--accent); stroke-width: 122; stroke-linejoin: miter; }
 .icon-btn { width: 44px; height: 44px; flex-shrink: 0; border-radius: 12px; border: 1px solid var(--line-strong); background: var(--panel); color: #fff; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 .icon-btn.small { width: 36px; height: 36px; border-radius: 9px; }
 .icon-btn:hover:not(:disabled) { border-color: #3D475C; }

@@ -17,6 +17,7 @@
 //! Linux: not yet.
 
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{OnceLock, RwLock};
 
 /// The buttons any mouse's changes can be made to, by profile id.
@@ -26,6 +27,46 @@ pub const ANY_MOUSE: [&str; 4] = ["right", "middle", "side_back", "side_front"];
 fn remapped() -> &'static RwLock<HashSet<String>> {
     static R: OnceLock<RwLock<HashSet<String>>> = OnceLock::new();
     R.get_or_init(|| RwLock::new(HashSet::new()))
+}
+
+/// Whether Map Keybinds → Mouse is open.
+static PICKING: AtomicBool = AtomicBool::new(false);
+
+type OnButton = Box<dyn Fn(&str, bool) + Send + Sync>;
+static ON_BUTTON: OnceLock<OnButton> = OnceLock::new();
+
+/// Told when a button is pressed or let go while picking (see [`set_picking`]).
+pub fn set_on_button(f: OnButton) {
+    let _ = ON_BUTTON.set(f);
+}
+
+/// While on, and FreeTheInput is the window in front, the buttons any mouse
+/// has (not the left) only pick themselves in Map Keybinds. What they're
+/// set to, or what Windows does with them (Back, automatic scrolling, a
+/// menu), would get in the way there, such as by stopping the wheel.
+pub fn set_picking(on: bool) {
+    PICKING.store(on, Ordering::SeqCst);
+    #[cfg(windows)]
+    if on {
+        let _ = win::install();
+    }
+}
+
+/// Whether a button pressed now only picks itself.
+pub fn picking() -> bool {
+    PICKING.load(Ordering::Relaxed) && in_front()
+}
+
+/// Whether the window in front is FreeTheInput's.
+fn in_front() -> bool {
+    #[cfg(windows)]
+    {
+        win::front_process() == std::process::id()
+    }
+    #[cfg(not(windows))]
+    {
+        true
+    }
 }
 
 /// Which button a Windows mouse message is, and whether it's going down:
@@ -87,7 +128,7 @@ mod win {
     use std::sync::{Mutex, OnceLock};
     use std::thread;
 
-    use super::{button_of, remapped};
+    use super::{button_of, picking, remapped, ON_BUTTON};
     use crate::actions;
     use crate::inject::SIGNATURE;
 
@@ -112,12 +153,22 @@ mod win {
     extern "system" {
         fn SetWindowsHookExW(id: i32, proc: HookProc, module: isize, thread: u32) -> isize;
         fn CallNextHookEx(hook: isize, code: i32, wparam: usize, lparam: isize) -> isize;
+        fn GetForegroundWindow() -> isize;
+        fn GetWindowThreadProcessId(hwnd: isize, process: *mut u32) -> u32;
         fn GetMessageW(msg: *mut c_void, hwnd: isize, min: u32, max: u32) -> i32;
     }
 
     #[link(name = "kernel32")]
     extern "system" {
         fn GetModuleHandleW(name: *const u16) -> isize;
+    }
+
+    /// The process whose window is in front (0: none).
+    pub fn front_process() -> u32 {
+        let mut process = 0;
+        // SAFETY: plain Win32 calls; a null window leaves process at 0.
+        unsafe { GetWindowThreadProcessId(GetForegroundWindow(), &mut process) };
+        process
     }
 
     /// Button events for the worker thread: (id, down). The hook itself must
@@ -128,6 +179,8 @@ mod win {
             let (tx, rx) = mpsc::channel::<(&'static str, bool)>();
             thread::spawn(move || {
                 let mut held: HashSet<&'static str> = HashSet::new();
+                // Pressed while picking: their release does nothing either.
+                let mut picked: HashSet<&'static str> = HashSet::new();
                 while let Ok((id, down)) = rx.recv() {
                     // A press is one down and one up, whatever Windows sends.
                     if down && !held.insert(id) {
@@ -136,11 +189,28 @@ mod win {
                     if !down && !held.remove(id) {
                         continue;
                     }
+                    if if down { picking() } else { picked.contains(id) } {
+                        if down {
+                            picked.insert(id);
+                        } else {
+                            picked.remove(id);
+                        }
+                        if let Some(f) = ON_BUTTON.get() {
+                            f(id, down);
+                        }
+                        continue;
+                    }
                     actions::button("mouse", id, down);
                 }
             });
             Mutex::new(tx)
         })
+    }
+
+    /// Buttons whose press was swallowed and are still down.
+    fn taken() -> &'static Mutex<HashSet<&'static str>> {
+        static T: OnceLock<Mutex<HashSet<&'static str>>> = OnceLock::new();
+        T.get_or_init(Mutex::default)
     }
 
     extern "system" fn hook(code: i32, wparam: usize, lparam: isize) -> isize {
@@ -151,7 +221,22 @@ mod win {
             if !ours {
                 if let Some((id, down)) = button_of(wparam, (info.mouse_data >> 16) as u16) {
                     let changed = remapped().read().map(|r| r.contains(id)).unwrap_or(false);
-                    if changed {
+                    // A press and its release go the same way, whichever
+                    // window is in front by then.
+                    let ours_now = if down {
+                        let take = changed || picking();
+                        if let Ok(mut t) = taken().lock() {
+                            if take {
+                                t.insert(id);
+                            } else {
+                                t.remove(id);
+                            }
+                        }
+                        take
+                    } else {
+                        taken().lock().is_ok_and(|mut t| t.remove(id))
+                    };
+                    if ours_now {
                         if let Ok(q) = queue().lock() {
                             let _ = q.send((id, down));
                         }

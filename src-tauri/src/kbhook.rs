@@ -9,7 +9,7 @@
 //! Linux: not yet (it needs exclusive access to the keyboard device).
 
 use std::collections::HashSet;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{OnceLock, RwLock};
 
 /// Physical keys (KeyboardEvent.code) the active profile changes.
@@ -32,18 +32,24 @@ const GKEY_FKEYS: [(&str, &str); 9] = [
     ("F21", "G9"),
 ];
 
-static GKEY_FKEYS_ON: AtomicBool = AtomicBool::new(false);
+static GKEY_COUNT: AtomicU8 = AtomicU8::new(0);
 
-/// While on, F13–F21 count as G1–G9: a changed G-key is handled when its
+/// How many of F13–F21 count as G-keys: a changed G-key is handled when its
 /// F-key comes in, and an unchanged one does nothing (no program sees an
-/// F13 the keyboard has no key for). On while a keyboard whose G-keys may
-/// type F13–F21 (G915 X) is connected.
-pub fn set_gkey_fkeys(on: bool) {
-    GKEY_FKEYS_ON.store(on, Ordering::SeqCst);
+/// F13 the keyboard has no key for). As many as the connected Logitech
+/// keyboard has; 0 leaves them alone.
+pub fn set_gkey_fkeys(count: u8) {
+    GKEY_COUNT.store(count, Ordering::SeqCst);
     #[cfg(windows)]
-    if on {
+    if count > 0 {
         let _ = win::install();
     }
+}
+
+/// The F-keys that count as G-keys now, with their names.
+fn gkey_fkeys() -> &'static [(&'static str, &'static str)] {
+    let n = GKEY_COUNT.load(Ordering::Relaxed) as usize;
+    &GKEY_FKEYS[..n.min(GKEY_FKEYS.len())]
 }
 
 static MACRO_KEYS_ON: AtomicBool = AtomicBool::new(false);
@@ -63,25 +69,18 @@ pub fn set_macro_keys(on: bool) {
 /// which only does what a profile gives it.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn own_key(name: &str) -> bool {
-    (GKEY_FKEYS_ON.load(Ordering::Relaxed) && GKEY_FKEYS.iter().any(|(_, g)| *g == name))
+    gkey_fkeys().iter().any(|(_, g)| *g == name)
         || (MACRO_KEYS_ON.load(Ordering::Relaxed)
             && crate::razer::MACRO_KEYS.iter().any(|(f, _)| *f == name))
-}
-
-/// Whether F13–F21 count as G1–G9 now.
-pub fn gkey_fkeys() -> bool {
-    GKEY_FKEYS_ON.load(Ordering::SeqCst)
 }
 
 /// The key a physical key counts as: G1–G9 for F13–F21 while that's on.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn counts_as(code: &'static str) -> &'static str {
-    if GKEY_FKEYS_ON.load(Ordering::Relaxed) {
-        if let Some((_, g)) = GKEY_FKEYS.iter().find(|(f, _)| *f == code) {
-            return g;
-        }
-    }
-    code
+    gkey_fkeys()
+        .iter()
+        .find(|(f, _)| *f == code)
+        .map_or(code, |(_, g)| g)
 }
 
 type OnKey = Box<dyn Fn(&str, bool) + Send + Sync>;
@@ -299,9 +298,9 @@ mod tests {
 
     #[test]
     fn f13_to_f21_count_as_gkeys_only_when_on() {
-        set_gkey_fkeys(false);
+        set_gkey_fkeys(0);
         assert_eq!(counts_as("F13"), "F13");
-        set_gkey_fkeys(true);
+        set_gkey_fkeys(9);
         assert_eq!(counts_as("F13"), "G1");
         assert_eq!(counts_as("F21"), "G9");
         assert_eq!(counts_as("F22"), "F22");
@@ -309,7 +308,11 @@ mod tests {
         // Without anything assigned they do nothing; other keys work.
         assert!(own_key("G1") && own_key("G9"));
         assert!(!own_key("F22") && !own_key("KeyA"));
-        set_gkey_fkeys(false);
+        // A keyboard with five G-keys: F18 isn't one of them.
+        set_gkey_fkeys(5);
+        assert_eq!((counts_as("F17"), counts_as("F18")), ("G5", "F18"));
+        assert!(!own_key("G6"));
+        set_gkey_fkeys(0);
         assert!(!own_key("G1"));
         set_macro_keys(true);
         assert!(own_key("F13") && own_key("F17") && !own_key("F18"));

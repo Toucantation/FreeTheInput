@@ -177,8 +177,8 @@ export const dpiView = {
             : 'The DPI button on your mouse cycles through these stages. Click a circle to make that stage active.'}</p>
           ${stageEditor(m, info, '', 'stages-h')}
           <div class="row between wrap gap-12" style="align-items:center;padding-top:12px;border-top:1px solid var(--line)">
-            <span class="muted small" style="flex:1 1 220px">${habitsHaveThese ? 'These DPI stages are in your ‘Habits’.' : 'Use these DPI stages in every game: put them in your ‘Habits’, then apply them on any profile\'s page.'}</span>
-            ${hoverTip(`<button type="button" class="btn small" data-action="to-habits">${icon('copy', 16)} Copy to Habits${habitsHaveThese ? ' again' : ''}</button>`, 'dpi-habits-tip', HABITS_TIP)}
+            <span class="muted small" style="flex:1 1 220px">${habitsHaveThese ? 'These DPI stages are in your ' + habitsMark() + '.' : 'Use these DPI stages in every game: put them in your ' + habitsMark() + ', then apply them on any profile\'s page.'}</span>
+            ${hoverTip(`<button type="button" class="btn small" data-action="to-habits">${icon('copy', 16)} <span>Copy to ${habitsMark()}${habitsHaveThese ? ' again' : ''}</span></button>`, 'dpi-habits-tip', HABITS_TIP)}
           </div>
         </section>
 

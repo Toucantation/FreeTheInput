@@ -19,7 +19,7 @@ import { addView } from './views/add.js';
 import { useFoundDrawings, useOwnDrawings } from './mouseart.js';
 import { watchButtons } from './ui.js';
 import { askPlates, autodraw, serviceBuiltIn } from './autodraw.js';
-import { showLookupNotice, showNextPrompt } from './sketchprompt.js';
+import { askGkeys, showLookupNotice, showNextPrompt } from './sketchprompt.js';
 
 /** @typedef {import('./model.js').Store} Store */
 /** @typedef {import('./model.js').Profile} Profile */
@@ -145,6 +145,7 @@ async function rescan(force = false) {
   askPlates(ctx, showNextPrompt);
   autodraw(ctx, showNextPrompt, force);
   autolayout(ctx);
+  if (ctx.store.settings.welcomeSeen) askGkeys(ctx);
 }
 
 /** Sends the active profile to the devices, at most a few times a second. */

@@ -326,21 +326,21 @@ export const settingsView = {
               <span class="label" id="fkeys-l">Read F13–F21 as G-keys</span>
               <span class="row gap-8" style="align-items:center"><span class="muted small">What does this setting do?</span><button type="button" class="btn small" data-action="fkeys-explain" aria-expanded="${fkeysExplain}" aria-controls="fkeys-explain">${fkeysExplain ? 'Hide' : 'Explain'}</button></span>
             </div>
-            ${toggle({ action: 'gkey-fkeys', checked: s.gkeysAsFkeys === true, labelledBy: 'fkeys-l' })}
+            ${toggle({ action: 'gkey-fkeys', checked: !s.gkeysOff, labelledBy: 'fkeys-l' })}
           </div>
           ${fkeysExplain ? `<div class="notes-box" id="fkeys-explain"><div class="patch-notes">
-                <p>Some Logitech keyboards have different configurations of G1–G9 keys. By default, your computer may recognize these keys as F13–F21 instead.</p>
-                <p>Turning this option <b>ON</b> tells FTI to recognize F13–F21 as G1–G9 instead.</p>
+                <p>Logitech keyboards don't have F13–F21 keys, but many of their G1–G9 keys tell your computer that's what they are.</p>
+                <p>With this <b>ON</b> (the default), FTI recognizes F13–F21 as G1–G9 while a Logitech keyboard with G-keys is connected. Turn it off if something else you use really sends F13–F21.</p>
                 <h3>How to see the difference</h3>
-                <ul><li>Turn this setting ON.</li><li>Go to Keyboard → Map Keybinds → Changed keys.</li><li>You should now see your Logitech G-keys recognized as G1–G9.</li></ul>
+                <ul><li>Go to Keyboard → Map Keybinds → Changed keys.</li><li>You should now see your Logitech G-keys recognized as G1–G9.</li></ul>
                 <h3>Here's what happens when it's ON</h3>
                 <ul>
                   <li><b>G1–G9 are recognized correctly:</b> FTI treats F13–F21 as G1–G9 whenever a Logitech keyboard with the relevant keys is connected.</li>
                   <li><b>Your keybinds work properly:</b> any G-keys you customize in Map Keybinds will display and function as G1–G9.</li>
                   <li><b>Unassigned G-keys do nothing:</b> other programs no longer see them as F13–F21. To have one type F13 anyway, assign F13 to it in Map Keybinds.</li>
-                  <li><b>Your settings stay consistent:</b> FTI disables Logitech's keyboard key customization, which can be enabled through Fn+1 or G HUB. This keeps your G-keys from switching to different codes after you restart your computer.</li>
+                  <li><b>Your settings stay consistent:</b> if your G-keys were set up in G HUB, FTI asks before it turns off Logitech's key customization (Fn+1 or G HUB turn it on). That keeps your G-keys from switching to different codes after you restart your computer.</li>
                 </ul>
-                <h3>OFF (default)</h3>
+                <h3>OFF</h3>
                 <ul><li>F13–F21 remain separate keys and are not treated as G1–G9.</li></ul>
                 <p>If you prefer to keep these keys registered as F13–F21, you can change how they're displayed under Keyboard → Map Keybinds → <b>Edit layout</b> for the keyboard in question. This only changes their displayed names in FTI to match the labels on your physical keyboard. The keys will still function as F13–F21.</p>
               </div></div>` : ''}
@@ -669,7 +669,7 @@ export const settingsView = {
       if (ctx.store.settings.lookupOnline) await ctx.rescan();
     },
     async 'gkey-fkeys'(_el, ctx) {
-      ctx.store.settings.gkeysAsFkeys = ctx.store.settings.gkeysAsFkeys !== true;
+      ctx.store.settings.gkeysOff = !ctx.store.settings.gkeysOff;
       await ctx.commit();
     },
     async 'notify-test'() {

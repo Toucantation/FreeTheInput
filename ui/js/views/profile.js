@@ -123,7 +123,7 @@ function previewTile(hex) {
 let lookOpen = false;
 
 /**
- * The "Overwrite and apply ‘Habits’?" window: which devices' it's about,
+ * The "Overwrite and apply ${habitsMark()}?" window: which devices' it's about,
  * or '' while it's closed.
  * @type {'' | 'all' | import('../model.js').BindKind}
  */
@@ -199,9 +199,9 @@ function habitColumns(ctx, changes, withFrom = false) {
 function habitBars(ctx, p, kind, id) {
   const changes = routineChanges(ctx, p);
   const edit = `#/profile/${ROUTINIST_ID}/keybinds?device=${kind}`;
-  const head = `<h3 class="row gap-8" style="margin:0 0 8px 4px;align-items:center">${habitsMark(18)}${infoTip(`habits-tip-${id}`, ROUTINE_TIP)}</h3>`;
+  const head = `<h3 class="row gap-8" style="margin:0 0 8px 4px;align-items:center">${habitsMark()}${infoTip(`habits-tip-${id}`, ROUTINE_TIP)}</h3>`;
   if (!changes.length) {
-    return `<div class="card habit-rows">${head}${bar({ title: 'Set up Habits', sub: 'What you use the same way in every game', icon: 'edit', href: edit })}</div>`;
+    return `<div class="card habit-rows">${head}${bar({ title: `Set up ${habitsMark()}`, label: 'Set up Habits', sub: 'What you use the same way in every game', icon: 'edit', href: edit })}</div>`;
   }
   /**
    * @param {string} title
@@ -212,12 +212,12 @@ function habitBars(ctx, p, kind, id) {
   const apply = (title, list, value, none) => {
     const n = list.filter((c) => !c.same && c.ok).length;
     const sub = n ? `${n} ${n === 1 ? 'change' : 'changes'}` : list.length ? 'Already in this profile' : none;
-    return bar({ title, sub, icon: 'check', action: 'routine-ask', value }).replace('<button ', n ? '<button ' : '<button disabled ');
+    return bar({ title: title.replace('Habits', habitsMark()), label: `${title}: ${sub}`, sub, icon: 'check', action: 'routine-ask', value }).replace('<button ', n ? '<button ' : '<button disabled ');
   };
   const mine = changes.filter((c) => c.kind === kind);
   return `<div class="card habit-rows">
       ${head}
-      ${bar({ title: 'Edit Habits', sub: mine.length ? `${mine.length} set for your ${KIND_NAMES[kind].toLowerCase()}` : `None set for your ${KIND_NAMES[kind].toLowerCase()} yet`, icon: 'edit', href: edit })}
+      ${bar({ title: `Edit ${habitsMark()}`, label: 'Edit Habits', sub: mine.length ? `${mine.length} set for your ${KIND_NAMES[kind].toLowerCase()}` : `None set for your ${KIND_NAMES[kind].toLowerCase()} yet`, icon: 'edit', href: edit })}
       ${apply('Apply Habits for this device', mine, kind, `None set for your ${KIND_NAMES[kind].toLowerCase()} yet`)}
       ${apply('Apply Habits for all devices', changes, 'all', '')}
     </div>`;
@@ -242,7 +242,7 @@ function overview(ctx, p) {
     ...(pads ? [/** @type {[string, number]} */ (['Controller buttons changed', n.controller])] : []),
     ['Macros in use', n.macros],
     ['Last active', last, p.lastActive ? new Date(p.lastActive).toLocaleString() : ''],
-    ...(habits.length ? [/** @type {[string, string]} */ (['Habits in this profile', `${habits.filter((c) => c.same).length} of ${habits.length}`])] : []),
+    ...(habits.length ? [/** @type {[string, string]} */ ([`${habitsMark()} in this profile`, `${habits.filter((c) => c.same).length} of ${habits.length}`])] : []),
     ...(mouse || p.mouse.dpiStages.length ? [/** @type {[string, string]} */ (['Starting DPI', dpi ? dpi.toLocaleString('en-US') : '–'])] : []),
   ];
   return `<section class="overview" aria-labelledby="overview-h">
@@ -252,7 +252,7 @@ function overview(ctx, p) {
 }
 
 /**
- * "Overwrite and apply ‘Habits’ for this profile? [Yes] [No]",
+ * "Overwrite and apply ${habitsMark()} for this profile? [Yes] [No]",
  * listing what changes.
  * @param {import('../main.js').Ctx} ctx
  * @param {import('../model.js').Profile} p
@@ -265,7 +265,7 @@ function routineConfirm(ctx, p) {
   return `<div class="modal-backdrop" data-action="routine-no">
       <div class="modal card" role="dialog" aria-modal="true" aria-labelledby="routine-ask-h" data-modal data-action="inside-modal">
         <div class="stack gap-4">
-          <h2 id="routine-ask-h">Overwrite and apply ‘Habits’ ${askRoutine === 'all' ? 'for all devices' : `for your ${KIND_NAMES[/** @type {import('../model.js').BindKind} */ (askRoutine)].toLowerCase()}`}?</h2>
+          <h2 id="routine-ask-h">Overwrite and apply ${habitsMark()} ${askRoutine === 'all' ? 'for all devices' : `for your ${KIND_NAMES[/** @type {import('../model.js').BindKind} */ (askRoutine)].toLowerCase()}`}?</h2>
           <span class="muted small">${todo.length === 1 ? 'This changes in' : `These ${todo.length} change in`} ${esc(p.name)}. Every other button and key stays as it is.</span>
         </div>
         <div class="modal-scroll" data-keep-scroll>${habitColumns(ctx, todo, true)}</div>
@@ -463,6 +463,9 @@ export const profileView = {
     wheel.open = false;
     lookOpen = false;
     askRoutine = '';
+    // Only the profile it was opened in shows the game list.
+    picker.open = false;
+    picker.filter = '';
   },
 
   // The color wheel can be dragged; Esc closes it.

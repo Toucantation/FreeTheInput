@@ -209,6 +209,7 @@ fn main() {
             commands::logitech_diagnostics,
             commands::logitech_listen,
             commands::logitech_recipe,
+            commands::pick_buttons,
             commands::gkey_learn_start,
             commands::gkey_learn_heard,
             commands::gkey_learn_stop,

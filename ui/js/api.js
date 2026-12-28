@@ -127,6 +127,20 @@ export async function logitechListen(seconds) {
   return 'Listening is only available in the desktop app.';
 }
 
+let picking = false;
+
+/**
+ * While on (Map Keybinds → Mouse) and FreeTheInput is the window in front,
+ * mouse buttons other than the left one only pick themselves: they don't do
+ * what they're set to, or what Windows does with them.
+ * @param {boolean} on
+ */
+export function pickButtons(on) {
+  if (on === picking) return;
+  picking = on;
+  if (isDesktop) invoke('pick_buttons', { on }).catch(() => {});
+}
+
 /** Starts setting up G-keys: each G-key pressed from now on is recorded. */
 export async function gkeyLearnStart() {
   if (isDesktop) await invoke('gkey_learn_start');

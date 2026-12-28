@@ -140,7 +140,7 @@ function reportDetails(ctx) {
   if (!lines.length) lines.push('No devices found');
   const active = ctx.store.profiles.find((p) => p.id === ctx.store.activeProfileId);
   lines.push(`Profiles: ${ctx.store.profiles.length}${active ? ' (one active)' : ''}; macros: ${ctx.store.profiles.reduce((n, p) => n + p.macros.length, 0) + ctx.store.sharedMacros.length}`);
-  lines.push(`Settings: Logitech direct ${s.logitechEnabled ? 'on' : 'off'}, control from FreeTheInput ${s.logitechDpiTakeover ? 'on' : 'off'}, F13–F21 as G-keys ${s.gkeysAsFkeys ? 'on' : 'off'}, overlay ${s.gameOverlay ? 'on' : 'off'}, demo devices ${s.demoDevices ? 'on' : 'off'}`);
+  lines.push(`Settings: Logitech direct ${s.logitechEnabled ? 'on' : 'off'}, control from FreeTheInput ${s.logitechDpiTakeover ? 'on' : 'off'}, F13–F21 as G-keys ${s.gkeysOff ? 'off' : 'on'}${s.gkeysAsFkeys ? ' (keyboard switched over)' : ''}, overlay ${s.gameOverlay ? 'on' : 'off'}, demo devices ${s.demoDevices ? 'on' : 'off'}`);
   for (const l of ctx.lastApply) lines.push(`Last sent: ${l}`);
   return lines;
 }

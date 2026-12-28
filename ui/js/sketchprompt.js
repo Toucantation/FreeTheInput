@@ -192,6 +192,45 @@ export function showPrompt(ctx, item, wrongFirst = false) {
  * @param {Ctx} ctx
  * @param {() => void} [after]
  */
+/** Whether the G-key question is open, or was closed without an answer. */
+let gkeysAskedNow = false;
+
+/**
+ * Asks once about a Logitech keyboard whose G-keys were set up in G HUB:
+ * they send numbers that can change after a restart. Switching them to
+ * F13–F21 (read as G1–G9) changes a setting on the keyboard, so only on a
+ * yes. Not while another window is open.
+ * @param {Ctx} ctx
+ */
+export function askGkeys(ctx) {
+  const s = ctx.store.settings;
+  const kb = ctx.devices.find((d) => d.kind === 'keyboard' && d.gkeysNumbered);
+  if (!kb || gkeysAskedNow || s.gkeysAsked || s.gkeysAsFkeys || s.gkeysOff || document.querySelector('.modal-backdrop')) return;
+  gkeysAskedNow = true;
+  const win = openWindow(
+    `<div class="stack gap-16">
+      <div class="stack gap-4"><span class="eyebrow">${esc(kb.name)}</span><h2 id="gk-h" style="margin:0">Let FreeTheInput handle your G-keys?</h2></div>
+      <p style="margin:0">Your G-keys were set up in G HUB. That way they send numbers that can change after a restart, so FreeTheInput may mix them up. It can switch them to G1–G${kb.gkeys || 9} for good.</p>
+      <div class="notice small" style="line-height:1.6"><b style="color:#fff">What changes:</b> the keyboard's key customization is turned off, so what G HUB set on these keys stops working. Turning it on again in G HUB undoes it.</div>
+      <div class="bar-list">
+        ${bar({ action: 'gk-yes', icon: 'check', kind: 'primary', title: 'Yes, use G1–G9', sub: 'They stay right after every restart' })}
+        ${bar({ action: 'gk-no', icon: 'close', title: 'No, leave them', sub: 'You can still do it later in Map Keybinds → Keyboard' })}
+      </div>
+    </div>`,
+    { labelledBy: 'gk-h' },
+  );
+  win.box.addEventListener('click', async (e) => {
+    const t = e.target instanceof Element ? e.target.closest('[data-action]') : null;
+    const what = t instanceof HTMLElement ? t.dataset.action : '';
+    if (what !== 'gk-yes' && what !== 'gk-no') return;
+    win.close();
+    ctx.store.settings.gkeysAsked = true;
+    if (what === 'gk-yes') ctx.store.settings.gkeysAsFkeys = true;
+    await ctx.commit();
+    if (what === 'gk-yes') window.setTimeout(() => ctx.rescan(), 1500);
+  });
+}
+
 export async function showLookupNotice(ctx, after) {
   if (ctx.store.settings.lookupNoticeSeen || !(await serviceBuiltIn())) return;
   const choose = async (/** @type {boolean} */ on) => {

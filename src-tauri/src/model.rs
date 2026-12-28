@@ -77,9 +77,14 @@ pub struct AppSettings {
     /// (G915 X), G1 first, learned with "Set up G-keys" in Map Keybinds.
     /// Empty: the usual numbers.
     pub gkey_ids: Vec<u8>,
-    /// Read F13–F21 as G1–G9 while a G915 X is connected (its G-keys type
-    /// those until G HUB sets them up).
+    /// Leave F13–F21 alone. Otherwise they're read as G1–G9 while a
+    /// Logitech keyboard with G-keys is connected (none has F13–F21 keys).
+    pub gkeys_off: bool,
+    /// A keyboard whose G-keys were set up in G HUB (they send numbers) may
+    /// be switched back to typing F13–F21: the user said so.
     pub gkeys_as_fkeys: bool,
+    /// The question about that was answered.
+    pub gkeys_asked: bool,
     /// Always use `always_dpi_value` on mice, in every profile: the profiles'
     /// DPI stages and the DPI up/down/cycle buttons are left out (sniper
     /// mode still works while its button is held).
@@ -308,8 +313,9 @@ impl Default for AppSettings {
             game_overlay: false,
             overlay_position: None,
             gkey_ids: Vec::new(),
-            // Off unless asked for: F13–F21 are left alone.
+            gkeys_off: false,
             gkeys_as_fkeys: false,
+            gkeys_asked: false,
             always_dpi: false,
             always_dpi_value: 800,
             check_updates: true,

@@ -146,6 +146,12 @@ pub fn notify_test(app: tauri::AppHandle) -> Result<(), String> {
     crate::notify::test(&app)
 }
 
+/// Map Keybinds → Mouse is open (or no longer): buttons only pick themselves.
+#[tauri::command]
+pub fn pick_buttons(on: bool) {
+    crate::mousehook::set_picking(on);
+}
+
 /// Starts setting up G-keys (Map Keybinds): each G-key pressed from now on
 /// is recorded, and does nothing else.
 #[tauri::command]
