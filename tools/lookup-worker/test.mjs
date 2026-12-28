@@ -16,7 +16,7 @@ async function load(file, names) {
   return import(url.pathToFileURL(tmp).href);
 }
 const lookup = await load(path.join(here, 'worker.js'), ['slug', 'specific', 'safeDrawing']);
-const review = await load(path.join(here, '..', 'review-worker', 'worker.js'), ['list', 'act', 'exportZip', 'accessUser', 'fileName']);
+const review = await load(path.join(here, '..', 'review-worker', 'worker.js'), ['list', 'act', 'exportZip', 'accessUser', 'fileName', 'alertText', 'page']);
 
 /** D1's interface over node:sqlite. */
 function d1(db) {
@@ -264,6 +264,61 @@ ok(noConfig === null && noToken === null, 'the review page refuses without Acces
 const forged = await review.default.fetch(new Request('https://r/', { headers: { 'Cf-Access-Jwt-Assertion': 'eyJhbGciOiJub25lIn0.eyJlbWFpbCI6InhAeS56In0.' } }), { DB: env.DB, ACCESS_TEAM: 'team.cloudflareaccess.com', ACCESS_AUD: 'aud' });
 ok(forged.status === 403, 'a forged token is refused');
 ok(review.fileName('Razer Viper V3 Pro') === 'razer-viper-v3-pro.svg', 'exported files get plain names');
+
+// The daily Discord alert.
+{
+  const realFetch = globalThis.fetch;
+  const HOOK = 'https://discord.com/api/webhooks/123/abc_DEF-9';
+  let posts = [];
+  let answer = 204;
+  globalThis.fetch = async (u, init) => { posts.push([String(u), JSON.parse(init.body)]); return new Response(null, { status: answer }); };
+  const adb = new DatabaseSync(':memory:');
+  adb.exec(fs.readFileSync(path.join(here, 'schema.sql'), 'utf8'));
+  const aenv = { DB: d1(adb), DISCORD_WEBHOOK_URL: HOOK };
+  let nid = 0;
+  const add = (name, users, status, votes = []) => {
+    const id = ++nid;
+    adb.prepare('INSERT INTO devices (id, name, first_seen) VALUES (?, ?, 1)').run(id, name);
+    adb.prepare('INSERT INTO device_ids (usb_id, name_slug, device_id) VALUES (?, ?, ?)').run(`1:${id}`, `slug-${id}`, id);
+    for (let i = 0; i < users; i++) adb.prepare('INSERT INTO sightings (device_id, install_id, first_seen) VALUES (?, ?, 1)').run(id, `u${i}`);
+    if (status) {
+      adb.prepare("INSERT INTO sketches (id, device_id, svg, status, created_at) VALUES (?, ?, 'x', ?, 1)").run(id, id, status);
+      votes.forEach(([v, why], i) => adb.prepare('INSERT INTO votes (sketch_id, install_id, vote, reason, created_at) VALUES (?, ?, ?, ?, 1)').run(id, `u${i}`, v, why));
+    }
+    return id;
+  };
+  await review.default.scheduled({ scheduledTime: Date.UTC(2026, 11, 28, 15, 0) }, aenv);
+  ok(posts.length === 0, 'no alert when there are no devices');
+  add('Approved Mouse', 9, 'approved');
+  add('New Mouse', 2, null);
+  await review.default.scheduled({ scheduledTime: Date.UTC(2026, 11, 28, 15, 0) }, aenv);
+  ok(posts.length === 0, 'no alert for approved mice, or new ones FreeTheInput can still sketch');
+  add('Draft @everyone', 2, 'draft', [['good', null], ['good', null]]);
+  const at8 = { scheduledTime: Date.UTC(2026, 11, 28, 15, 0) };
+  await review.default.scheduled(at8, aenv);
+  ok(posts.length === 1 && posts[0][0] === HOOK && posts[0][1].content === '8:00AM\n**IMPORTANT**-- There is currently 1 sketch that is pending review.', 'one pending: the message is a time and a count');
+  add('Popular Mouse', 3, null);
+  add('Flagged Mouse', 1, 'flagged', [['wrong', 'wrong_mouse']]);
+  const stuckId = add('Stuck Mouse', 1, null);
+  adb.prepare("INSERT INTO search_notes VALUES (?, 'no_good_photo', 1)").run(`slug-${stuckId}`);
+  posts = [];
+  await review.default.scheduled(at8, aenv);
+  ok(posts[0][1].content === '8:00AM\n**IMPORTANT**-- There are currently 4 sketches that are pending review.', 'drafts, flagged, needed and no-photo mice all count');
+  ok(posts[0][1].allowed_mentions.parse.length === 0, 'the alert mentions nobody');
+  answer = 404;
+  const failed = await review.act(aenv, form({ action: 'test-alert' }));
+  ok(failed.includes('404') && !failed.includes('abc_DEF'), 'a failed test says why, without the secret address');
+  answer = 204;
+  posts = [];
+  const none = await review.act({ DB: aenv.DB }, form({ action: 'test-alert' }));
+  const elsewhere = await review.act({ DB: aenv.DB, DISCORD_WEBHOOK_URL: 'https://evil.example/api/webhooks/1/a' }, form({ action: 'test-alert' }));
+  ok(none.includes('missing') && elsewhere.includes('missing') && posts.length === 0, 'nothing is sent without a Discord webhook address');
+  adb.exec('DELETE FROM votes; DELETE FROM sketches; DELETE FROM sightings; DELETE FROM device_ids; DELETE FROM devices');
+  const sent = await review.act(aenv, form({ action: 'test-alert' }));
+  ok(sent.includes('sent') && posts[0][1].content.includes('currently 0 sketches'), 'a test posts even with nothing pending');
+  ok((await review.page([], 'me', '').text()).includes('Send test alert'), 'the page has the test bar');
+  globalThis.fetch = realFetch;
+}
 
 // The Console copy of the schema makes exactly the same tables.
 {

@@ -9,6 +9,12 @@ binding = "DB"
 database_name = "fti-sketches"
 database_id = "PUT-THE-DATABASE-ID-HERE"
 
+# The daily Discord alert: 15:00 UTC = 8:00 AM in Arizona. Its channel is the
+# secret DISCORD_WEBHOOK_URL, never written here:
+#   npx wrangler secret put DISCORD_WEBHOOK_URL
+[triggers]
+crons = ["0 15 * * *"]
+
 # Access's details, so the page checks its token itself (both on the
 # Access application's page in Zero Trust):
 [vars]
