@@ -1,36 +1,50 @@
-// FreeTheInput's lookup service: a Cloudflare Worker (free plan) that lets
-// FreeTheInput draw a mouse it has no drawing of, with nothing for the user
-// to do. See README.md here for setting it up.
+// FreeTheInput's lookup service ("fti-lookup", a Cloudflare Worker on the
+// free plan, with the D1 database "fti-sketches" as DB). FreeTheInput asks
+// it about a mouse it has no drawing of; sketches reach everyone only after
+// 3 users vote "Looks good" or Toucantation approves them on the private
+// review page (tools/review-worker). See README.md here.
 //
-//   GET  /outline?name=…        a drawing someone's FreeTheInput already made
-//   GET  /photos?name=…         addresses of top-down photos to trace (Brave
-//                               image search; the key stays here)
-//   POST /outline {name, svg, photo}   share a drawing FreeTheInput made
-//   POST /report  {name}        "This isn't my mouse": 3 reports take it down
-//                               and the photo it came from isn't offered again
+//   POST /device  {install, name, usb, can}   logs the device for this user;
+//                 answers with its sketch (approved or draft) and status
+//   POST /answer  {install, device, answer, sketch?, svg?, reason?}
+//                 the user's answer to the prompt: shown / good / wrong / not_now
+//   GET  /photos?name=…   top-down photos to trace (Brave image search; the
+//                 key stays here), until someone's FreeTheInput has drawn it
+//   POST /note    {install, name, note: 'no_good_photo'}  none of the photos
+//                 was good enough, so the mouse isn't searched for again
 //
-// Only names and drawings are stored: no photos, nothing about the user (IP
-// addresses are only hashed, for a day, to limit how often each one asks).
+// Search results are never stored (Brave's terms allow only brief keeping):
+// they go straight to the app, which keeps them in memory while it traces.
+// Only our own notes are kept (search_notes: no good photo, rejected, the
+// day's searches ran out).
 //
-// Bindings (wrangler.toml): KV namespace FTI; secret BRAVE_API_KEY.
+// Stored: device names, USB IDs, what FreeTheInput can change on them,
+// answers, sketches, search notes and FreeTheInput's random install ID.
+// Nothing else about the user. Addresses only count requests: a salted
+// hash that changes every day, deleted the day after.
+//
+// Bindings: D1 database DB; secrets BRAVE_API_KEY and IP_SALT.
 
-/** Searches anyone may make a day, and all together (the free search plan). */
-const PER_IP_DAY = { photos: 20, outline: 30, report: 20 };
+/** Requests one address may make a day, and new searches in all (the free search plan). */
+const PER_IP_DAY = { device: 200, answer: 100, photos: 20, note: 50 };
 const ALL_PHOTOS_DAY = 30;
-/** How long search results are kept, so a mouse is only searched once. */
-const PHOTOS_TTL = 60 * 60 * 24 * 30;
 const MAX_SVG = 64 * 1024;
+/** "Looks good" votes from different users that approve a draft. */
+const VOTES_TO_APPROVE = 3;
+/** "Something's wrong" from different users that take an approved sketch down. */
+const FLAGS_TO_REMOVE = 3;
+const REASONS = new Set(['wrong_mouse', 'bad_outline', 'buttons', 'other']);
 
 export default {
-  /** @param {Request} req @param {{FTI: KVNamespace, BRAVE_API_KEY: string}} env */
+  /** @param {Request} req @param {{DB: D1Database, BRAVE_API_KEY?: string, IP_SALT?: string}} env */
   async fetch(req, env) {
     try {
       const url = new URL(req.url);
       const ip = req.headers.get('CF-Connecting-IP') || 'unknown';
-      if (req.method === 'GET' && url.pathname === '/outline') return await getOutline(env, url);
-      if (req.method === 'GET' && url.pathname === '/photos') return await getPhotos(env, url, ip);
-      if (req.method === 'POST' && url.pathname === '/outline') return await putOutline(env, req, ip);
-      if (req.method === 'POST' && url.pathname === '/report') return await report(env, req, ip);
+      if (req.method === 'POST' && url.pathname === '/device') return await device(env, await body(req), ip);
+      if (req.method === 'POST' && url.pathname === '/answer') return await answer(env, await body(req), ip);
+      if (req.method === 'GET' && url.pathname === '/photos') return await photos(env, url, ip);
+      if (req.method === 'POST' && url.pathname === '/note') return await note(env, await body(req), ip);
       if (url.pathname === '/') return json({ service: 'FreeTheInput lookup', ok: true });
       return json({ error: 'Not found' }, 404);
     } catch (err) {
@@ -39,15 +53,29 @@ export default {
   },
 };
 
-/** @param {unknown} body @param {number} [status] */
-function json(body, status = 200) {
-  return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+/** @param {unknown} data @param {number} [status] */
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 }
+
+/** @param {Request} req */
+async function body(req) {
+  const text = await req.text();
+  if (text.length > MAX_SVG + 4096) throw new Error('Too big');
+  try {
+    return JSON.parse(text) || {};
+  } catch {
+    return {};
+  }
+}
+
+const now = () => Math.floor(Date.now() / 1000);
+const today = () => new Date().toISOString().slice(0, 10);
 
 /**
  * A mouse's name as a key: lower case, letters and digits joined by dashes,
  * without words that don't tell mice apart.
- * @param {string | null} name
+ * @param {unknown} name
  */
 function slug(name) {
   const noise = new Set(['gaming', 'mouse', 'wireless', 'wired', 'usb', 'receiver', 'with', 'w', 'the', 'edition', 'optical']);
@@ -61,20 +89,16 @@ function specific(s) {
   return words.length >= 2 || words.some((x) => /\d/.test(x) && /[a-z]/.test(x));
 }
 
-/** A day-long counter per caller; false once over the limit. */
-async function allowed(env, kind, who, limit) {
-  const day = new Date().toISOString().slice(0, 10);
-  const key = `rate:${kind}:${day}:${await hash(who)}`;
-  const n = Number((await env.FTI.get(key)) || 0);
-  if (n >= limit) return false;
-  await env.FTI.put(key, String(n + 1), { expirationTtl: 60 * 60 * 26 });
-  return true;
+/** A USB ID as vvvv:pppp, or ''. @param {unknown} u */
+function usbId(u) {
+  const m = /^([0-9a-f]{4}):([0-9a-f]{4})$/i.exec(String(u || '').trim());
+  return m ? `${m[1]}:${m[2]}`.toLowerCase() : '';
 }
 
-/** @param {string} s */
-async function hash(s) {
-  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
-  return [...new Uint8Array(d)].slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join('');
+/** FreeTheInput's random install ID, checked. @param {unknown} s */
+function installId(s) {
+  const v = String(s || '');
+  return /^[a-z0-9-]{16,64}$/.test(v) ? v : '';
 }
 
 /**
@@ -91,91 +115,248 @@ function safeDrawing(svg) {
   return lower.includes('id="device"') && lower.includes('id="body"');
 }
 
-/** How many buttons a drawing has placed (labelled). @param {string} svg */
-function buttonCount(svg) {
-  return (svg.match(/id="button\d+-leader"/g) || []).length;
+/** @param {string} s */
+async function hash(s) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return [...new Uint8Array(d)].slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** @param {{FTI: KVNamespace}} env @param {URL} url */
-async function getOutline(env, url) {
-  const key = slug(url.searchParams.get('name'));
-  if (!specific(key)) return json({ found: false });
-  const svg = await env.FTI.get(`outline:${key}`);
-  return json(svg ? { found: true, svg } : { found: false });
+/**
+ * Counts a request; false once over the day's limit. Per address, the
+ * address is hashed with a secret salt and the day, so it can't be linked
+ * across days; earlier days' rows are deleted now and then.
+ * @param {{DB: D1Database, IP_SALT?: string}} env @param {string} kind @param {string} ip @param {number} limit
+ */
+async function allowed(env, kind, ip, limit) {
+  const day = today();
+  const who = ip === 'all' ? 'all' : await hash(`${day}|${env.IP_SALT || 'fti'}|${ip}`);
+  const row = await env.DB.prepare(
+    'INSERT INTO rate_limits (bucket, day, n) VALUES (?1, ?2, 1) ON CONFLICT (bucket, day) DO UPDATE SET n = n + 1 RETURNING n',
+  ).bind(`${kind}:${who}`, day).first();
+  if (Math.random() < 0.02) await env.DB.prepare('DELETE FROM rate_limits WHERE day < ?1').bind(day).run();
+  return Number(row && row.n) <= limit;
 }
 
-/** @param {{FTI: KVNamespace, BRAVE_API_KEY: string}} env @param {URL} url @param {string} ip */
-async function getPhotos(env, url, ip) {
+/**
+ * The device known by this USB ID and name, made if it's new. Matched on
+ * both: a USB ID alone isn't proof (a receiver can share one between
+ * mice); a name alone isn't either. Toucantation merges look-alikes.
+ * @param {{DB: D1Database}} env @param {{name: string, usb: string, kind: string, can: {dpi?: boolean, buttons?: boolean, macros?: boolean}}} d
+ */
+async function deviceFor(env, d) {
+  const key = slug(d.name);
+  const found = await env.DB.prepare('SELECT device_id FROM device_ids WHERE usb_id = ?1 AND name_slug = ?2').bind(d.usb, key).first();
+  if (found) return Number(found.device_id);
+  const made = await env.DB.prepare(
+    'INSERT INTO devices (kind, name, first_seen, can_dpi, can_buttons, can_macros) VALUES (?1, ?2, ?3, ?4, ?5, ?6) RETURNING id',
+  ).bind(d.kind, d.name, now(), d.can.dpi ? 1 : 0, d.can.buttons ? 1 : 0, d.can.macros ? 1 : 0).first();
+  const id = Number(made && made.id);
+  // Two at once: the first saved wins; an unused extra row is removed.
+  await env.DB.prepare('INSERT OR IGNORE INTO device_ids (usb_id, name_slug, device_id) VALUES (?1, ?2, ?3)').bind(d.usb, key, id).run();
+  const row = await env.DB.prepare('SELECT device_id FROM device_ids WHERE usb_id = ?1 AND name_slug = ?2').bind(d.usb, key).first();
+  const winner = Number(row && row.device_id);
+  if (winner !== id) await env.DB.prepare('DELETE FROM devices WHERE id = ?1').bind(id).run();
+  return winner;
+}
+
+/** Whether a device's sketch was rejected on the review page (and it wasn't asked for again). @param {{DB: D1Database}} env @param {number} deviceId */
+async function rejected(env, deviceId) {
+  return !!(await env.DB.prepare("SELECT 1 FROM search_notes WHERE note = 'rejected' AND name_slug IN (SELECT name_slug FROM device_ids WHERE device_id = ?1)").bind(deviceId).first());
+}
+
+/**
+ * What the app needs about a device: its current sketch and this user's answer.
+ * @param {{DB: D1Database}} env @param {number} deviceId @param {string} install
+ */
+async function state(env, deviceId, install) {
+  const s = await env.DB.prepare(
+    `SELECT id, status, svg, approved_by,
+            (SELECT COUNT(*) FROM votes v WHERE v.sketch_id = s.id AND v.vote = 'good') AS good
+       FROM sketches s WHERE device_id = ?1 AND status <> 'retired'`,
+  ).bind(deviceId).first();
+  const mine = await env.DB.prepare('SELECT answer FROM sightings WHERE device_id = ?1 AND install_id = ?2').bind(deviceId, install).first();
+  const myVote = s ? await env.DB.prepare('SELECT vote FROM votes WHERE sketch_id = ?1 AND install_id = ?2').bind(s.id, install).first() : null;
+  return {
+    device: deviceId,
+    answer: mine ? mine.answer : 'none',
+    // A flagged sketch isn't offered (the general picture is used).
+    sketch: s
+      ? { id: Number(s.id), status: s.status, votes: Number(s.good), needed: VOTES_TO_APPROVE, approvedBy: s.approved_by || null, myVote: myVote ? myVote.vote : null, svg: s.status === 'flagged' ? null : s.svg }
+      : null,
+  };
+}
+
+/** POST /device: logs the device for this user; its state. */
+async function device(env, b, ip) {
+  const install = installId(b.install);
+  const name = String(b.name || '').trim().slice(0, 100);
+  if (!install || !name) return json({ error: 'install and name needed' }, 400);
+  if (!(await allowed(env, 'device', ip, PER_IP_DAY.device))) return json({ error: 'Too many requests today' }, 429);
+  const can = b.can && typeof b.can === 'object' ? b.can : {};
+  const id = await deviceFor(env, { name, usb: usbId(b.usb), kind: b.kind === 'keyboard' || b.kind === 'controller' ? b.kind : 'mouse', can });
+  // Logged as soon as it's connected, whatever the user does next.
+  await env.DB.prepare('INSERT OR IGNORE INTO sightings (device_id, install_id, first_seen) VALUES (?1, ?2, ?3)').bind(id, install, now()).run();
+  return json({ ...(await state(env, id, install)), searchable: specific(slug(name)), note: (await rejected(env, id)) ? 'rejected' : '' });
+}
+
+/**
+ * After a vote: a "Something's wrong" stops a draft, 3 different "Looks
+ * good" approve it, 3 "Something's wrong" take an approved one down. In
+ * this order, in one batch, so a flag wins over a third vote with it.
+ * @param {{DB: D1Database}} env @param {number} sketchId
+ */
+function settle(env, sketchId) {
+  return env.DB.batch([
+    env.DB.prepare(
+      `UPDATE sketches SET status = 'flagged'
+        WHERE id = ?1 AND status = 'draft'
+          AND EXISTS (SELECT 1 FROM votes WHERE sketch_id = ?1 AND vote = 'wrong')`,
+    ).bind(sketchId),
+    env.DB.prepare(
+      `UPDATE sketches SET status = 'approved', approved_by = 'votes'
+        WHERE id = ?1 AND status = 'draft'
+          AND (SELECT COUNT(*) FROM votes WHERE sketch_id = ?1 AND vote = 'good') >= ?2`,
+    ).bind(sketchId, VOTES_TO_APPROVE),
+    env.DB.prepare(
+      `UPDATE sketches SET status = 'flagged'
+        WHERE id = ?1 AND status = 'approved'
+          AND (SELECT COUNT(*) FROM votes WHERE sketch_id = ?1 AND vote = 'wrong') >= ?2`,
+    ).bind(sketchId, FLAGS_TO_REMOVE),
+  ]);
+}
+
+/**
+ * Saves a sketch this user's FreeTheInput made as the device's current one
+ * (a draft, or flagged when they said something's wrong). Null if the
+ * device already has one: the first saved wins.
+ * @param {{DB: D1Database}} env @param {number} deviceId @param {string} svg @param {'draft'|'flagged'} status
+ */
+async function newSketch(env, deviceId, svg, status) {
+  try {
+    const row = await env.DB.prepare(
+      'INSERT INTO sketches (device_id, svg, status, created_at) VALUES (?1, ?2, ?3, ?4) RETURNING id',
+    ).bind(deviceId, svg, status, now()).first();
+    return row ? Number(row.id) : null;
+  } catch {
+    // one_current_sketch: someone else's was saved first.
+    return null;
+  }
+}
+
+/** POST /answer: the user's answer to the prompt. */
+async function answer(env, b, ip) {
+  const install = installId(b.install);
+  const deviceId = Number(b.device);
+  const kind = String(b.answer || '');
+  if (!install || !Number.isInteger(deviceId) || !['shown', 'good', 'wrong', 'not_now'].includes(kind)) return json({ error: 'install, device and answer needed' }, 400);
+  if (!(await allowed(env, 'answer', ip, PER_IP_DAY.answer))) return json({ error: 'Too many requests today' }, 429);
+  const known = await env.DB.prepare('SELECT id FROM devices WHERE id = ?1').bind(deviceId).first();
+  if (!known) return json({ error: 'Unknown device' }, 404);
+  await env.DB.prepare('INSERT OR IGNORE INTO sightings (device_id, install_id, first_seen) VALUES (?1, ?2, ?3)').bind(deviceId, install, now()).run();
+  const setAnswer = (/** @type {string} */ a, /** @type {string[]} */ over) =>
+    env.DB.prepare(`UPDATE sightings SET answer = ?3 WHERE device_id = ?1 AND install_id = ?2 AND answer IN (${over.map((x) => `'${x}'`).join(',')})`).bind(deviceId, install, a).run();
+
+  if (kind === 'shown') {
+    await setAnswer('shown', ['none']);
+    return json(await state(env, deviceId, install));
+  }
+  if (kind === 'not_now') {
+    // Not a vote, and not a "something's wrong".
+    await setAnswer('not_now', ['none', 'shown']);
+    return json(await state(env, deviceId, install));
+  }
+
+  const current = await env.DB.prepare("SELECT id, status FROM sketches WHERE device_id = ?1 AND status <> 'retired'").bind(deviceId).first();
+  let sketchId = current ? Number(current.id) : null;
+  const saw = b.sketch === undefined || b.sketch === null ? null : Number(b.sketch);
+  if (saw !== sketchId) {
+    // The sketch they saw was replaced, or (answering about one their own
+    // FreeTheInput just made) someone else's was saved first: ask them
+    // about the current one instead. Never a vote for one they didn't see.
+    return json({ ...(await state(env, deviceId, install)), conflict: true });
+  }
+  if (!sketchId) {
+    // The first answer about a sketch this user's FreeTheInput just made:
+    // it becomes the shared one (a draft with their vote, or flagged).
+    if (!safeDrawing(b.svg)) return json({ error: 'Not a drawing FreeTheInput made' }, 400);
+    // One kept on a PC from before its sketch was rejected isn't taken.
+    if (await rejected(env, deviceId)) return json(await state(env, deviceId, install));
+    sketchId = await newSketch(env, deviceId, b.svg, kind === 'good' ? 'draft' : 'flagged');
+    if (!sketchId) return json({ ...(await state(env, deviceId, install)), conflict: true });
+  } else if (current && current.status === 'flagged' && kind === 'good') {
+    // Stopped for review: no more votes.
+    await setAnswer('good', ['none', 'shown', 'not_now']);
+    return json(await state(env, deviceId, install));
+  } else if (current && current.status === 'approved' && kind === 'good') {
+    // Already approved: nothing to vote on.
+    await setAnswer('good', ['none', 'shown', 'not_now']);
+    return json(await state(env, deviceId, install));
+  }
+  const reason = REASONS.has(String(b.reason)) ? String(b.reason) : null;
+  // One vote per user per sketch (a later answer replaces theirs).
+  await env.DB.prepare(
+    `INSERT INTO votes (sketch_id, install_id, vote, reason, created_at) VALUES (?1, ?2, ?3, ?4, ?5)
+     ON CONFLICT (sketch_id, install_id) DO UPDATE SET vote = excluded.vote, reason = excluded.reason`,
+  ).bind(sketchId, install, kind, kind === 'wrong' ? reason : null, now()).run();
+  await settle(env, sketchId);
+  await setAnswer(kind, ['none', 'shown', 'not_now', 'good', 'wrong']);
+  return json(await state(env, deviceId, install));
+}
+
+/**
+ * Saves one of our notes about searching for this name (never a search
+ * result). @param {{DB: D1Database}} env @param {string} key @param {'no_good_photo'|'rejected'|'limit_reached'} note
+ */
+function setNote(env, key, note) {
+  return env.DB.prepare(
+    `INSERT INTO search_notes (name_slug, note, updated_at) VALUES (?1, ?2, ?3)
+     ON CONFLICT (name_slug) DO UPDATE SET note = excluded.note, updated_at = excluded.updated_at`,
+  ).bind(key, note, now()).run();
+}
+
+/**
+ * GET /photos?name=…: photos to trace (Brave's copy first, the original as
+ * a spare), searched for now and passed on, never stored. A name with a
+ * note of no good photo, or a rejected sketch, isn't searched again; when
+ * the day's 30 searches have run out the mouse goes on the review list.
+ */
+async function photos(env, url, ip) {
   const name = String(url.searchParams.get('name') || '').slice(0, 100);
   const key = slug(name);
   if (!specific(key)) return json({ photos: [], note: 'name too general' });
-  const rejected = new Set(JSON.parse((await env.FTI.get(`rejected:${key}`)) || '[]'));
-  const cached = await env.FTI.get(`photos:${key}`);
-  /** @type {string[]} */
-  let photos;
-  if (cached) {
-    photos = JSON.parse(cached);
-  } else {
-    if (!(await allowed(env, 'photos', ip, PER_IP_DAY.photos))) return json({ error: 'Too many searches today' }, 429);
-    if (!(await allowed(env, 'photos-all', 'all', ALL_PHOTOS_DAY))) return json({ error: 'Search limit reached for today' }, 429);
-    const q = new URL('https://api.search.brave.com/res/v1/images/search');
-    q.searchParams.set('q', `${name} mouse top view`);
-    q.searchParams.set('count', '20');
-    q.searchParams.set('safesearch', 'strict');
-    const r = await fetch(q, { headers: { Accept: 'application/json', 'X-Subscription-Token': env.BRAVE_API_KEY } });
-    if (!r.ok) return json({ error: `Search failed (${r.status})` }, 502);
-    const data = /** @type {{results?: {thumbnail?: {src?: string}, properties?: {url?: string}}[]}} */ (await r.json());
-    // Brave's own copy (about 500 px) first: it always loads; the original
-    // as a spare.
-    photos = (data.results || [])
-      .map((x) => [x.thumbnail && x.thumbnail.src, x.properties && x.properties.url].filter((u) => typeof u === 'string' && /^https:\/\//.test(u)))
-      .filter((p) => p.length)
-      .map((p) => p.join(' '))
-      .slice(0, 12);
-    await env.FTI.put(`photos:${key}`, JSON.stringify(photos), { expirationTtl: PHOTOS_TTL });
+  const row = await env.DB.prepare('SELECT note FROM search_notes WHERE name_slug = ?1').bind(key).first();
+  if (row && row.note !== 'limit_reached') return json({ photos: [], note: row.note });
+  if (!env.BRAVE_API_KEY) return json({ photos: [], note: 'no search key' });
+  if (!(await allowed(env, 'photos', ip, PER_IP_DAY.photos))) return json({ error: 'Too many searches today' }, 429);
+  if (!(await allowed(env, 'photos-all', 'all', ALL_PHOTOS_DAY))) {
+    // Searched again on a later day (the app checks daily); Toucantation
+    // sees it on the review list meanwhile.
+    await setNote(env, key, 'limit_reached');
+    return json({ photos: [], note: 'limit_reached' });
   }
-  return json({ photos: photos.filter((p) => !rejected.has(p.split(' ')[0])).map((p) => p.split(' ')) });
+  const q = new URL('https://api.search.brave.com/res/v1/images/search');
+  q.searchParams.set('q', `${name} mouse top view`);
+  q.searchParams.set('count', '20');
+  q.searchParams.set('safesearch', 'strict');
+  const r = await fetch(q, { headers: { Accept: 'application/json', 'X-Subscription-Token': env.BRAVE_API_KEY } });
+  if (!r.ok) return json({ error: `Search failed (${r.status})` }, 502);
+  const data = /** @type {{results?: {thumbnail?: {src?: string}, properties?: {url?: string}}[]}} */ (await r.json());
+  const list = (data.results || [])
+    .map((x) => [x.thumbnail && x.thumbnail.src, x.properties && x.properties.url].filter((u) => typeof u === 'string' && /^https:\/\//.test(u)))
+    .filter((p) => p.length)
+    .slice(0, 12)
+    .map((p) => /** @type {string[]} */ (p));
+  if (list.length) await env.DB.prepare('DELETE FROM search_notes WHERE name_slug = ?1').bind(key).run();
+  else await setNote(env, key, 'no_good_photo');
+  return json({ photos: list });
 }
 
-/** @param {{FTI: KVNamespace}} env @param {Request} req @param {string} ip */
-async function putOutline(env, req, ip) {
-  const body = await req.json().catch(() => ({}));
-  const key = slug(body.name);
-  if (!specific(key)) return json({ error: 'Name too general' }, 400);
-  if (!safeDrawing(body.svg)) return json({ error: 'Not a drawing FreeTheInput made' }, 400);
-  if (!(await allowed(env, 'outline', ip, PER_IP_DAY.outline))) return json({ error: 'Too many today' }, 429);
-  // The first one stays (until reported), so one person can't swap a good
-  // drawing for another, unless the new one has more buttons placed (the
-  // same mouse, finished).
-  const have = await env.FTI.get(`outline:${key}`);
-  if (have && buttonCount(body.svg) <= buttonCount(have)) return json({ stored: false, note: 'already have one' });
-  await env.FTI.put(`outline:${key}`, body.svg);
-  if (typeof body.photo === 'string') await env.FTI.put(`photo-of:${key}`, body.photo.slice(0, 2000));
-  return json({ stored: true });
-}
-
-/** @param {{FTI: KVNamespace}} env @param {Request} req @param {string} ip */
-async function report(env, req, ip) {
-  const body = await req.json().catch(() => ({}));
-  const key = slug(body.name);
-  if (!specific(key)) return json({ error: 'Name too general' }, 400);
-  if (!(await allowed(env, 'report', ip, PER_IP_DAY.report))) return json({ error: 'Too many today' }, 429);
-  const who = await hash(ip);
-  const reports = new Set(JSON.parse((await env.FTI.get(`reports:${key}`)) || '[]'));
-  reports.add(who);
-  // The photo the reporter's own drawing came from isn't offered again.
-  const rejected = new Set(JSON.parse((await env.FTI.get(`rejected:${key}`)) || '[]'));
-  if (typeof body.photo === 'string') rejected.add(body.photo.slice(0, 2000));
-  let removed = false;
-  if (reports.size >= 3) {
-    const from = await env.FTI.get(`photo-of:${key}`);
-    if (from) rejected.add(from);
-    await env.FTI.delete(`outline:${key}`);
-    await env.FTI.delete(`photo-of:${key}`);
-    reports.clear();
-    removed = true;
-  }
-  await env.FTI.put(`reports:${key}`, JSON.stringify([...reports]));
-  await env.FTI.put(`rejected:${key}`, JSON.stringify([...rejected].slice(-50)));
-  return json({ removed });
+/** POST /note: the app found none of the photos good enough to sketch. */
+async function note(env, b, ip) {
+  const install = installId(b.install);
+  const key = slug(String(b.name || '').slice(0, 100));
+  if (!install || !specific(key) || b.note !== 'no_good_photo') return json({ error: 'install, name and note needed' }, 400);
+  if (!(await allowed(env, 'note', ip, PER_IP_DAY.note))) return json({ error: 'Too many requests today' }, 429);
+  await setNote(env, key, 'no_good_photo');
+  return json({ ok: true });
 }

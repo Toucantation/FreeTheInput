@@ -87,6 +87,10 @@ fn main() {
             picks::load(config_dir.join("macro-picks.json"));
             let mut state = store::AppState::load(config_dir, portable_dir.is_some());
             state.carried_from = carried_from;
+            if let Ok(mut store) = state.store.lock() {
+                store::keep_install_id(&mut store, &home_dir);
+            }
+            state.home = Some(home_dir);
             app.manage(state);
 
             // The window is created here (not from tauri.conf.json) so that in
@@ -168,11 +172,12 @@ fn main() {
             commands::save_bug_report,
             commands::save_mouse_drawing,
             commands::fetch_image,
+            commands::cut_out,
             commands::lookup_available,
-            commands::lookup_outline,
+            commands::lookup_device,
+            commands::lookup_answer,
             commands::lookup_photos,
-            commands::lookup_share,
-            commands::lookup_report,
+            commands::lookup_note,
             commands::third_party_notices,
             commands::logitech_diagnostics,
             commands::logitech_listen,

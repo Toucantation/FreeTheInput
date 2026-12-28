@@ -1,0 +1,366 @@
+// FreeTheInput's sketch review page ("fti-review", a Cloudflare Worker with
+// the D1 database "fti-sketches" as DB). Private: Cloudflare Access lets
+// only the account's members in, and this checks Access's token itself too,
+// so it stays private if Access is ever switched off by mistake.
+//
+// One list of every device FreeTheInput has met without a drawing: its
+// names and USB IDs, how many users have it (and new this week), its
+// sketch's status, how people answered, and what FreeTheInput can change on
+// it. Actions: Approve, Replace, Reject, Merge, Export approved.
+//
+// Everything users sent (names, reasons, sketches) is untrusted: text is
+// escaped, and sketches are shown as images (served as SVG files with
+// nothing allowed to run), never put into the page.
+//
+// Bindings: D1 database DB; variables ACCESS_TEAM ("<team>.cloudflareaccess.com")
+// and ACCESS_AUD (the Access application's audience tag). See
+// tools/lookup-worker/README.md.
+
+/** Users with a device that has no approved sketch that mark it "Needs a sketch". */
+const NEEDS_SKETCH_AT = 3;
+const VOTES_TO_APPROVE = 3;
+const MAX_SVG = 64 * 1024;
+const WEEK = 7 * 24 * 3600;
+
+export default {
+  /** @param {Request} req @param {{DB: D1Database, ACCESS_TEAM?: string, ACCESS_AUD?: string}} env */
+  async fetch(req, env) {
+    try {
+      const who = await accessUser(req, env);
+      if (!who) return new Response('Not allowed.', { status: 403, headers: { 'content-type': 'text/plain' } });
+      const url = new URL(req.url);
+      if (req.method === 'POST') {
+        // Only from this page (a form elsewhere can't post here as you).
+        if (req.headers.get('Origin') !== url.origin) return new Response('Not allowed.', { status: 403 });
+        const done = await act(env, await req.formData());
+        return Response.redirect(`${url.origin}/?done=${encodeURIComponent(done)}`, 303);
+      }
+      const svg = /^\/sketch\/(\d+)\.svg$/.exec(url.pathname);
+      if (svg) return await sketchFile(env, Number(svg[1]), url.searchParams.get('download'));
+      if (url.pathname === '/export.zip') return await exportZip(env);
+      if (url.pathname === '/') return page(await list(env), who, url.searchParams.get('done') || '');
+      return new Response('Not found', { status: 404 });
+    } catch (err) {
+      return new Response(`Error: ${String(err && err.message ? err.message : err)}`, { status: 500, headers: { 'content-type': 'text/plain' } });
+    }
+  },
+};
+
+/** @param {unknown} s */
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] || c);
+}
+
+/** @param {string} s */
+function b64url(s) {
+  const b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4));
+  return Uint8Array.from(b, (c) => c.charCodeAt(0));
+}
+
+/** Access's signing keys, kept for an hour. @type {{at: number, keys: any[]} | null} */
+let certs = null;
+
+/**
+ * The signed-in user's email, from Cloudflare Access's token (checked: its
+ * signature, audience, issuer and expiry), or null. Without ACCESS_TEAM and
+ * ACCESS_AUD set, nobody gets in.
+ * @param {Request} req @param {{ACCESS_TEAM?: string, ACCESS_AUD?: string}} env
+ */
+async function accessUser(req, env) {
+  if (!env.ACCESS_TEAM || !env.ACCESS_AUD) return null;
+  const token = req.headers.get('Cf-Access-Jwt-Assertion') || '';
+  const [h, p, sig] = token.split('.');
+  if (!h || !p || !sig) return null;
+  const header = JSON.parse(new TextDecoder().decode(b64url(h)));
+  const claims = JSON.parse(new TextDecoder().decode(b64url(p)));
+  const team = `https://${env.ACCESS_TEAM.replace(/^https?:\/\//, '').replace(/\/$/, '')}`;
+  if (!certs || Date.now() - certs.at > 3600e3) {
+    const r = await fetch(`${team}/cdn-cgi/access/certs`);
+    certs = { at: Date.now(), keys: (await r.json()).keys || [] };
+  }
+  const jwk = certs.keys.find((k) => k.kid === header.kid);
+  if (!jwk || header.alg !== 'RS256') return null;
+  const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+  const ok = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, b64url(sig), new TextEncoder().encode(`${h}.${p}`));
+  const aud = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+  if (!ok || claims.iss !== team || !aud.includes(env.ACCESS_AUD) || !(claims.exp * 1000 > Date.now())) return null;
+  return String(claims.email || 'signed in');
+}
+
+/**
+ * Every device with its numbers, most urgent first: flagged and "Needs a
+ * sketch", then no sketch, then drafts, then approved; most users first.
+ * @param {{DB: D1Database}} env
+ */
+async function list(env) {
+  const since = Math.floor(Date.now() / 1000) - WEEK;
+  const { results } = await env.DB.prepare(
+    `SELECT d.id, d.name, d.kind, d.can_dpi, d.can_buttons, d.can_macros,
+            (SELECT group_concat(CASE WHEN usb_id = '' THEN '(no USB ID)' ELSE usb_id END || ' · ' || name_slug, '\n') FROM device_ids WHERE device_id = d.id) AS ids,
+            (SELECT COUNT(*) FROM sightings WHERE device_id = d.id) AS users,
+            (SELECT COUNT(*) FROM sightings WHERE device_id = d.id AND first_seen > ?1) AS new7,
+            (SELECT COUNT(*) FROM sightings WHERE device_id = d.id AND answer = 'good') AS a_good,
+            (SELECT COUNT(*) FROM sightings WHERE device_id = d.id AND answer = 'wrong') AS a_wrong,
+            (SELECT COUNT(*) FROM sightings WHERE device_id = d.id AND answer = 'not_now') AS a_notnow,
+            (SELECT COUNT(*) FROM sightings WHERE device_id = d.id AND answer = 'shown') AS a_shown,
+            (SELECT COUNT(*) FROM sightings WHERE device_id = d.id AND answer = 'none') AS a_none,
+            s.id AS sketch, s.status, s.approved_by,
+            (SELECT group_concat(DISTINCT n.note) FROM search_notes n JOIN device_ids i ON i.name_slug = n.name_slug WHERE i.device_id = d.id) AS notes,
+            (SELECT COUNT(*) FROM votes WHERE sketch_id = s.id AND vote = 'good') AS good,
+            (SELECT COUNT(*) FROM votes WHERE sketch_id = s.id AND vote = 'wrong') AS wrong,
+            (SELECT group_concat(reason, ', ') FROM votes WHERE sketch_id = s.id AND vote = 'wrong' AND reason IS NOT NULL) AS reasons
+       FROM devices d LEFT JOIN sketches s ON s.device_id = d.id AND s.status <> 'retired'`,
+  ).bind(since).all();
+  const rows = (results || []).map((r) => {
+    const users = Number(r.users);
+    const needs = users >= NEEDS_SKETCH_AT && r.status !== 'approved';
+    // No good photo, a rejected sketch or the day's searches running out:
+    // FreeTheInput can't make one by itself, so it's on the list to do.
+    const stuck = !!r.notes && r.status !== 'approved';
+    const rank = r.status === 'flagged' || needs || stuck ? 0 : !r.status ? 1 : r.status === 'draft' ? 2 : 3;
+    return { ...r, users, needs, rank };
+  });
+  rows.sort((a, b) => a.rank - b.rank || b.users - a.users || Number(a.id) - Number(b.id));
+  return rows;
+}
+
+/** Whether a drawing is a plain FreeTheInput drawing (as worker.js / model.rs). @param {unknown} svg */
+function safeDrawing(svg) {
+  if (typeof svg !== 'string' || svg.length > MAX_SVG) return false;
+  const lower = svg.toLowerCase();
+  if (!lower.startsWith('<svg') || !lower.trimEnd().endsWith('</svg>')) return false;
+  if (['<script', '<image', '<foreignobject', 'href', 'url(', '<!', 'javascript:'].some((b) => lower.includes(b))) return false;
+  if (lower.split(/\s+/).some((w) => w.startsWith('on') && w.includes('='))) return false;
+  return lower.includes('id="device"') && lower.includes('id="body"');
+}
+
+/**
+ * Does an action from the page; what was done, for the page to say.
+ * @param {{DB: D1Database}} env @param {FormData} f
+ */
+async function act(env, f) {
+  const action = String(f.get('action') || '');
+  const now = Math.floor(Date.now() / 1000);
+  const sketch = Number(f.get('sketch'));
+  const device = Number(f.get('device'));
+  if (action === 'approve') {
+    // Live for everyone right away, even with fewer than 3 votes.
+    await env.DB.prepare("UPDATE sketches SET status = 'approved', approved_by = 'reviewer' WHERE id = ?1 AND status IN ('draft','flagged')").bind(sketch).run();
+    return 'Approved.';
+  }
+  if (action === 'replace') {
+    const file = f.get('svg');
+    const raw = file && typeof file === 'object' && 'text' in file ? await /** @type {File} */ (file).text() : String(file || '');
+    // Drawings from tools/mice/trace.py start with a licence comment:
+    // comments are harmless and taken out (a DOCTYPE or ENTITY still isn't
+    // allowed), and an XML declaration before it too.
+    const svg = raw.replace(/<!--[\s\S]*?-->/g, '').replace(/^\s*<\?xml[^>]*\?>/i, '').trim();
+    if (!safeDrawing(svg)) return "That file isn't a plain FreeTheInput drawing.";
+    // The old one retired and the new one approved in one batch: a new
+    // sketch with its own id, so votes start again at 0.
+    await env.DB.batch([
+      env.DB.prepare("UPDATE sketches SET status = 'retired' WHERE device_id = ?1 AND status <> 'retired'").bind(device),
+      env.DB.prepare("INSERT INTO sketches (device_id, svg, status, approved_by, created_at) VALUES (?1, ?2, 'approved', 'reviewer', ?3)").bind(device, svg, now),
+    ]);
+    return 'Replaced: the new sketch is live.';
+  }
+  if (action === 'reject') {
+    // Gone; the device is back to No sketch, and isn't searched for again
+    // (a new search would likely find the same photo): a note, by name.
+    const s = await env.DB.prepare('SELECT device_id FROM sketches WHERE id = ?1').bind(sketch).first();
+    if (!s) return 'Already gone.';
+    await env.DB.batch([
+      env.DB.prepare("UPDATE sketches SET status = 'retired' WHERE id = ?1").bind(sketch),
+      env.DB.prepare(
+        `INSERT INTO search_notes (name_slug, note, updated_at) SELECT name_slug, 'rejected', ?2 FROM device_ids WHERE device_id = ?1
+         ON CONFLICT (name_slug) DO UPDATE SET note = excluded.note, updated_at = excluded.updated_at`,
+      ).bind(s.device_id, now),
+    ]);
+    return 'Rejected: back to No sketch, and not searched for again.';
+  }
+  if (action === 'sketch-again') {
+    // A fresh start: the sketch and any note go, and everyone's answers with
+    // them, so the next FreeTheInput with this mouse makes a new one.
+    await env.DB.batch([
+      env.DB.prepare("UPDATE sketches SET status = 'retired' WHERE device_id = ?1 AND status <> 'retired'").bind(device),
+      env.DB.prepare('DELETE FROM search_notes WHERE name_slug IN (SELECT name_slug FROM device_ids WHERE device_id = ?1)').bind(device),
+      env.DB.prepare("UPDATE sightings SET answer = 'none' WHERE device_id = ?1").bind(device),
+    ]);
+    return 'It will be sketched again by the next FreeTheInput that checks this mouse (Refresh on the Devices page checks now).';
+  }
+  if (action === 'merge') {
+    // One mouse under two names or USB IDs: everything of `device` moves to `into`.
+    const into = Number(f.get('into'));
+    if (!into || into === device) return 'Pick the other device to merge with.';
+    const there = await env.DB.prepare('SELECT id FROM devices WHERE id = ?1').bind(into).first();
+    if (!there) return 'No device with that number.';
+    const keep = await env.DB.prepare("SELECT id FROM sketches WHERE device_id = ?1 AND status <> 'retired'").bind(into).first();
+    await env.DB.batch([
+      env.DB.prepare('UPDATE device_ids SET device_id = ?2 WHERE device_id = ?1').bind(device, into),
+      env.DB.prepare('INSERT OR IGNORE INTO sightings (device_id, install_id, first_seen, answer) SELECT ?2, install_id, first_seen, answer FROM sightings WHERE device_id = ?1').bind(device, into),
+      env.DB.prepare('DELETE FROM sightings WHERE device_id = ?1').bind(device),
+      // The one merged into keeps its sketch, if it has one.
+      keep
+        ? env.DB.prepare("UPDATE sketches SET status = 'retired' WHERE device_id = ?1 AND status <> 'retired'").bind(device)
+        : env.DB.prepare('SELECT 1').bind(),
+      env.DB.prepare('UPDATE sketches SET device_id = ?2 WHERE device_id = ?1').bind(device, into),
+      env.DB.prepare('DELETE FROM devices WHERE id = ?1').bind(device),
+    ]);
+    return `Merged into #${into}.`;
+  }
+  return 'Nothing done.';
+}
+
+/** A sketch as an SVG file, served so nothing in it can run. */
+async function sketchFile(env, id, download) {
+  const s = await env.DB.prepare('SELECT s.svg, d.name FROM sketches s JOIN devices d ON d.id = s.device_id WHERE s.id = ?1').bind(id).first();
+  if (!s) return new Response('Not found', { status: 404 });
+  const headers = { 'content-type': 'image/svg+xml', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'", 'x-content-type-options': 'nosniff' };
+  if (download !== null) headers['content-disposition'] = `attachment; filename="${fileName(String(s.name))}"`;
+  return new Response(String(s.svg), { headers });
+}
+
+/** A file name for a mouse's drawing ("Razer Viper V3 Pro" → "razer-viper-v3-pro.svg"). @param {string} name */
+function fileName(name) {
+  const stem = name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
+  return `${stem || 'mouse'}.svg`;
+}
+
+/** CRC-32 (for the zip). @param {Uint8Array} b */
+function crc32(b) {
+  let c = ~0;
+  for (let i = 0; i < b.length; i++) {
+    c ^= b[i];
+    for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+  }
+  return ~c >>> 0;
+}
+
+/**
+ * Every approved sketch in one zip (stored, not compressed), named for its
+ * mouse, with own-entries.json: the lines to add to ui/assets/mice/own.json.
+ * @param {{DB: D1Database}} env
+ */
+async function exportZip(env) {
+  const { results } = await env.DB.prepare(
+    `SELECT s.svg, d.name, (SELECT group_concat(usb_id) FROM device_ids WHERE device_id = d.id AND usb_id <> '') AS usbs
+       FROM sketches s JOIN devices d ON d.id = s.device_id WHERE s.status = 'approved' ORDER BY d.name`,
+  ).all();
+  const enc = new TextEncoder();
+  /** @type {[string, Uint8Array][]} */
+  const files = [];
+  const used = new Set();
+  const own = [];
+  for (const r of results || []) {
+    let name = fileName(String(r.name));
+    for (let i = 2; used.has(name); i++) name = name.replace(/(-\d+)?\.svg$/, `-${i}.svg`);
+    used.add(name);
+    files.push([name, enc.encode(String(r.svg))]);
+    own.push({ name: r.name, file: name, usbIds: r.usbs ? String(r.usbs).split(',') : [] });
+  }
+  files.push(['own-entries.json', enc.encode(JSON.stringify(own, null, 2))]);
+  /** @type {Uint8Array[]} */
+  const parts = [];
+  const central = [];
+  let offset = 0;
+  for (const [name, data] of files) {
+    const n = enc.encode(name);
+    const crc = crc32(data);
+    const local = new DataView(new ArrayBuffer(30));
+    local.setUint32(0, 0x04034b50, true);
+    local.setUint16(4, 20, true);
+    local.setUint32(14, crc, true);
+    local.setUint32(18, data.length, true);
+    local.setUint32(22, data.length, true);
+    local.setUint16(26, n.length, true);
+    parts.push(new Uint8Array(local.buffer), n, data);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true);
+    c.setUint16(4, 20, true);
+    c.setUint16(6, 20, true);
+    c.setUint32(16, crc, true);
+    c.setUint32(20, data.length, true);
+    c.setUint32(24, data.length, true);
+    c.setUint16(28, n.length, true);
+    c.setUint32(42, offset, true);
+    central.push(new Uint8Array(c.buffer), n);
+    offset += 30 + n.length + data.length;
+  }
+  const size = central.reduce((t, x) => t + x.length, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true);
+  end.setUint16(8, files.length, true);
+  end.setUint16(10, files.length, true);
+  end.setUint32(12, size, true);
+  end.setUint32(16, offset, true);
+  return new Response(new Blob([...parts, ...central, new Uint8Array(end.buffer)]), {
+    headers: { 'content-type': 'application/zip', 'content-disposition': 'attachment; filename="fti-approved-sketches.zip"' },
+  });
+}
+
+/** A bar button (as in the app): an icon, a title and what it does. */
+function barBtn(action, title, sub, fields, kind = '') {
+  const hidden = Object.entries(fields).map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join('');
+  return `<form method="post">${hidden}<input type="hidden" name="action" value="${esc(action)}"><button class="bar ${kind}"><span class="tile">${ICON[action] || '›'}</span><span class="grow"><b>${esc(title)}</b><small>${esc(sub)}</small></span></button></form>`;
+}
+
+const ICON = { approve: '✓', reject: '✕', replace: '↻', merge: '⇄', 'sketch-again': '⟳' };
+const NOTE = { no_good_photo: 'No good photo found', rejected: 'Sketch rejected: not searched again', limit_reached: "Search limit reached: searched another day" };
+const REASON = { wrong_mouse: 'Wrong mouse', bad_outline: 'Bad outline', buttons: 'Buttons in the wrong place', other: 'Other' };
+
+/** The page. */
+function page(rows, who, done) {
+  const status = (r) =>
+    !r.status ? 'No sketch'
+      : r.status === 'draft' ? `Draft (${r.good} of ${VOTES_TO_APPROVE})`
+        : r.status === 'flagged' ? `Flagged${r.reasons ? ` (${String(r.reasons).split(', ').map((x) => REASON[x] || x).join(', ')})` : ''}`
+          : `Approved${r.approved_by === 'reviewer' ? ' (by you)' : ' (votes)'}`;
+  const cards = rows
+    .map((r) => {
+      const can = [r.can_dpi && 'DPI', r.can_buttons && 'buttons', r.can_macros && 'macros'].filter(Boolean).join(', ') || 'standard buttons only';
+      return `<article class="card ${r.needs ? 'needs' : ''} s-${esc(r.status || 'none')}">
+        <div class="pic">${r.sketch ? `<img src="/sketch/${Number(r.sketch)}.svg" alt="Sketch">` : '<span class="none">No sketch</span>'}</div>
+        <div class="info">
+          <div class="head"><h2>${esc(r.name)}</h2><span class="tag">#${Number(r.id)} · ${esc(r.kind)}</span>${r.needs ? '<span class="pill">Needs a sketch</span>' : ''}${r.notes ? String(r.notes).split(',').map((n) => `<span class="pill">${esc(NOTE[n] || n)}</span>`).join('') : ''}<span class="pill st">${esc(status(r))}</span></div>
+          <pre class="ids">${esc(r.ids || '')}</pre>
+          <p><b>${r.users}</b> ${r.users === 1 ? 'user' : 'users'} · <b>${Number(r.new7)}</b> new this week · FreeTheInput can change: ${esc(can)}</p>
+          <p class="clicks">Looks good <b>${Number(r.a_good)}</b> · Something's wrong <b>${Number(r.a_wrong)}</b> · Not now <b>${Number(r.a_notnow)}</b> · Saw it, didn't answer <b>${Number(r.a_shown)}</b> · Never saw it <b>${Number(r.a_none)}</b></p>
+          <div class="bars">
+            ${r.sketch && r.status !== 'approved' ? barBtn('approve', 'Approve', 'Live for everyone right away', { sketch: r.sketch }, 'primary') : ''}
+            <form method="post" enctype="multipart/form-data" class="bar-form"><input type="hidden" name="action" value="replace"><input type="hidden" name="device" value="${Number(r.id)}"><label class="bar"><span class="tile">↻</span><span class="grow"><b>Replace</b><small>Upload a corrected SVG: live right away</small></span><input type="file" name="svg" accept=".svg,image/svg+xml" required onchange="this.form.submit()"></label></form>
+            ${r.sketch ? barBtn('reject', 'Reject', 'Remove it and never sketch this mouse again', { sketch: r.sketch }, 'danger') : ''}
+            ${(r.sketch && r.status !== 'approved') || r.notes ? barBtn('sketch-again', 'Sketch again', 'Drop this one; FreeTheInput makes a new one', { device: r.id }) : ''}
+            <form method="post" class="bar-form merge"><input type="hidden" name="action" value="merge"><input type="hidden" name="device" value="${Number(r.id)}"><span class="bar"><span class="tile">⇄</span><span class="grow"><b>Merge with another</b><small>The same mouse as #</small></span><input name="into" inputmode="numeric" pattern="[0-9]+" placeholder="#" required><button>Merge</button></span></form>
+            ${r.sketch ? `<a class="bar" href="/sketch/${Number(r.sketch)}.svg?download"><span class="tile">↓</span><span class="grow"><b>Download SVG</b><small>To check or trace over</small></span></a>` : ''}
+          </div>
+        </div>
+      </article>`;
+    })
+    .join('');
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FTI sketch review</title><style>
+:root{--bg:#0D0F14;--panel:#141821;--inset:#0F131B;--line:#232A38;--text:#E7EAF0;--muted:#8A93A6;--accent:#C6F432;--danger:#FF5C7A}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;padding:20px 28px;border-bottom:1px solid var(--line)}
+h1{margin:0;font-size:24px}main{padding:20px 28px;display:flex;flex-direction:column;gap:14px;max-width:1200px}
+.card{display:grid;grid-template-columns:200px 1fr;gap:18px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px}
+.card.needs,.card.s-flagged{border-color:#6b5a1a}.pic{background:var(--inset);border-radius:10px;display:flex;align-items:center;justify-content:center;min-height:180px}
+.pic img{max-width:100%;max-height:220px}.none{color:var(--muted)}h2{margin:0;font-size:17px}.head{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.tag{color:var(--muted);font-size:12px}.pill{border:1px solid #6b5a1a;color:#ffd36b;border-radius:99px;padding:1px 9px;font-size:12px}.pill.st{border-color:var(--line);color:var(--text)}
+.ids{margin:6px 0;color:var(--muted);font:12px ui-monospace,monospace;white-space:pre-wrap}p{margin:4px 0}.clicks{color:var(--muted)}.clicks b{color:var(--text)}
+.bars{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;margin-top:10px}form{margin:0}
+.bar{display:flex;align-items:center;gap:10px;width:100%;min-height:50px;padding:7px 12px;border-radius:12px;border:1px solid var(--line);background:var(--inset);color:var(--text);text-align:left;text-decoration:none;font:inherit;cursor:pointer}
+.bar:hover{border-color:#3a4356}.tile{width:34px;height:34px;border-radius:9px;background:#1B2130;color:var(--accent);display:flex;align-items:center;justify-content:center;font-weight:700;flex-shrink:0}
+.grow{display:flex;flex-direction:column;flex:1}.grow small{color:var(--muted)}.bar.primary{border-color:var(--accent)}.bar.primary .tile{background:var(--accent);color:#0d0f14}
+.bar.danger .tile{color:var(--danger);background:#2A1218}.bar.danger b{color:var(--danger)}.bar input[type=file]{display:none}
+.merge input{width:54px;background:var(--bg);border:1px solid var(--line);color:var(--text);border-radius:8px;padding:6px}.merge button{background:#1B2130;border:1px solid var(--line);color:var(--text);border-radius:8px;padding:6px 10px;cursor:pointer}
+.done{background:#1B2130;border:1px solid var(--accent);border-radius:10px;padding:8px 12px}.muted{color:var(--muted)}
+@media(max-width:700px){.card{grid-template-columns:1fr}}
+</style></head><body>
+<header><div><h1>Sketch review</h1><span class="muted">${rows.length} ${rows.length === 1 ? 'device' : 'devices'} · signed in as ${esc(who)}</span></div>
+<a class="bar" style="width:auto" href="/export.zip"><span class="tile">↓</span><span class="grow"><b>Export approved</b><small>All approved sketches as SVGs, to add to the repo</small></span></a></header>
+<main>${done ? `<div class="done">${esc(done)}</div>` : ''}${cards || '<p class="muted">No devices yet.</p>'}</main></body></html>`;
+  return new Response(html, {
+    headers: { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'", 'cache-control': 'no-store' },
+  });
+}

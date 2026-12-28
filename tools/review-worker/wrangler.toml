@@ -1,0 +1,16 @@
+# fti-review: the private sketch review page (see tools/lookup-worker/README.md).
+# Cloudflare Access must be on for this worker only, never for all workers.
+name = "fti-review"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "fti-sketches"
+database_id = "PUT-THE-DATABASE-ID-HERE"
+
+# Access's details, so the page checks its token itself (both on the
+# Access application's page in Zero Trust):
+[vars]
+ACCESS_TEAM = "PUT-YOUR-TEAM.cloudflareaccess.com"
+ACCESS_AUD = "PUT-THE-APPLICATION-AUDIENCE-TAG-HERE"

@@ -708,6 +708,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "cutout"
+version = "0.1.0"
+
+[[package]]
 name = "darling"
 version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1134,8 +1138,10 @@ dependencies = [
 name = "freetheinput"
 version = "0.1.2"
 dependencies = [
+ "cutout",
  "hidapi",
  "reqwest",
+ "rustls",
  "semver",
  "serde",
  "serde_json",

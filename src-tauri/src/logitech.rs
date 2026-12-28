@@ -107,6 +107,12 @@ pub fn is_receiver(product_id: u16, name: &str) -> bool {
     RECEIVER_IDS.contains(&product_id) || name.to_ascii_lowercase().contains("receiver")
 }
 
+/// Whether a receiver is one of the kind that comes with office mice and
+/// keyboards (Unifying, Nano, Bolt) rather than a gaming one (Lightspeed).
+pub fn is_office_receiver(product_id: u16) -> bool {
+    matches!(product_id, 0xC52B | 0xC52F | 0xC532 | 0xC534 | 0xC548)
+}
+
 /// Paths of all Logitech HID++ interfaces, used to notice plugging and
 /// unplugging.
 pub fn interface_paths() -> BTreeSet<String> {
@@ -157,7 +163,8 @@ fn input_collections(api: &HidApi) -> Vec<crate::inputs::Collection> {
         .collect()
 }
 
-/// A Logitech device FreeTheInput can change something on.
+/// A Logitech device that answered. Most have something to change here (see
+/// `controlled`); a simple one (an M325) only gets an ordinary card.
 #[derive(Debug, Clone)]
 pub struct Found {
     pub path: CString,
@@ -176,6 +183,8 @@ pub struct Found {
     pub gkeys: Option<GkeyCaps>,
     /// Battery feature and its index, on wireless devices.
     pub battery: Option<(hidpp::BatteryFeature, u8)>,
+    /// The device's own product id, when it's behind a receiver that says.
+    pub own_id: Option<u16>,
 }
 
 /// How a keyboard reports its G-keys.
@@ -246,6 +255,11 @@ pub struct DpiCaps {
 impl Found {
     pub fn key(&self) -> String {
         format!("logitech:{}:{}", self.path.to_string_lossy(), self.slot)
+    }
+
+    /// Whether there's something FreeTheInput changes on it directly.
+    pub fn controlled(&self) -> bool {
+        self.dpi.is_some() || self.buttons.is_some() || self.gkeys.is_some()
     }
 
     pub fn is_mouse(&self) -> bool {
@@ -335,6 +349,19 @@ pub fn scan(cache: &Mutex<Cache>, force: bool) -> (Vec<Found>, String) {
     (c.found.clone(), c.status.clone())
 }
 
+/// Asks again when a paired device couldn't be reached last time (its
+/// receiver was only just plugged in, say). Returns whether that found
+/// anything new.
+pub fn recheck(cache: &Mutex<Cache>) -> bool {
+    let keys = |c: &Cache| c.found.iter().map(Found::key).collect::<BTreeSet<_>>();
+    let before = match cache.lock() {
+        Ok(c) if c.sleeping_slots => keys(&c),
+        _ => return false,
+    };
+    scan(cache, true);
+    cache.lock().is_ok_and(|c| keys(&c) != before)
+}
+
 /// Asks every Logitech receiver and device what it is. Also returns the
 /// receivers (by product id) with a paired device that didn't answer.
 fn probe() -> (Vec<Found>, String, Vec<u16>) {
@@ -378,7 +405,7 @@ fn probe() -> (Vec<Found>, String, Vec<u16>) {
             match probe_slot(&mut t, iface, slot) {
                 Ok(Some(f)) => found.push(f),
                 Ok(None) => {}
-                Err(hidpp::Error::Timeout) if iface.receiver => {
+                Err(e) if iface.receiver && hidpp::unreachable(&e) => {
                     if !asleep.contains(&iface.product_id) {
                         asleep.push(iface.product_id);
                     }
@@ -414,10 +441,13 @@ fn probe_slot(
         index: slot,
         timeout: PROBE_TIMEOUT,
     };
-    let (major, _) = dev.protocol_version()?;
-    if major < 2 {
-        return Ok(None);
+    let version = dev.protocol_version();
+    // An older device (HID++ 1.0) doesn't know the question: it's there, but
+    // only its receiver can say what it is.
+    if matches!(version, Err(hidpp::Error::Receiver(1))) || matches!(version, Ok((0 | 1, _))) {
+        return Ok(simple(t, iface, slot, None));
     }
+    version?;
     let (name, kind) = match dev.feature_index(feature::DEVICE_NAME)? {
         Some(i) => (dev.name(i)?, dev.kind(i).unwrap_or(0xFF)),
         None => (iface.product.clone(), 0xFF),
@@ -480,9 +510,6 @@ fn probe_slot(
         _ => None,
     };
 
-    if dpi.is_none() && gkeys.is_none() {
-        return Ok(None);
-    }
     let battery = if let Some(i) = dev.feature_index(feature::UNIFIED_BATTERY)? {
         Some((hidpp::BatteryFeature::Unified, i))
     } else if let Some(i) = dev.feature_index(feature::BATTERY_STATUS)? {
@@ -491,6 +518,9 @@ fn probe_slot(
         dev.feature_index(feature::BATTERY_VOLTAGE)?
             .map(|i| (hidpp::BatteryFeature::Voltage, i))
     };
+    if dpi.is_none() && gkeys.is_none() {
+        return Ok(simple(t, iface, slot, Some((name, kind, battery))));
+    }
     Ok(Some(Found {
         path: iface.path.clone(),
         product_id: iface.product_id,
@@ -507,7 +537,55 @@ fn probe_slot(
         status_index,
         gkeys,
         battery,
+        own_id: if iface.receiver {
+            own_id(hidpp::paired(t, slot, PROBE_TIMEOUT).ok().as_ref())
+        } else {
+            None
+        },
     }))
+}
+
+fn own_id(paired: Option<&hidpp::Paired>) -> Option<u16> {
+    paired.map(|p| p.product_id).filter(|id| *id != 0)
+}
+
+/// A device's name, kind and battery feature, as it says itself.
+type Said = (String, u8, Option<(hidpp::BatteryFeature, u8)>);
+
+/// A mouse or keyboard behind a receiver that has nothing FreeTheInput
+/// changes on it directly (an M325): what it said about itself, if it did,
+/// and what its receiver knows. `None` if it's neither, or plugged in
+/// directly (then it has an ordinary card already, under its own name).
+fn simple(t: &mut HidTransport, iface: &Interface, slot: u8, said: Option<Said>) -> Option<Found> {
+    if !iface.receiver {
+        return None;
+    }
+    let paired = hidpp::paired(t, slot, PROBE_TIMEOUT).ok();
+    let (name, kind, battery) = said.unwrap_or((String::new(), 0xFF, None));
+    let kind = match (&paired, kind) {
+        (Some(p), 0xFF) => p.kind,
+        (_, k) => k,
+    };
+    let name = match (&paired, name.trim()) {
+        (Some(p), "") if !p.name.is_empty() => format!("Logitech {}", p.name),
+        (_, "") => return None,
+        (_, n) => n.to_string(),
+    };
+    let found = Found {
+        path: iface.path.clone(),
+        product_id: iface.product_id,
+        slot,
+        name,
+        kind,
+        via_receiver: true,
+        dpi: None,
+        buttons: None,
+        status_index: None,
+        gkeys: None,
+        battery,
+        own_id: own_id(paired.as_ref()),
+    };
+    (found.is_mouse() || found.is_keyboard()).then_some(found)
 }
 
 /// The last battery reading of each device (by key).
@@ -2640,6 +2718,7 @@ mod tests {
             status_index: None,
             gkeys: None,
             battery: None,
+            own_id: None,
         }
     }
 
@@ -2770,6 +2849,7 @@ mod tests {
             status_index: None,
             gkeys: None,
             battery: None,
+            own_id: None,
         };
         let req = HostRequest {
             takeover: true,
@@ -2829,6 +2909,7 @@ mod tests {
             status_index: None,
             gkeys: None,
             battery: None,
+            own_id: None,
         };
         assert!(f.is_mouse() && !f.is_keyboard());
         f.kind = 0;

@@ -22,6 +22,10 @@ programs FreeTheInput works with, and are their owners' trademarks.
 - **Polychromatic** (https://github.com/polychromatic/polychromatic,
   `data/devicemaps`): the drawings of the Razer Basilisk V3, Mamba and Mamba
   Elite, changed. GNU General Public License, version 3.
+- **U²-Net** (https://github.com/xuebinqin/U-2-Net, the small `u2netp` model;
+  ONNX copy from https://github.com/danielgatis/rembg): finds the mouse in a
+  photo. Copyright Xuebin Qin and the U²-Net authors. Apache License,
+  version 2.0 (`src-tauri/cutout/LICENSE-U2NET`); stored as 16-bit numbers.
 - **Project Aurora** (https://github.com/antonpup/Aurora): the drawings of the
   Corsair M65, Sabre and Katar, changed. MIT license:
 

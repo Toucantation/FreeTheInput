@@ -24,7 +24,12 @@ tauri-plugin-notification = "2"
 tauri-plugin-updater = "2"
 # Downloading a photo dragged in from a browser ("Make a drawing of your
 # mouse", images.rs). Already built in for the updater: no new code.
+# Finds the mouse in a photo. Its own package, so it can be built for speed.
+cutout = { path = "cutout" }
 reqwest = { version = "0.13", default-features = false }
+# The encryption reqwest uses for https (see images::tls_ready): it's built
+# without a default, and only the updater, in builds that have it, sets one.
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 # Comparing a release with a test build's version (updater.rs).
 semver = "1"
 serde = { version = "1", features = ["derive"] }
@@ -37,3 +42,10 @@ codegen-units = 1
 lto = true
 opt-level = "s"
 strip = true
+
+# About three times as fast as built for size; and in tests too.
+[profile.release.package.cutout]
+opt-level = 3
+
+[profile.dev.package.cutout]
+opt-level = 3

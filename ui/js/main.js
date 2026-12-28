@@ -4,7 +4,7 @@
 import * as api from './api.js';
 import { esc, notesHtml, toast } from './ui.js';
 import { bugIcon, openBugReport, openWelcome } from './dialogs.js';
-import { ROUTINIST_ID, ensureRoutinist, manualDevices } from './model.js';
+import { ROUTINIST_ID, ensureRoutinist, manualDevices, moveReceiverKeys } from './model.js';
 import { devicesView } from './views/devices.js';
 import { catalogView } from './views/catalog.js';
 import { profileView } from './views/profile.js';
@@ -13,11 +13,12 @@ import { keybindsView } from './views/keybinds.js';
 import { macrosView } from './views/macros.js';
 import { forgetUpdateStatus, settingsView } from './views/settings.js';
 import { aboutView } from './views/about.js';
-import { sketchView } from './views/sketch.js';
 import { deviceView } from './views/device.js';
 import { addView } from './views/add.js';
 import { useFoundDrawings, useOwnDrawings } from './mouseart.js';
-import { autodraw } from './autodraw.js';
+import { watchButtons } from './ui.js';
+import { askPlates, autodraw, serviceBuiltIn } from './autodraw.js';
+import { showLookupNotice, showNextPrompt } from './sketchprompt.js';
 
 /** @typedef {import('./model.js').Store} Store */
 /** @typedef {import('./model.js').Profile} Profile */
@@ -57,7 +58,6 @@ const ROUTES = [
   { pattern: /^\/profile\/([^/]+)\/dpi$/, keys: ['id'], view: dpiView },
   { pattern: /^\/profile\/([^/]+)\/keybinds$/, keys: ['id'], view: keybindsView },
   { pattern: /^\/profile\/([^/]+)\/macros$/, keys: ['id'], view: macrosView },
-  { pattern: /^\/sketch$/, keys: [], view: sketchView },
   { pattern: /^\/device\/([^/]+)$/, keys: ['device'], view: deviceView },
   { pattern: /^\/add\/(mouse|keyboard|controller)$/, keys: ['kind'], view: addView },
   { pattern: /^\/settings$/, keys: [], view: settingsView },
@@ -132,13 +132,16 @@ async function rescan(force = false) {
     // Then devices added by hand, then pretend ones.
     ctx.devices = [...scan.devices, ...manualDevices(ctx.store.settings)].sort((a, b) => Number(a.simulated) - Number(b.simulated));
     ctx.sources = scan.sources;
+    if (moveReceiverKeys(ctx.store.settings, ctx.devices)) await ctx.commit();
   } catch (err) {
     toast(`Couldn't look for devices: ${err}`, 'error');
   }
   render();
   scheduleApply();
-  // Mice with no drawing: find a picture online (autodraw.js).
-  autodraw(ctx);
+  // Mice with no drawing: their sketches (autodraw.js), and the prompt
+  // when one waits.
+  askPlates(ctx, showNextPrompt);
+  autodraw(ctx, showNextPrompt, force);
 }
 
 /** Sends the active profile to the devices, at most a few times a second. */
@@ -244,7 +247,6 @@ function findFocus(key) {
 function render() {
   useOwnDrawings(ctx.store && ctx.store.settings ? ctx.store.settings.mouseDrawings : {});
   useFoundDrawings(ctx.store && ctx.store.settings ? ctx.store.settings.foundDrawings : {});
-  document.body.classList.toggle('flat-art', !!(ctx.store && ctx.store.settings && ctx.store.settings.plainPictures));
   const r = route();
   const sameScreen = r.view === currentView && JSON.stringify(r.params) === JSON.stringify(ctx.params);
   if (!sameScreen) {
@@ -402,13 +404,18 @@ window.addEventListener('focus', () => {
  * After an update: its patch notes, once, in a window ("What's new in
  * 0.1.2"). Closing it forgets them.
  */
-function whatsNew() {
+/** @param {() => void} [after]  Then this (also when there are no notes). */
+function whatsNew(after) {
   const n = ctx.store.settings.updateNotes;
-  if (!n) return;
+  if (!n) {
+    if (after) after();
+    return;
+  }
   if (n.version !== ctx.info.version) {
     // Notes for a version that didn't get installed.
     ctx.store.settings.updateNotes = null;
     commit();
+    if (after) after();
     return;
   }
   const box = document.createElement('div');
@@ -427,6 +434,7 @@ function whatsNew() {
     window.removeEventListener('keydown', onKey, true);
     ctx.store.settings.updateNotes = null;
     commit();
+    if (after) after();
   };
   /** @param {KeyboardEvent} e */
   const onKey = (e) => {
@@ -446,6 +454,8 @@ function whatsNew() {
 }
 
 async function start() {
+  // Every button a bar, as screens and windows draw.
+  watchButtons();
   try {
     const [store, info] = await Promise.all([api.loadStore(), api.appInfo()]);
     ctx.store = store;
@@ -455,12 +465,16 @@ async function start() {
     return;
   }
   const version = document.getElementById('version');
-  if (version) version.textContent = `FTI Ver. ${ctx.info.version}`;
+  if (version) version.textContent = `FTI Ver. ${ctx.info.version}${ctx.info.build ? ` · ${ctx.info.build}` : ''}`;
+  await serviceBuiltIn();
   if (!api.isDesktop) document.body.classList.add('browser-preview');
   render();
-  // First start: the welcome, then any update's notes.
-  if (!ctx.store.settings.welcomeSeen) openWelcome(ctx, true, whatsNew);
-  else whatsNew();
+  // First start: the welcome, then any update's notes, then (once, also
+  // after an update) the notice about the sketch service: nothing is sent
+  // to it before that.
+  const notice = () => showLookupNotice(ctx, () => autodraw(ctx, showNextPrompt));
+  if (!ctx.store.settings.welcomeSeen) openWelcome(ctx, true, () => whatsNew(notice));
+  else whatsNew(notice);
   const report = document.getElementById('report-bug');
   if (report) {
     report.insertAdjacentHTML('afterbegin', bugIcon(18));

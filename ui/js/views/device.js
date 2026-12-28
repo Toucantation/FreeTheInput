@@ -5,11 +5,13 @@
 // top). Add mouse/keyboard/controller ends here, as steps 2 and 3.
 
 import { CONTROLLER_BUTTONS, DEFAULT_MOUSE_BUTTONS, deviceKey, isBasic, recognizedSummary } from '../model.js';
-import { batteryBadge, controllerSvg, esc, icon } from '../ui.js';
+import { bar, batteryBadge, controllerSvg, esc, icon } from '../ui.js';
 import { OWN, drawingButtons, drawingFor, drawingLabel, drawingSvg, isGeneral, markButtons, modelFor, pickKey, placeLabels, slotId, whenLoaded } from '../mouseart.js';
 import { layoutKeys } from '../keyboard-layout.js';
 import { deviceArt, deviceStatus, shortcuts } from './devices.js';
-import { isFound, notMyMouse, status as lookupStatus } from '../autodraw.js';
+import { isFound, promptOf, serviceState, sketchStatus, whyGeneral } from '../autodraw.js';
+import { canLayOut, plateOn, plated, platesOf } from '../plates.js';
+import { showLookupNotice, showPrompt } from '../sketchprompt.js';
 
 /** @typedef {import('../model.js').Device} Device */
 /** @typedef {import('../main.js').Ctx} Ctx */
@@ -41,12 +43,12 @@ function mouseButtons(d) {
  */
 function drawingSource(ctx, d, file) {
   if (file.startsWith(OWN)) return 'The drawing you made of this mouse.';
-  if (isFound(file)) return 'FreeTheInput found a photo of this mouse online and drew it.';
-  if (lookupStatus.get(pickKey(d)) === 'finding') return `Finding a picture of your ${esc(d.name)}…`;
+  if (isFound(file)) return `A sketch made from a photo found online. ${esc(sketchStatus(ctx, d))}`;
+  if (sketchStatus(ctx, d)) return esc(sketchStatus(ctx, d));
   const found = modelFor(d, ctx.store.settings.mouseModels);
   if (found && found.picked) return `The drawing of the <b>${esc(found.model.name)}</b>, which you chose.`;
   if (found && !isGeneral(file)) return `The drawing of the <b>${esc(found.model.name)}</b>.`;
-  return "There's no drawing of this mouse yet, so this is a general one.";
+  return esc(whyGeneral(ctx, d)) || "There's no drawing of this mouse yet, so this is a general one.";
 }
 
 /**
@@ -61,7 +63,7 @@ function pictureCard(ctx, d, back, setup) {
   const title = setup ? '2. Its picture' : 'Picture';
   if (d.kind === 'mouse') {
     const file = drawingFor(d, ctx.store.settings.mouseModels);
-    const svg = file ? drawingSvg(file) : undefined;
+    const svg = file ? plated(drawingSvg(file), d, ctx.store.settings) : undefined;
     const ids = mouseButtons(d).map((b) => b.id);
     const labels = svg
       ? drawingButtons(svg)
@@ -73,18 +75,18 @@ function pictureCard(ctx, d, back, setup) {
       : '';
     const found = modelFor(d, ctx.store.settings.mouseModels);
     const own = !!file && file.startsWith(OWN);
-    const sketch = `#/sketch?mouse=${encodeURIComponent(d.id)}&back=${encodeURIComponent(back)}`;
     return `
       <section class="card" aria-labelledby="pic-h">
         <div class="card-head"><h2 id="pic-h">${title}</h2></div>
         ${svg ? `<div class="mouse-art view-only">${svg}${labels}</div>` : '<div class="empty">Loading…</div>'}
         <p class="muted small" style="margin:0">${file ? drawingSource(ctx, d, file) : ''}</p>
-        <div class="row wrap gap-8">
-          <a class="btn small ${file && isGeneral(file) ? 'primary' : ''}" href="${sketch}">${own ? 'Make it again' : 'Make your own from a photo'}</a>
-          <a class="btn small" href="#/mice">${found && found.picked ? 'Choose another model' : 'Choose its model from the list'}</a>
-          ${own ? `<button type="button" class="btn small" data-action="device-forget-drawing" data-value="${esc(pickKey(d))}">Go back to the usual drawing</button>` : ''}
-          ${isFound(file) ? `<button type="button" class="btn small" data-action="device-not-mine" data-value="${esc(d.id)}">This isn't my mouse</button>` : ''}
-          ${found && found.picked && !own ? `<button type="button" class="btn small" data-action="device-forget-model" data-value="${esc(pickKey(d))}">Forget the chosen model</button>` : ''}
+        <div class="bar-list">
+          ${file && isGeneral(file) && !d.simulated && serviceState(ctx) === 'notice' ? bar({ action: 'device-lookup', icon: 'image', kind: 'primary', title: 'Find its picture online', sub: 'Shows what is sent first, and you choose' }) : ''}
+          ${bar({ href: '#/mice', icon: 'search', title: found && found.picked ? 'Choose another model' : 'Choose its model from the list', sub: 'Pick this mouse from FreeTheInput\'s list to use its drawing' })}
+          ${svg && canLayOut(svg) && platesOf(d).length ? bar({ action: 'device-plate', value: d.id, icon: 'swap', tile: plateOn(ctx.store.settings, d) === null ? '?' : String(plateOn(ctx.store.settings, d)), title: 'Change its side plate', sub: plateOn(ctx.store.settings, d) === null ? "Say which one is on, so the picture matches" : `The ${plateOn(ctx.store.settings, d)}-button plate is on` }) : ''}
+          ${own ? bar({ action: 'device-forget-drawing', value: pickKey(d), icon: 'refresh', title: 'Go back to the usual drawing', sub: 'Stop using the drawing you made' }) : ''}
+          ${isFound(file) && promptOf(ctx, d) ? bar({ action: 'device-wrong', value: d.id, icon: 'close', title: "Something's wrong", sub: 'Send this sketch to FreeTheInput for review' }) : ''}
+          ${found && found.picked && !own ? bar({ action: 'device-forget-model', value: pickKey(d), icon: 'trash', title: 'Forget the chosen model', sub: 'Back to the drawing FreeTheInput picks by itself' }) : ''}
         </div>
       </section>`;
   }
@@ -96,8 +98,8 @@ function pictureCard(ctx, d, back, setup) {
         <div class="card-head"><h2 id="pic-h">${title}</h2></div>
         <div class="device-art device-art-big">${deviceArt(ctx, d, p)}</div>
         <p class="muted small" style="margin:0">${layout ? 'Its layout: the keys as they sit on this keyboard.' : "No layout yet: pick its size (full, TKL, 75%…), then move or resize any key that's different."}</p>
-        <div class="row wrap gap-8">
-          <a class="btn small ${layout ? '' : 'primary'}" href="#/profile/${encodeURIComponent(p.id)}/keybinds?device=keyboard&id=${encodeURIComponent(d.id)}&edit=layout">${layout ? 'Edit its layout' : 'Pick its layout'}</a>
+        <div class="bar-list">
+          ${bar({ href: `#/profile/${encodeURIComponent(p.id)}/keybinds?device=keyboard&id=${encodeURIComponent(d.id)}&edit=layout`, icon: 'edit', kind: layout ? undefined : 'primary', title: layout ? 'Edit its layout' : 'Pick its layout', sub: layout ? 'Move, resize, add or remove keys' : 'Full, TKL, 75%… then fix any keys that are different' })}
         </div>
       </section>`;
   }
@@ -122,7 +124,7 @@ function buttonsCard(ctx, d, back, setup) {
   if (d.kind === 'mouse') {
     const buttons = mouseButtons(d);
     const file = drawingFor(d, ctx.store.settings.mouseModels);
-    const svg = file ? drawingSvg(file) : undefined;
+    const svg = file ? plated(drawingSvg(file), d, ctx.store.settings) : undefined;
     const ids = buttons.map((b) => b.id);
     const onDrawing = new Set(svg ? drawingButtons(svg).map((n) => slotId(n, ids)) : []);
     const missing = buttons.filter((b) => !onDrawing.has(b.id));
@@ -136,7 +138,6 @@ function buttonsCard(ctx, d, back, setup) {
           ? 'FreeTheInput knows this mouse\'s standard buttons, which work on any mouse (Windows): left, right, wheel click and the two side buttons. More need FreeTheInput to support this mouse.'
           : 'The buttons this mouse tells FreeTheInput about.'}</p>
         <ul class="device-list">${rows}</ul>
-        ${missing.length && svg ? `<p class="small" style="margin:0">${missing.length === 1 ? 'One button isn\'t' : `${missing.length} buttons aren't`} on the picture. <a href="#/sketch?mouse=${encodeURIComponent(d.id)}&back=${encodeURIComponent(back)}">Make your own drawing</a> to place ${missing.length === 1 ? 'it' : 'them'}: press each one and click where it is.</p>` : ''}
       </section>`;
   }
   if (d.kind === 'keyboard') {
@@ -153,9 +154,7 @@ function buttonsCard(ctx, d, back, setup) {
           ${extra ? `<li><span>Extra keys</span><span>${extra}</span></li>` : ''}
         </ul>
         <p class="muted small" style="margin:0">Any key can be changed in Map Keybinds. A key missing from the picture, or in the wrong place: <b>Edit its layout</b>, then add, move or resize keys.${d.gkeys ? ' G-keys that do nothing need setting up once: <b>Set up G-keys</b> in Map Keybinds.' : ''}</p>
-        <div class="row wrap gap-8">
-          <a class="btn small" href="#/profile/${encodeURIComponent(p.id)}/keybinds?device=keyboard&id=${encodeURIComponent(d.id)}&edit=layout">${layout ? 'Edit its layout' : 'Pick its layout'}</a>
-        </div>
+
       </section>`;
   }
   return `
@@ -236,13 +235,13 @@ export const deviceView = {
               <p class="muted small" style="margin:0">${d.source === 'manual'
                 ? "You added this device by hand. Forgetting it takes it off the Devices page; what its buttons do in your profiles stays."
                 : hidden ? 'Hidden from the Devices page. It still works as usual.' : "Hide it from the Devices page if you don't use it. It still works as usual."}</p>
-              <div class="row gap-8">${d.source === 'manual'
-                ? `<button type="button" class="btn small danger" data-action="device-forget" data-value="${esc(d.id)}">${icon('trash', 16)} Forget this device</button>`
-                : `<button type="button" class="btn small" data-action="device-hide" data-value="${esc(deviceKey(d))}">${hidden ? 'Show it on the Devices page' : 'Hide from the Devices page'}</button>`}</div>
+              <div class="bar-list">${d.source === 'manual'
+                ? bar({ action: 'device-forget', value: d.id, icon: 'trash', kind: 'danger', title: 'Forget this device', sub: 'Take it off the Devices page' })
+                : bar({ action: 'device-hide', value: deviceKey(d), icon: 'eye', title: hidden ? 'Show it on the Devices page' : 'Hide from the Devices page', sub: 'It keeps working either way' })}</div>
             </section>`}
           </div>
         </div>
-        ${setup ? `<div class="row gap-12"><a class="btn primary" href="#/devices">Done</a><span class="muted small" style="align-self:center">You can change any of this later on this device's page (click its card).</span></div>` : ''}
+        ${setup ? `<div class="bar-list" style="max-width:420px">${bar({ href: '#/devices', icon: 'check', kind: 'primary', title: 'Done', sub: 'Change any of this later on this device\'s page' })}</div>` : ''}
       </section>`;
   },
 
@@ -268,9 +267,17 @@ export const deviceView = {
       ctx.store.settings.mouseDrawings = own;
       await ctx.commit();
     },
-    async 'device-not-mine'(el, ctx) {
+    'device-lookup'(_el, ctx) {
+      showLookupNotice(ctx, () => ctx.rescan());
+    },
+    'device-plate'(el, ctx) {
       const d = ctx.devices.find((x) => x.id === el.dataset.value);
-      if (d) await notMyMouse(ctx, d);
+      if (d) showPrompt(ctx, { key: pickKey(d), device: d, svg: '', sketch: null, votes: 0, made: false, plateOnly: true });
+    },
+    'device-wrong'(el, ctx) {
+      const d = ctx.devices.find((x) => x.id === el.dataset.value);
+      const item = d && promptOf(ctx, d);
+      if (item) showPrompt(ctx, item, true);
     },
     async 'device-forget-model'(el, ctx) {
       const picks = { ...(ctx.store.settings.mouseModels || {}) };

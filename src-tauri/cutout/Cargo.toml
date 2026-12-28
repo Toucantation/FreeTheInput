@@ -1,0 +1,7 @@
+[package]
+name = "cutout"
+version = "0.1.0"
+edition = "2021"
+description = "Finds the main thing in a photo (U2-Net-p), for FreeTheInput's mouse sketches"
+license = "GPL-3.0-or-later AND Apache-2.0"
+publish = false

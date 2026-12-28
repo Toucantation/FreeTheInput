@@ -6,7 +6,7 @@ import {
   ROUTINIST_ID, TILE_COLORS, applyRoutinist, bindingsOf, canCopyAction, clone, describeAction, forgetProfileInMacros, getBinding,
   dpiStagesText, inputName, profileArt, routinistKeys, shortName, shrinkPicture, uid, uniqueName,
 } from '../model.js';
-import { HABITS_TIP, controllerSvg, esc, hoverTip, icon, infoTip, toast, toggle } from '../ui.js';
+import { habitsMark, HABITS_TIP, controllerSvg, esc, hoverTip, icon, infoTip, toast, toggle } from '../ui.js';
 import { whenLoaded } from '../mouseart.js';
 import { deviceArt } from './devices.js';
 import { colorWheelHtml, hexToHsv, hsvToHex, mountColorWheel, showColor } from '../colorwheel.js';
@@ -193,21 +193,21 @@ function routineCard(ctx, p) {
   if (!changes.length) {
     return `<section class="card routine-card" aria-labelledby="routine-h">
         <div class="stack gap-4 grow">
-          <span class="row gap-8" style="align-items:center"><h2 id="routine-h" style="font-size:18px;margin:0">‘Habits’</h2>${infoTip('routine-tip', ROUTINE_TIP)}</span>
+          <span class="row gap-8" style="align-items:center"><h2 id="routine-h" style="font-size:18px;margin:0">${habitsMark(22)}</h2>${infoTip('routine-tip', ROUTINE_TIP)}</span>
           <span class="muted small">Set the buttons and keys you use the same way in every game once, then apply them to any profile instead of starting from scratch.</span>
         </div>
-        ${hoverTip(`<a class="btn" href="${edit}">Set up ‘Habits’</a>`, 'habits-btn-tip', HABITS_TIP)}
+        ${hoverTip(`<a class="btn" href="${edit}" aria-label="Set up Habits">Set up ${habitsMark(16)}</a>`, 'habits-btn-tip', HABITS_TIP)}
       </section>`;
   }
   const todo = changes.filter((c) => !c.same && c.ok);
   return `<section class="card" aria-labelledby="routine-h" style="gap:16px">
       <div class="routine-card">
         <div class="stack gap-4 grow">
-          <span class="row gap-8" style="align-items:center"><h2 id="routine-h" style="font-size:18px;margin:0">Apply your ‘Habits’?</h2>${infoTip('routine-tip', ROUTINE_TIP)}</span>
+          <span class="row gap-8" style="align-items:center"><h2 id="routine-h" style="font-size:18px;margin:0" aria-label="Apply your Habits?">Apply your ${habitsMark(19)}?</h2>${infoTip('routine-tip', ROUTINE_TIP)}</span>
           ${todo.length ? `<span class="muted small">${changes.length === 1 ? 'Your habit' : `Your ${changes.length} habits`}, by device:</span>` : '<span class="small" style="color:var(--accent)">This profile already has your ‘Habits’.</span>'}
         </div>
         <span class="row gap-8 wrap">
-          ${hoverTip(`<a class="btn" href="${edit}">Edit ‘Habits’</a>`, 'habits-btn-tip', HABITS_TIP)}
+          ${hoverTip(`<a class="btn" href="${edit}" aria-label="Edit Habits">Edit ${habitsMark(16)}</a>`, 'habits-btn-tip', HABITS_TIP)}
           <button type="button" class="btn primary" data-action="routine-ask" ${todo.length ? '' : 'disabled'}>Apply</button>
         </span>
       </div>

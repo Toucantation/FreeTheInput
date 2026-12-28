@@ -30,6 +30,9 @@ pub fn save_store(
 ) -> Result<Store, String> {
     let mut next = store;
     next.normalize();
+    if let Some(home) = &state.home {
+        crate::store::keep_install_id(&mut next, home);
+    }
     next.validate()?;
     let (was_starting, was_active) = {
         let current = state.store.lock().map_err(lock_error)?;
@@ -178,6 +181,9 @@ pub struct AppInfo {
     pub version: String,
     pub config_path: String,
     pub portable: bool,
+    /// What a private test build calls itself (FTI_BUILD when it's made),
+    /// shown after the version; empty in other builds.
+    pub build: &'static str,
     /// "windows", "linux", ...
     pub os: String,
     /// Whether the tray icon is showing (some Linux desktops have none).
@@ -236,35 +242,51 @@ pub async fn fetch_image(url: String) -> Result<tauri::ipc::Response, String> {
         .map(tauri::ipc::Response::new)
 }
 
+/// Where the mouse is in a photo (cutout/src/lib.rs): takes and gives raw bytes.
+#[tauri::command]
+pub async fn cut_out(request: tauri::ipc::Request<'_>) -> Result<tauri::ipc::Response, String> {
+    let rgb = match request.body() {
+        tauri::ipc::InvokeBody::Raw(rgb) => rgb.clone(),
+        // Where the window can't send raw bytes, they come as a list.
+        tauri::ipc::InvokeBody::Json(list) => {
+            serde_json::from_value(list.clone()).map_err(|_| "Not a picture.")?
+        }
+    };
+    tauri::async_runtime::spawn_blocking(move || cutout::find(&rgb))
+        .await
+        .map_err(|e| e.to_string())?
+        .map(tauri::ipc::Response::new)
+}
+
 /// Whether this build can find pictures of new mice online.
 #[tauri::command]
 pub fn lookup_available() -> bool {
     crate::lookup::address().is_some()
 }
 
-/// A drawing another FreeTheInput already made of this mouse (the lookup
-/// service), if there's one.
+/// Logs a device without a drawing with the sketch service; its sketch and
+/// this user's answer.
 #[tauri::command]
-pub async fn lookup_outline(name: String) -> Result<Option<String>, String> {
-    crate::lookup::outline(&name).await
+pub async fn lookup_device(device: crate::lookup::DeviceInfo) -> Result<serde_json::Value, String> {
+    crate::lookup::device(device).await
 }
 
-/// Photos of this mouse to trace (the lookup service).
+/// Sends the user's answer to the prompt.
 #[tauri::command]
-pub async fn lookup_photos(name: String) -> Result<Vec<Vec<String>>, String> {
+pub async fn lookup_answer(answer: crate::lookup::Answer) -> Result<serde_json::Value, String> {
+    crate::lookup::answer(answer).await
+}
+
+/// Photos of this mouse to trace (the sketch service).
+#[tauri::command]
+pub async fn lookup_photos(name: String) -> Result<crate::lookup::Photos, String> {
     crate::lookup::photos(&name).await
 }
 
-/// Shares a drawing made from a photo found online.
+/// None of this mouse's photos was good enough (the sketch service notes it).
 #[tauri::command]
-pub async fn lookup_share(name: String, svg: String, photo: String) -> Result<(), String> {
-    crate::lookup::share(&name, &svg, &photo).await
-}
-
-/// Reports a drawing found online as not this mouse.
-#[tauri::command]
-pub async fn lookup_report(name: String, photo: String) -> Result<(), String> {
-    crate::lookup::report(&name, &photo).await
+pub async fn lookup_note(install: String, name: String) -> Result<(), String> {
+    crate::lookup::note(&install, &name).await
 }
 
 #[tauri::command]
@@ -273,6 +295,7 @@ pub fn app_info(app: tauri::AppHandle, state: State<'_, AppState>) -> AppInfo {
         version: app.package_info().version.to_string(),
         config_path: state.path.display().to_string(),
         portable: state.portable,
+        build: option_env!("FTI_BUILD").unwrap_or_default(),
         os: std::env::consts::OS.to_string(),
         tray: tray::available(),
         carried_from: state.carried_from.as_ref().map(|p| p.display().to_string()),

@@ -18,11 +18,34 @@ pub struct AppState {
     pub sources: Arc<SourceState>,
     /// Where a new portable copy's settings were brought over from.
     pub carried_from: Option<PathBuf>,
+    /// The usual settings folder, where the install ID is kept.
+    pub home: Option<PathBuf>,
 }
 
 /// In the usual settings folder: where the FreeTheInput that ran last keeps
 /// its settings, so a new portable copy can start with them.
 const LAST_DATA_NOTE: &str = "last-data-folder.txt";
+
+/// In the usual settings folder: this PC's random install ID, for every copy
+/// of FreeTheInput on it, so one person counts once however many copies or
+/// fresh folders they use.
+const INSTALL_ID_NOTE: &str = "install-id.txt";
+
+/// Gives the store the install ID kept in `home_dir`; if there's none yet,
+/// keeps the store's there.
+pub fn keep_install_id(store: &mut Store, home_dir: &Path) {
+    let file = home_dir.join(INSTALL_ID_NOTE);
+    let kept = fs::read_to_string(&file).unwrap_or_default();
+    let kept = kept.trim();
+    let id = &mut store.settings.install_id;
+    if crate::model::is_install_id(kept) {
+        if id != kept {
+            *id = kept.to_string();
+        }
+    } else if crate::model::is_install_id(id) && fs::create_dir_all(home_dir).is_ok() {
+        let _ = fs::write(&file, id.as_bytes());
+    }
+}
 
 /// Notes that `config_dir` holds the settings in use (in `home_dir`, the
 /// usual settings folder).
@@ -86,6 +109,7 @@ impl AppState {
             portable,
             sources: Arc::new(SourceState::default()),
             carried_from: None,
+            home: None,
         }
     }
 
@@ -133,6 +157,31 @@ mod tests {
         let again = AppState::load(dir.clone(), false);
         assert_eq!(again.store.lock().unwrap().profiles[0].name, "Renamed");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn every_copy_has_the_same_install_id() {
+        let home = temp_dir("install-id");
+        let mut first = Store::new_default();
+        keep_install_id(&mut first, &home);
+        assert!(first.settings.install_id.is_empty(), "none is made here");
+        first.settings.install_id = "0f8e2c1a-77b4-4c1e-9a55-2d3f6b7c8e90".into();
+        keep_install_id(&mut first, &home);
+        // A fresh folder, and a copy that had made its own.
+        let mut fresh = Store::new_default();
+        let mut other = Store::new_default();
+        other.settings.install_id = "11111111-2222-3333-4444-555555555555".into();
+        for s in [&mut fresh, &mut other] {
+            keep_install_id(s, &home);
+            assert_eq!(s.settings.install_id, first.settings.install_id);
+        }
+        // A damaged note is replaced.
+        fs::write(home.join(INSTALL_ID_NOTE), "???").unwrap();
+        keep_install_id(&mut first, &home);
+        assert!(fs::read_to_string(home.join(INSTALL_ID_NOTE))
+            .unwrap()
+            .starts_with("0f8e"));
+        let _ = fs::remove_dir_all(&home);
     }
 
     #[test]

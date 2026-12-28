@@ -118,18 +118,74 @@ pub struct AppSettings {
     pub found_drawings: std::collections::BTreeMap<String, String>,
     /// Find pictures of new mice online (the lookup service).
     pub lookup_online: bool,
-    /// Show mice as plain outlines instead of rendered (shaded) pictures.
-    /// Only used by the UI.
-    pub plain_pictures: bool,
-    /// Mice already looked up online, by key, with when (seconds since
-    /// 1970): not looked up again for a while. Only used by the UI.
-    pub lookup_tried: std::collections::BTreeMap<String, u64>,
+    /// Mice without a drawing, by key, as the sketch service knows them:
+    /// their sketch's status, this user's answer and when to ask again
+    /// (ui/js/autodraw.js). Only used by the UI.
+    pub sketch_prompts: std::collections::BTreeMap<String, SketchPrompt>,
+    /// A random ID made by FreeTheInput (not from the PC or the person),
+    /// sent to the sketch service only to count each user once. Empty
+    /// until it's needed.
+    pub install_id: String,
+    /// The notice about the sketch service (what's sent, the off switch)
+    /// has been shown; nothing is sent before.
+    pub lookup_notice_seen: bool,
+    /// Mice whose side plate comes off (Razer Naga Pro), by name: how many
+    /// buttons the plate that's on has. Only used by the UI (plates.js).
+    pub side_plates: std::collections::BTreeMap<String, u8>,
     /// Devices added by hand (Add mouse/keyboard/controller) because they
     /// weren't found: shown with the others. Only used by the UI.
     pub manual_devices: Vec<ManualDevice>,
     /// Devices hidden from the Devices page, by their key (USB id, else
     /// device id). Only used by the UI.
     pub hidden_devices: Vec<String>,
+}
+
+/// A mouse without a drawing, as the sketch service knows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SketchPrompt {
+    /// The service's number for the device (0 until it's been asked).
+    pub device: u64,
+    /// The sketch shown to the user, if any.
+    pub sketch: u64,
+    /// "none", "draft", "flagged" or "approved".
+    pub status: String,
+    /// "Looks good" votes the draft has, of the 3 it needs.
+    pub votes: u32,
+    /// This user's answer: "", "shown", "good", "wrong" or "not_now".
+    pub answer: String,
+    /// When they answered, and when the service was last asked (seconds
+    /// since 1970).
+    pub answered: u64,
+    pub checked: u64,
+    /// A sketch this user's FreeTheInput made and they haven't answered
+    /// about ("Not now"): kept, so it isn't searched for and traced again.
+    pub svg: String,
+    /// Why there's no sketch, for the device page: "" (there is one, or not
+    /// known), "vague", "no_photo", "rejected", "limit" or "failed".
+    pub why: String,
+}
+
+impl SketchPrompt {
+    fn check(&mut self) -> bool {
+        let known = |v: &str, list: &[&str]| list.contains(&v);
+        if !known(&self.status, &["", "none", "draft", "flagged", "approved"])
+            || !known(&self.answer, &["", "shown", "good", "wrong", "not_now"])
+        {
+            return false;
+        }
+        if !self.svg.is_empty() && !is_safe_drawing(&self.svg) {
+            self.svg.clear();
+        }
+        if !known(
+            &self.why,
+            &["", "vague", "no_photo", "rejected", "limit", "failed"],
+        ) {
+            self.why.clear();
+        }
+        self.votes = self.votes.min(99);
+        true
+    }
 }
 
 /// A device added by hand.
@@ -193,8 +249,8 @@ const MAX_MOUSE_MODELS: usize = 50;
 const MAX_MOUSE_DRAWINGS: usize = 16;
 /// Drawings found online that are kept.
 const MAX_FOUND_DRAWINGS: usize = 32;
-/// Mice looked up online that are remembered.
-const MAX_LOOKUP_TRIED: usize = 64;
+/// Mice the sketch service is asked about that are remembered.
+const MAX_SKETCH_PROMPTS: usize = 64;
 /// Devices added by hand that are kept.
 const MAX_MANUAL_DEVICES: usize = 16;
 /// Hidden devices that are remembered.
@@ -260,12 +316,22 @@ impl Default for AppSettings {
             mouse_drawings: std::collections::BTreeMap::new(),
             found_drawings: std::collections::BTreeMap::new(),
             lookup_online: true,
-            plain_pictures: false,
-            lookup_tried: std::collections::BTreeMap::new(),
+            sketch_prompts: std::collections::BTreeMap::new(),
+            install_id: String::new(),
+            lookup_notice_seen: false,
+            side_plates: std::collections::BTreeMap::new(),
             manual_devices: Vec::new(),
             hidden_devices: Vec::new(),
         }
     }
+}
+
+/// Whether this is a random install ID as the UI makes them.
+pub fn is_install_id(id: &str) -> bool {
+    (16..=64).contains(&id.len())
+        && id
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
 /// Whether a drawing someone made is a plain line drawing the UI can show:
@@ -358,18 +424,27 @@ impl AppSettings {
         while self.found_drawings.len() > MAX_FOUND_DRAWINGS {
             self.found_drawings.pop_last();
         }
-        self.lookup_tried
-            .retain(|k, _| (1..=200).contains(&k.len()));
-        while self.lookup_tried.len() > MAX_LOOKUP_TRIED {
-            // The oldest go first.
+        self.sketch_prompts
+            .retain(|k, p| (1..=200).contains(&k.len()) && p.check());
+        while self.sketch_prompts.len() > MAX_SKETCH_PROMPTS {
+            // The longest unchecked go first.
             let oldest = self
-                .lookup_tried
+                .sketch_prompts
                 .iter()
-                .min_by_key(|(_, t)| **t)
+                .min_by_key(|(_, p)| p.checked)
                 .map(|(k, _)| k.clone());
             if let Some(k) = oldest {
-                self.lookup_tried.remove(&k);
+                self.sketch_prompts.remove(&k);
             }
+        }
+        if !is_install_id(&self.install_id) {
+            // Made again by the UI (a random one) when it's needed.
+            self.install_id.clear();
+        }
+        self.side_plates
+            .retain(|k, n| (1..=100).contains(&k.len()) && *n <= 20);
+        while self.side_plates.len() > MAX_MOUSE_MODELS {
+            self.side_plates.pop_last();
         }
         let mut ids = std::collections::BTreeSet::new();
         self.manual_devices = std::mem::take(&mut self.manual_devices)
@@ -1135,6 +1210,15 @@ mod tests {
     }
 
     #[test]
+    fn side_plates_are_kept_sensible() {
+        let mut s: AppSettings =
+            serde_json::from_str(r#"{"sidePlates":{"razer naga pro":12,"":2,"odd":200}}"#).unwrap();
+        s.normalize();
+        assert_eq!(s.side_plates.len(), 1);
+        assert_eq!(s.side_plates["razer naga pro"], 12);
+    }
+
+    #[test]
     fn drawings_found_online_are_kept_sensible() {
         let good = r#"<svg viewBox="0 0 1 1"><g id="Device"><path id="body" d="M0 0Z"/></g></svg>"#;
         let mut s = AppSettings::default();
@@ -1144,18 +1228,61 @@ mod tests {
         s.found_drawings
             .insert("bad".into(), "<svg><script/></svg>".into());
         for i in 0..100u64 {
-            s.lookup_tried.insert(format!("mouse {i}"), i);
+            s.sketch_prompts.insert(
+                format!("mouse {i}"),
+                SketchPrompt {
+                    checked: i,
+                    status: "draft".into(),
+                    ..Default::default()
+                },
+            );
         }
+        s.sketch_prompts.insert(
+            "odd".into(),
+            SketchPrompt {
+                checked: 1000,
+                answer: "maybe".into(),
+                ..Default::default()
+            },
+        );
+        s.sketch_prompts.insert(
+            "kept".into(),
+            SketchPrompt {
+                checked: 1000,
+                answer: "not_now".into(),
+                svg: "<svg><script/></svg>".into(),
+                why: "<b>odd</b>".into(),
+                ..Default::default()
+            },
+        );
+        s.install_id = "Not A Valid ID!".into();
         s.normalize();
         assert_eq!(
             s.found_drawings.keys().collect::<Vec<_>>(),
             ["razer viper v3 pro"]
         );
-        assert_eq!(s.lookup_tried.len(), MAX_LOOKUP_TRIED);
-        // The newest are the ones kept.
-        assert!(s.lookup_tried.contains_key("mouse 99") && !s.lookup_tried.contains_key("mouse 0"));
+        assert_eq!(s.sketch_prompts.len(), MAX_SKETCH_PROMPTS);
+        // The most recently checked are kept; unknown answers dropped; an
+        // unsafe kept sketch emptied.
+        assert!(
+            s.sketch_prompts.contains_key("mouse 99") && !s.sketch_prompts.contains_key("mouse 0")
+        );
+        assert!(!s.sketch_prompts.contains_key("odd"));
+        let kept = &s.sketch_prompts["kept"];
+        assert!(kept.svg.is_empty() && kept.why.is_empty());
+        // Saved by an earlier test build with a photo's address: loads, and
+        // the address isn't kept (search results aren't stored).
+        let older: SketchPrompt =
+            serde_json::from_str(r#"{"device":3,"photo":"https://imgs.search.brave.com/a"}"#)
+                .unwrap();
+        assert_eq!(older.device, 3);
+        assert!(!serde_json::to_string(&older).unwrap().contains("brave"));
+        assert!(s.install_id.is_empty(), "a bad install ID is made again");
+        s.install_id = "0f8e2c1a-77b4-4c1e-9a55-2d3f6b7c8e90".into();
+        s.normalize();
+        assert_eq!(s.install_id, "0f8e2c1a-77b4-4c1e-9a55-2d3f6b7c8e90");
         let old: AppSettings = serde_json::from_str("{}").unwrap();
-        assert!(old.lookup_online && old.found_drawings.is_empty());
+        assert!(old.lookup_online && !old.lookup_notice_seen && old.found_drawings.is_empty());
     }
 
     #[test]

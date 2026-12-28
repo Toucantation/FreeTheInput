@@ -101,11 +101,13 @@
  * @property {Record<string, {size: string, keys: import('./keyboard-layout.js').LayoutKey[] | null}>} [keyboardLayouts]  Each keyboard's drawing in Map Keybinds, by device id.
  * @property {Record<string, string>} [mouseModels]  Mice picked by hand in Browse mice, for ones FreeTheInput doesn't recognize: a mouse's USB id to the model's name.
  * @property {{id: string, kind: 'mouse'|'keyboard'|'controller', name: string}[]} [manualDevices]  Devices added by hand because they weren't found.
+ * @property {Record<string, number>} [sidePlates]  Mice whose side plate comes off, by name: how many buttons the one that's on has (plates.js).
  * @property {string[]} [hiddenDevices]  Devices hidden from the Devices page, by deviceKey.
  * @property {Record<string, string>} [foundDrawings]  Drawings FreeTheInput made by itself from a photo found online, by pickKey.
- * @property {boolean} [plainPictures]  Mice as plain outlines, not rendered pictures.
  * @property {boolean} [lookupOnline]  Find pictures of new mice online (on unless turned off).
- * @property {Record<string, number>} [lookupTried]  Mice already looked up online (pickKey) and when (seconds since 1970).
+ * @property {Record<string, SketchPrompt>} [sketchPrompts]  Mice without a drawing (pickKey), as the sketch service knows them (autodraw.js).
+ * @property {string} [installId]  A random ID made by FreeTheInput, sent to the sketch service only to count each user once.
+ * @property {boolean} [lookupNoticeSeen]  The notice about the sketch service has been shown (nothing is sent before).
  * @property {Record<string, string>} [mouseDrawings]  Drawings made of people's own mice from a photo: a mouse's key (pickKey) to the drawing's SVG.
  * @property {number[]} gkeyIds  The number each G-key sends (G1 first), learned with "Set up G-keys". Empty: the usual ones.
  */
@@ -142,8 +144,14 @@
  * @property {boolean} simulated
  * @property {'logitech'|'hid'|'demo'|'manual'} source  Where it was found: "hid" is any other keyboard or mouse; "manual" was added by hand (Add mouse…).
  * @property {string|null} [usbId]  USB vendor and product id, e.g. "046d:4087" (picks the mouse's drawing).
+ * @property {string} [receiverId]  The id of the wireless receiver it's behind (Logitech).
  * @property {boolean} [asleep]  A wireless device that's asleep: shown as it was; moving it wakes it.
  * @property {Recognized|null} [recognized]  What libratbag's list says about a "hid" device.
+ */
+
+/**
+ * A mouse without a drawing, as the sketch service knows it.
+ * @typedef {{device: number, sketch: number, status: string, votes: number, answer: string, answered: number, checked: number, svg: string, why?: string}} SketchPrompt
  */
 
 /**
@@ -158,11 +166,12 @@ export function isBasic(d) {
 
 /**
  * What a device is remembered by (hidden, picked model): its USB id, the
- * same however many are plugged in, else its device id.
- * @param {{usbId?: string|null, id: string}} d
+ * same however many are plugged in; behind a receiver that doesn't say which
+ * device it is, the receiver's and its name; else its device id.
+ * @param {{usbId?: string|null, id: string, receiverId?: string, name?: string}} d
  */
 export function deviceKey(d) {
-  return (d.usbId || d.id).toLowerCase();
+  return (d.usbId || (d.receiverId ? `${d.receiverId} ${d.name || ''}`.trim().slice(0, 200) : d.id)).toLowerCase();
 }
 
 /**
@@ -338,7 +347,7 @@ export function newMacro(name) {
 
 /** @returns {AppSettings} */
 export function defaultSettings() {
-  return { demoDevices: true, logitechEnabled: true, logitechDpiTakeover: true, autoAddGames: true, closeToTray: true, startWithComputer: false, notifyProfileChange: true, gameOverlay: false, overlayPosition: null, gkeyIds: [], gkeysAsFkeys: false, alwaysDpi: false, alwaysDpiValue: 800, checkUpdates: true, installUpdates: false, tester: false, testChannel: null, welcomeSeen: false, keyboardLayout: null, keyboardLayouts: {}, mouseModels: {}, mouseDrawings: {}, foundDrawings: {}, lookupOnline: true, plainPictures: false, lookupTried: {}, manualDevices: [], hiddenDevices: [] };
+  return { demoDevices: true, logitechEnabled: true, logitechDpiTakeover: true, autoAddGames: true, closeToTray: true, startWithComputer: false, notifyProfileChange: true, gameOverlay: false, overlayPosition: null, gkeyIds: [], gkeysAsFkeys: false, alwaysDpi: false, alwaysDpiValue: 800, checkUpdates: true, installUpdates: false, tester: false, testChannel: null, welcomeSeen: false, keyboardLayout: null, keyboardLayouts: {}, mouseModels: {}, mouseDrawings: {}, foundDrawings: {}, lookupOnline: true, sketchPrompts: {}, installId: '', lookupNoticeSeen: false, sidePlates: {}, manualDevices: [], hiddenDevices: [] };
 }
 
 /** @returns {Store} */
@@ -944,4 +953,33 @@ export function dpiToHabits(store, p) {
   r.mouse.dpiStages = [...p.mouse.dpiStages];
   r.mouse.activeDpiStage = p.mouse.activeDpiStage;
   store.routinistDpi = true;
+}
+
+/**
+ * What was remembered for a Logitech wireless device used to be under its
+ * receiver's id, which other mice share. Moves it to the device's own key;
+ * the first one seen gets it. Returns whether anything moved.
+ * @param {AppSettings} s
+ * @param {Device[]} devices
+ */
+export function moveReceiverKeys(s, devices) {
+  let moved = false;
+  for (const d of devices) {
+    const old = d.receiverId, key = deviceKey(d);
+    if (!old || old === key) continue;
+    for (const map of /** @type {Record<string, any>[]} */ ([s.mouseModels, s.mouseDrawings, s.foundDrawings, s.sketchPrompts])) {
+      if (!map || !(old in map)) continue;
+      if (d.kind !== 'mouse') continue;
+      if (!(key in map)) map[key] = map[old];
+      delete map[old];
+      moved = true;
+    }
+    const i = (s.hiddenDevices || []).indexOf(old);
+    if (i >= 0 && s.hiddenDevices) {
+      s.hiddenDevices.splice(i, 1);
+      if (!s.hiddenDevices.includes(key)) s.hiddenDevices.push(key);
+      moved = true;
+    }
+  }
+  return moved;
 }

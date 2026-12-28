@@ -3,7 +3,7 @@
 // connected ones, or add it by hand when it isn't found. Steps 2 (its
 // picture) and 3 (its buttons) are on the device's page.
 
-import { esc, icon, toast } from '../ui.js';
+import { bar, esc, icon, toast } from '../ui.js';
 import { addSteps } from './device.js';
 import { deviceStatus } from './devices.js';
 import { shortName } from '../model.js';
@@ -17,7 +17,7 @@ const WORDS = /** @type {Record<Kind, {one: string, plug: string, hand: string}>
   mouse: {
     one: 'mouse',
     plug: 'Plug it in, or turn it on (a wireless mouse: plug in its receiver and move the mouse).',
-    hand: "Its standard buttons can still be changed: right, wheel click and the two side buttons work like on any mouse. Next you can give it a picture from a photo and place its buttons.",
+    hand: "Its standard buttons can still be changed: right, wheel click and the two side buttons work like on any mouse. Next you can choose its model from FreeTheInput's list.",
   },
   keyboard: {
     one: 'keyboard',
@@ -40,11 +40,7 @@ export const addView = {
     const w = WORDS[kind];
     const found = ctx.devices.filter((d) => d.kind === kind && !d.simulated);
     const rows = found
-      .map((d) => `
-        <div class="option">
-          <span class="grow"><span class="title">${esc(shortName(d.name))}</span><span class="sub">${esc(deviceStatus(d))}</span></span>
-          <a class="btn small primary" href="#/device/${encodeURIComponent(d.id)}?setup=1">This one</a>
-        </div>`)
+      .map((d) => bar({ href: `#/device/${encodeURIComponent(d.id)}?setup=1`, icon: 'check', title: esc(shortName(d.name)), sub: esc(deviceStatus(d)), label: `This one: ${d.name}` }))
       .join('');
     return `
       <section class="stack gap-20" aria-labelledby="add-h" style="max-width:760px">
@@ -57,7 +53,7 @@ export const addView = {
           <div class="card-head"><h2 id="find-h">1. Find it</h2><button type="button" class="btn small" data-action="add-look" ${state.looking ? 'disabled' : ''}>${state.looking ? 'Looking…' : 'Look again'}</button></div>
           <p class="muted small" style="margin:0">${esc(w.plug)} FreeTheInput finds it by itself.</p>
           ${found.length
-            ? `<span class="eyebrow">Found</span><div class="stack gap-8">${rows}</div>`
+            ? `<span class="eyebrow">Found: which one is it?</span><div class="bar-list">${rows}</div>`
             : `<div class="empty">No ${w.one} found yet.</div>`}
         </section>
         <section class="card stack gap-12" aria-labelledby="hand-h">

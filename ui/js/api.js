@@ -9,7 +9,7 @@ import { clone, defaultSettings, defaultStore } from './model.js';
 /** @typedef {import('./model.js').Device} Device */
 /** @typedef {import('./model.js').AppSettings} AppSettings */
 /** @typedef {{devices: Device[], sources: import('./model.js').SourceStatus[]}} DeviceScan */
-/** @typedef {{version: string, configPath: string, portable: boolean, os?: string, tray?: boolean, carriedFrom?: string|null}} AppInfo */
+/** @typedef {{version: string, configPath: string, portable: boolean, build?: string, os?: string, tray?: boolean, carriedFrom?: string|null}} AppInfo */
 
 const tauri = /** @type {any} */ (window).__TAURI__;
 
@@ -280,7 +280,7 @@ export async function saveMouseDrawing(name, svg) {
 }
 
 /**
- * Downloads a picture dragged in from a browser (its address); its bytes.
+ * Downloads a photo found online; its bytes.
  * @param {string} url
  * @returns {Promise<ArrayBuffer>}
  */
@@ -297,24 +297,49 @@ export async function lookupAvailable() {
   return false;
 }
 
-/** A drawing another FreeTheInput already made of this mouse, or null. @param {string} name @returns {Promise<string|null>} */
-export async function lookupOutline(name) {
-  return isDesktop ? invoke('lookup_outline', { name }) : null;
-}
-
-/** Photos of this mouse to trace: each a list of addresses to try. @param {string} name @returns {Promise<string[][]>} */
+/** Photos of this mouse to trace: each a list of addresses to try (kept in memory only), and the service's note when it has none. @param {string} name @returns {Promise<{photos: string[][], note: string}>} */
 export async function lookupPhotos(name) {
-  return isDesktop ? invoke('lookup_photos', { name }) : [];
+  return isDesktop ? invoke('lookup_photos', { name }) : { photos: [], note: '' };
 }
 
-/** Shares a drawing made from a photo found online. @param {string} name @param {string} svg @param {string} photo */
-export async function lookupShare(name, svg, photo) {
-  if (isDesktop) await invoke('lookup_share', { name, svg, photo });
+/** Tells the sketch service none of this mouse's photos was good enough, so it isn't searched for again. @param {string} install @param {string} name */
+export async function lookupNote(install, name) {
+  if (isDesktop) await invoke('lookup_note', { install, name });
 }
 
-/** Reports a drawing found online as not this mouse. @param {string} name @param {string} photo */
-export async function lookupReport(name, photo) {
-  if (isDesktop) await invoke('lookup_report', { name, photo });
+/**
+ * Where the mouse is in a photo squeezed to 320 by 320 (cutout.rs): how sure
+ * it is of each pixel, 0–255. Done on this PC. Null in the browser preview.
+ * @param {Uint8Array} rgb  Three bytes a pixel.
+ * @returns {Promise<Uint8Array | null>}
+ */
+export async function cutOut(rgb) {
+  return isDesktop ? new Uint8Array(await tauri.core.invoke('cut_out', rgb)) : null;
+}
+
+/**
+ * @typedef {{id: number, status: 'draft'|'flagged'|'approved', votes: number, needed: number, approvedBy: string|null, myVote: string|null, svg: string|null}} ServerSketch
+ * @typedef {{device: number, answer: string, sketch: ServerSketch|null, searchable?: boolean, note?: string, conflict?: boolean}} SketchState
+ */
+
+/**
+ * Logs a mouse without a drawing with the sketch service; its sketch and this user's answer.
+ * @param {{install: string, name: string, usb: string|null, kind: string, dpi: boolean, buttons: boolean, macros: boolean}} device
+ * @returns {Promise<SketchState>}
+ */
+export async function lookupDevice(device) {
+  if (isDesktop) return invoke('lookup_device', { device });
+  throw new Error('No sketch service here.');
+}
+
+/**
+ * Sends the user's answer to the prompt.
+ * @param {{install: string, device: number, answer: 'shown'|'good'|'wrong'|'not_now', sketch?: number|null, svg?: string, reason?: string}} answer
+ * @returns {Promise<SketchState>}
+ */
+export async function lookupAnswer(answer) {
+  if (isDesktop) return invoke('lookup_answer', { answer });
+  throw new Error('No sketch service here.');
 }
 
 /** Installs the newer version and restarts FreeTheInput (throws on failure). */
