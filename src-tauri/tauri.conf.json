@@ -29,6 +29,7 @@
     "active": true,
     "targets": "all",
     "category": "Utility",
+    "copyright": "FreeTheInput, free and open source (GPL-3.0)",
     "shortDescription": "Open-source control for your mice and keyboards",
     "longDescription": "FreeTheInput is an open-source alternative to vendor apps like G Hub, Razer Synapse and iCUE: profiles, DPI, button mapping, macros and lighting in one place.",
     "licenseFile": "../LICENSE",
@@ -45,7 +46,16 @@
     ],
     "windows": {
       "nsis": {
-        "installerHooks": "../packaging/windows/hooks.nsh"
+        "installerHooks": "../packaging/windows/hooks.nsh",
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "sidebarImage": "../packaging/windows/sidebar.bmp",
+        "headerImage": "../packaging/windows/header.bmp",
+        "uninstallerHeaderImage": "../packaging/windows/header.bmp"
+      },
+      "wix": {
+        "dialogImagePath": "../packaging/windows/msi-dialog.bmp",
+        "bannerPath": "../packaging/windows/msi-banner.bmp"
       }
     },
     "linux": {
