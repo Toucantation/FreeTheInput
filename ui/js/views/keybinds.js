@@ -8,7 +8,7 @@ import {
   recognizedSummary, setBinding, shortName,
   isBasic,
 } from '../model.js';
-import { gkeyLearnHeard, gkeyLearnStart, gkeyLearnStop, keysPage, onMouseButton } from '../api.js';
+import { gkeyLearnHeard, gkeyLearnStart, gkeyLearnStop, onMouseButton } from '../api.js';
 import { keyboardMap, layoutKeys } from '../keyboard-layout.js';
 import { KEY_LIST, bestKey, keyChoice, matchRank } from '../key-list.js';
 import {
@@ -1151,7 +1151,6 @@ export const keybindsView = {
   // Leaving the screen cancels setting up G-keys.
   leave() {
     leaveEditor();
-    keysPage(false);
     steering = false;
     downHere.clear();
     heldKeys.clear();
@@ -1243,8 +1242,6 @@ export const keybindsView = {
       steering = false;
     };
     window.addEventListener('pointerdown', onClick, true);
-    // PrtSc is for the drawing too, and not for the Snipping Tool.
-    keysPage(context(ctx).device === 'keyboard' && !!savedLayout(ctx) && !editing());
     lightKeys(root);
     // Pressing a button on the mouse selects it (not the left button: that's
     // how you click around this screen).

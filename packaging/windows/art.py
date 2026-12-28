@@ -2,9 +2,9 @@
 
     pip install playwright && python packaging/windows/art.py
 
-Drawn with the app's own fonts and colors in Chrome. The setup .exe shows its
-pictures at half this size or more, depending on the screen's scaling; the
-.msi needs exact sizes.
+Drawn with the app's own fonts and colors in Chrome. Windows' installers
+shrink and stretch pictures badly (jagged edges), so the setup .exe's are made
+at each screen scaling and shown as they are (hooks.nsh picks one).
 """
 
 import io
@@ -39,15 +39,17 @@ html,body{margin:0;background:transparent;overflow:hidden}
 .keys i{position:absolute;height:30px;box-sizing:border-box;border-radius:6px;background:#1A2130;border:1px solid #2B3447;border-bottom-width:3px}
 .keys i.on{background:#C6F432;border-color:#C6F432}
 .head{position:absolute;right:0;top:0;height:100%;display:flex;align-items:center;justify-content:flex-end;gap:8px;padding-right:12px;width:100%;box-sizing:border-box}
-.head .brand-mark{width:34px;height:34px;border-radius:9px;background:#0D0F14;border-color:#0D0F14}
-.head .brand-mark span{font-size:13px}.head .brand-mark i{display:none}
+.head .tile{width:44px;height:44px;border-radius:10px;background:#0D0F14;display:grid;place-items:center;--sidebar:#0D0F14}
+.head .brand-mark{zoom:.79}
 """
+HEAD = f'<div class="head"><div class="tile">{MARK}</div></div>'
+SCALES = [("", 1), ("-125", 1.25), ("-150", 1.5), ("-200", 2)]
 # name, width, height, how much larger it's drawn, what's on it
 PICTURES = [
-    ("sidebar", 164, 314, 2, SIDE),
-    ("header", 150, 57, 2, f'<div class="head">{MARK}</div>'),
+    *[(f"sidebar{tag}", 164, 314, scale, SIDE) for tag, scale in SCALES],
+    *[(f"header{tag}", 150, 57, scale, HEAD) for tag, scale in SCALES],
     ("msi-dialog", 493, 312, 1, SIDE),
-    ("msi-banner", 493, 58, 1, f'<div class="head">{MARK}</div>'),
+    ("msi-banner", 493, 58, 1, HEAD),
 ]
 
 with sync_playwright() as p:

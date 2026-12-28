@@ -1,6 +1,44 @@
 ; What the setup .exe's screens say, and where their picture goes. The
 ; pictures are made by art.py, next to this file.
+!include LogicLib.nsh
 !define MUI_HEADERIMAGE_RIGHT
+; Shown as they are: stretching or shrinking them makes the edges jagged.
+!define MUI_HEADERIMAGE_BITMAP_STRETCH "NoStretchNoCropNoAlign"
+!define MUI_WELCOMEFINISHPAGE_BITMAP_STRETCH "NoStretchNoCropNoAlign"
+!define MUI_CUSTOMFUNCTION_GUIINIT SharpPictures
+!define MUI_CUSTOMFUNCTION_UNGUIINIT un.SharpPictures
+
+; On a scaled screen (125 % and up), the pictures drawn for it.
+!macro FTI_PICTURE WHICH AS
+  ${If} $0 >= 168
+    File "/oname=$PLUGINSDIR\${AS}" "${__FILEDIR__}\${WHICH}-200.bmp"
+  ${ElseIf} $0 >= 132
+    File "/oname=$PLUGINSDIR\${AS}" "${__FILEDIR__}\${WHICH}-150.bmp"
+  ${ElseIf} $0 >= 108
+    File "/oname=$PLUGINSDIR\${AS}" "${__FILEDIR__}\${WHICH}-125.bmp"
+  ${EndIf}
+!macroend
+!macro FTI_DPI
+  System::Call 'user32::GetDpiForWindow(p $HWNDPARENT) i .r0'
+  ${If} $0 == "error"
+    StrCpy $0 96
+  ${EndIf}
+!macroend
+!macro FTI_HEADER
+  ${If} $0 >= 108
+    !insertmacro FTI_PICTURE header fti-header.bmp
+    SetBrandingImage /IMGID=1046 "$PLUGINSDIR\fti-header.bmp"
+  ${EndIf}
+!macroend
+Function SharpPictures
+  !insertmacro FTI_DPI
+  !insertmacro FTI_HEADER
+  !insertmacro FTI_PICTURE sidebar modern-wizard.bmp
+FunctionEnd
+Function un.SharpPictures
+  !insertmacro FTI_DPI
+  !insertmacro FTI_HEADER
+FunctionEnd
 !define MUI_ABORTWARNING
 !define MUI_WELCOMEPAGE_TITLE "Welcome to FreeTheInput"
 !define MUI_WELCOMEPAGE_TEXT "Open-source control for your mice and keyboards: profiles, DPI, buttons and macros in one place.$\r$\n$\r$\nSetup installs FreeTheInput for your Windows account only, so it doesn't need an administrator. If you're updating, your profiles and settings are kept.$\r$\n$\r$\nClick Next to continue."

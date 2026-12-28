@@ -502,8 +502,9 @@ fn input_device(d: &inputs::InputDevice) -> Device {
 fn logitech_device(f: &logitech::Found) -> Device {
     let dpi = f.dpi.as_ref();
     let simple = !f.controlled();
-    // Keyboard keys can be changed on any keyboard (Windows).
-    let any_keyboard = simple && f.is_keyboard() && cfg!(windows);
+    // Keyboard keys can be changed on any keyboard (Windows), one with
+    // G-keys too.
+    let any_keyboard = f.is_keyboard() && cfg!(windows);
     Device {
         id: format!("logitech-{:04x}-{}", f.product_id, f.slot),
         kind: if f.is_keyboard() {
