@@ -17,6 +17,7 @@
         "height": 840,
         "minWidth": 900,
         "minHeight": 620,
+        "maximized": true,
         "backgroundColor": "#0D0F14",
         "dragDropEnabled": false
       }
