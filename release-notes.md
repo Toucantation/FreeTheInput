@@ -23,6 +23,9 @@
 - **Use for desktop** picks the profile used when none of your games is in front.
 - Unlinking a game also removes the profile's picture.
 
+## The window
+- FreeTheInput now fills the screen when it opens. The bar at the top and the taskbar stay visible.
+
 ## Installing
 - A new-looking installer.
 - Everything is now in one folder: `%LOCALAPPDATA%\FreeTheInput`. Your settings are copied over the first time you start this version.
