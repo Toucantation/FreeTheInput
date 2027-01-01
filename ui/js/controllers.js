@@ -22,6 +22,8 @@ export const GENERAL = 'general';
 export const CONTROLLERS = [
   { id: 'xbox-elite', name: 'Xbox Elite', usb: ['045e:02e3', '045e:0b00', '045e:0b05', '045e:0b22'], match: /\bxbox\b.*\belite\b/i, back: 'xbox-elite-back',
     backNote: "FreeTheInput can't tell the paddles apart: each one counts as the button it's set to in the Xbox Accessories app." },
+  // Windows calls most Xbox controllers since 2013 this, often all with one shared USB id (02ff).
+  { id: 'xbox-one', name: 'Xbox One', usb: ['045e:02d1', '045e:02dd', '045e:02e0', '045e:02ea', '045e:02fd', '045e:02ff', '045e:0b20'], match: /\bxbox ?one\b/i, back: 'xbox-one-back' },
   // Many other makes' pads, and programs that make a pretend one, also say they're an Xbox 360 controller.
   { id: 'xbox-360', name: 'Xbox 360', usb: ['045e:028e', '045e:028f', '045e:0291', '045e:02a1', '045e:0719'], match: /\bxbox ?360\b/i },
   { id: 'dualshock-4', name: 'PlayStation 4 (DualShock 4)', usb: ['054c:05c4', '054c:09cc', '054c:0ba0'], match: /\bdual ?shock ?4\b|\bds4\b/i },

@@ -116,7 +116,7 @@ function pictureCard(ctx, d, back, setup) {
       <div class="device-art device-art-big pad-art">${controllerArt(s, d, { width: 320 })}${model && model.back ? `<figure>${controllerDrawing(model.back, { width: 320 })}<figcaption class="muted small">The back</figcaption></figure>` : ''}</div>
       <p class="muted small" style="margin:0">${model
         ? `The drawing of the <b>${esc(model.name)}</b>${/controller/i.test(model.name) ? '' : ' controller'}${picked ? ', which you chose' : ''}.`
-        : picked ? 'The general picture, which you chose.' : "There's no drawing of this controller yet, so this is a general one."}${model && model.backNote ? ` ${esc(model.backNote)}` : ''}</p>
+        : picked ? 'The general picture, which you chose.' : "There's no drawing of this controller yet, so this is a general one."}${model && model.id === 'xbox-one' && !picked ? ' Windows gives several Xbox controllers this name: if yours is another one, choose it below.' : ''}${model && model.backNote ? ` ${esc(model.backNote)}` : ''}</p>
       <div class="bar-list">
         ${bar({ action: 'pad-choose', value: d.id, icon: 'search', title: open ? 'Close the list' : 'Choose its drawing', sub: open ? 'Keep the picture as it is' : 'If this isn\'t your controller' })}
         ${picked ? bar({ action: 'pad-forget', value: deviceKey(d), icon: 'refresh', title: 'Forget the choice', sub: 'Back to the picture FreeTheInput picks by itself' }) : ''}

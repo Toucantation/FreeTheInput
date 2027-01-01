@@ -276,9 +276,42 @@ def elite_back(g):
         g.box(x, y, w, 12, None, None, "t")
     g.path("M 395 480 L 514 480 C 523 480 527 485 527 493 L 527 524 C 527 533 523 537 514 537 L 440 537 C 415 539 402 548 391 560 C 378 574 364 570 360 556 C 354 530 358 508 367 496 C 374 485 383 480 395 480 Z", None, True, "b")
     g.path("M 440 550 L 514 550 C 523 550 527 555 527 563 L 527 591 C 527 600 523 604 514 604 L 450 604 C 430 606 422 618 417 636 L 389 736 C 383 754 368 759 355 754 C 342 749 338 737 342 720 L 371 600 C 381 563 400 552 440 550 Z", None, True, "b")
-    for s, x, y in (("P1", 576, 509), ("P2", 576, 577), ("P3", 806, 509), ("P4", 806, 577)):
-        px, py = g.xy(x, y)
-        g.add(f'<text x="{f(px)}" y="{f(py + 3)}" font-size="11">{s}</text>')
+    for s, x, y in (("P1", 576, 509), ("P2", 576, 577), ("P3", 806, 509), ("P4", 806, 577), ("RT", 285, 222), ("LT", 1095, 222)):
+        label(g, s, x, y)
+
+
+def label(g, s, x, y):
+    x, y = g.xy(x, y)
+    g.add(f'<text x="{f(x)}" y="{f(y + 3)}" font-size="11">{s}</text>')
+
+
+def one(g):
+    g.path("M 254 126 C 322 86 392 62 442 62 C 476 62 502 74 530 74", ("lb", "rb"), True)
+    g.path("M 530 74 L 713 74", None, True)
+    g.path("M 530 74 L 530 52", None, True)
+    g.path("M 466 66 C 502 106 540 166 578 196 C 592 207 608 210 632 210 L 713 210", None, True)
+    g.stick(365, 277, 96, 75, "ls")
+    g.stick(893, 482, 97, 75, "rs")
+    g.circle(535, 500, 113)
+    g.cross(535, 500, 97, 33)
+    g.circle(713, 143, 53, None, "l")
+    g.circle(614, 279, 31, "back", "b")
+    g.circle(812, 279, 31, "start", "b")
+    for s, x, y in (("Y", 1064, 190), ("X", 970, 280), ("B", 1157, 285), ("A", 1064, 372)):
+        g.face(x, y, 47, s, s.lower())
+
+
+def one_back(g):
+    g.path("M 555 294 C 562 266 580 224 596 207 C 611 196 645 196 655 207 C 662 234 662 262 657 284 C 626 293 590 298 555 294 Z", ("rt", "lt"), True)
+    g.path("M 530 312 C 590 326 690 302 714 250", None, True)
+    g.path("M 697 222 L 697 241 L 916 241", None, True)
+    g.path("M 766 208 L 766 241", None, True)
+    g.box(916, 213, 52, 10, None, None, "t")
+    g.path("M 730 241 L 733 494 C 733 508 740 514 753 514 L 916 514", None, True)
+    g.box(916, 583, 48, 9, None, None, "t")
+    g.path("M 639 318 C 636 400 622 490 600 562 C 574 650 536 780 504 886", None, True)
+    label(g, "RT", 588, 350)
+    label(g, "LT", 1244, 350)
 
 
 def x360(g):
@@ -404,14 +437,15 @@ def steam_back(g):
         g.circle(*at(x, 211), 6, None, "t")
     line("M 894 331 C 908 331 916 343 914 358 C 911 373 898 387 890 389 C 880 388 874 374 875 358 C 876 342 882 331 894 331 Z", None, True, "b")
     line("M 874 407 C 883 408 888 421 886 437 C 884 453 877 464 868 463 C 859 462 854 449 856 433 C 858 417 865 406 874 407 Z", None, True, "b")
-    for s, x, y in (("R4", 934, 362), ("L4", 1137, 362), ("R5", 906, 438), ("L5", 1165, 438)):
-        px, py = g.xy(*at(x, y))
-        g.add(f'<text x="{f(px)}" y="{f(py + 3)}" font-size="11">{s}</text>')
+    for s, x, y in (("R4", 934, 362), ("L4", 1137, 362), ("R5", 906, 438), ("L5", 1165, 438), ("R2", 872, 246), ("L2", 1199, 246)):
+        label(g, s, *at(x, y))
 
 
 DRAW = {
     "xbox-elite": ("elite", elite, {"turn": 0.7, "side": "right"}),
     "xbox-elite-back": ("eliteback", elite_back, {}),
+    "xbox-one": ("one", one, {}),
+    "xbox-one-back": ("oneback", one_back, {}),
     "xbox-360": ("x360", x360, {"side": "left"}),
     "dualshock-4": ("ds4", ds4, {}),
     "dualsense": ("dualsense", dualsense, {}),
