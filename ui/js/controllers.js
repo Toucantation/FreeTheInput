@@ -26,6 +26,8 @@ export const CONTROLLERS = [
   // The DualSense Edge has the same shape and layout.
   { id: 'dualsense', name: 'PlayStation 5 (DualSense)', usb: ['054c:0ce6', '054c:0df2'], match: /\bdual ?sense\b/i },
   { id: 'switch-2-pro', name: 'Switch 2 Pro', usb: ['057e:2069'], match: /\bswitch ?2 pro\b/i },
+  // The 2026 one: by cable, Bluetooth and its puck. The first one (2015) has the same name but looks different, so only the puck's name counts.
+  { id: 'steam-controller', name: 'Steam Controller (2026)', usb: ['28de:1302', '28de:1303', '28de:1304'], match: /\bsteam controller puck\b/i },
 ];
 
 /**

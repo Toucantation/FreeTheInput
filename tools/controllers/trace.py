@@ -355,6 +355,25 @@ def switch2(g):
         g.face(x, y, 35, s, s.lower())
 
 
+def steam(g):
+    g.path("M 254 89 C 290 69 330 62 372 59", ("lb", "rb"), True)
+    g.path("M 242 650 C 232 560 240 430 262 340 C 274 280 295 258 335 257 L 384 257", None, True)
+    g.path("M 490 257 L 558 257", None, True)
+    g.cross(296, 172, 64, 23)
+    g.stick(435, 232, 56, 42, "ls")
+    g.stick(681, 232, 56, 42, "rs")
+    g.path("M 340 300 L 474 320 C 490 323 497 333 496 348 L 482 472 C 480 488 470 496 455 494 L 320 475 C 304 472 296 462 298 446 L 313 322 C 315 306 325 298 340 300 Z", None, True, "b")
+    g.box(407, 111, 54, 26, None, "back", "b")
+    g.box(709, 111, 54, 26, None, "start", "b")
+    g.circle(558, 171, 29, None, "l")
+    g.circle(558, 111, 4, None, "t")
+    g.box(558, 400, 72, 32)
+    for x in (544, 558, 572):
+        g.circle(x, 400, 3.6, None, "t")
+    for s, x, y in (("Y", 820, 124), ("X", 771, 172), ("B", 870, 173), ("A", 821, 222)):
+        g.face(x, y, 26, s, s.lower())
+
+
 DRAW = {
     "xbox-elite": ("elite", elite, {"turn": 0.7, "side": "right"}),
     "xbox-elite-back": ("eliteback", elite_back, {}),
@@ -362,6 +381,7 @@ DRAW = {
     "dualshock-4": ("ds4", ds4, {}),
     "dualsense": ("dualsense", dualsense, {}),
     "switch-2-pro": ("switch2", switch2, {}),
+    "steam-controller": ("steam", steam, {}),
 }
 
 
