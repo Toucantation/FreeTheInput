@@ -113,6 +113,7 @@
  * @property {Record<string, SketchPrompt>} [sketchPrompts]  Mice without a drawing (pickKey), as the sketch service knows them (autodraw.js).
  * @property {string} [installId]  A random ID made by FreeTheInput, sent to the sketch service only to count each user once.
  * @property {boolean} [lookupNoticeSeen]  The notice about the sketch service has been shown (nothing is sent before).
+ * @property {Record<string, string>} [controllerModels]  Controllers' drawings picked by hand: a controller's key (deviceKey) to the drawing's id (controllers.js).
  * @property {Record<string, string>} [mouseDrawings]  Drawings made of people's own mice from a photo: a mouse's key (pickKey) to the drawing's SVG.
  * @property {number[]} gkeyIds  The number each G-key sends (G1 first), learned with "Set up G-keys". Empty: the usual ones.
  */
@@ -390,7 +391,7 @@ export function newMacro(name) {
 
 /** @returns {AppSettings} */
 export function defaultSettings() {
-  return { demoDevices: true, logitechEnabled: true, logitechDpiTakeover: true, autoAddGames: true, closeToTray: true, startWithComputer: false, notifyProfileChange: true, gameOverlay: false, overlayPosition: null, gkeyIds: [], gkeysAsFkeys: false, gkeysOff: false, gkeysAsked: false, alwaysDpi: false, alwaysDpiValue: 800, checkUpdates: true, installUpdates: false, tester: false, testChannel: null, welcomeSeen: false, keyboardLayout: null, keyboardLayouts: {}, mouseModels: {}, mouseDrawings: {}, foundDrawings: {}, lookupOnline: true, sketchPrompts: {}, installId: '', lookupNoticeSeen: false, sidePlates: {}, manualDevices: [], hiddenDevices: [], deviceOrder: [], desktopProfile: '' };
+  return { demoDevices: true, logitechEnabled: true, logitechDpiTakeover: true, autoAddGames: true, closeToTray: true, startWithComputer: false, notifyProfileChange: true, gameOverlay: false, overlayPosition: null, gkeyIds: [], gkeysAsFkeys: false, gkeysOff: false, gkeysAsked: false, alwaysDpi: false, alwaysDpiValue: 800, checkUpdates: true, installUpdates: false, tester: false, testChannel: null, welcomeSeen: false, keyboardLayout: null, keyboardLayouts: {}, mouseModels: {}, controllerModels: {}, mouseDrawings: {}, foundDrawings: {}, lookupOnline: true, sketchPrompts: {}, installId: '', lookupNoticeSeen: false, sidePlates: {}, manualDevices: [], hiddenDevices: [], deviceOrder: [], desktopProfile: '' };
 }
 
 /** @returns {Store} */

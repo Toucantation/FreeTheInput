@@ -253,6 +253,28 @@ a.device-card:hover, a.device-card:focus-visible { border-color: var(--accent); 
 .moving-card, .moving-card * { cursor: grabbing !important; user-select: none; }
 .device-art { height: 170px; display: flex; align-items: center; justify-content: center; }
 .kb-svg { max-width: 100%; height: auto; }
+/* Game controllers (controllers.js). */
+.pad-svg { max-width: 100%; height: auto; max-height: 100%; }
+.pad-svg .body { fill: #10141C; stroke: #E7EAF0; stroke-width: 4; stroke-linejoin: round; }
+.pad-svg .d { fill: none; stroke: #8D95A5; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.pad-svg .b { fill: #10141C; stroke: #E7EAF0; stroke-width: 2.2; stroke-linejoin: round; }
+.pad-svg .s { fill: none; stroke: #E7EAF0; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.pad-svg .t { fill: #8D95A5; }
+.pad-svg .l { fill: none; stroke: var(--accent); stroke-width: 2.4; stroke-linecap: round; }
+.pad-svg .h { fill: none; stroke: none; stroke-width: 2.4; stroke-linecap: round; }
+.pad-svg text { fill: #E7EAF0; font-weight: 600; text-anchor: middle; }
+.pad-svg.can-pick [data-pad] { cursor: pointer; pointer-events: bounding-box; }
+.pad-svg.can-pick [data-pad]:hover .b, .pad-svg.can-pick [data-pad]:hover .d, .pad-svg.can-pick [data-pad]:hover .h { stroke: var(--accent); }
+.pad-svg .picked .b { fill: var(--accent); stroke: var(--accent); }
+.pad-svg .picked .d, .pad-svg .picked .h { stroke: var(--accent); stroke-width: 3.4; }
+.pad-svg .picked .s { stroke: #10141C; }
+.pad-svg .picked text { fill: #10141C; }
+.pad-pick { height: auto; min-height: 170px; }
+.pad-art { height: auto; flex-wrap: wrap; gap: 16px 24px; }
+.pad-art figure { margin: 0; text-align: center; max-width: 100%; }
+.pad-choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.pad-choice { display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 8px; border: 1px solid var(--line); border-radius: 12px; background: none; color: inherit; font: inherit; font-size: 13px; text-align: center; cursor: pointer; }
+.pad-choice:hover, .pad-choice[aria-checked="true"] { border-color: var(--accent); }
 .profile-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 18px; }
 .profile-tile { border-radius: 16px; border: 2px solid var(--line); background: var(--panel); overflow: hidden; display: flex; flex-direction: column; text-decoration: none; color: #fff; }
 .profile-tile:hover { border-color: var(--line-strong); }

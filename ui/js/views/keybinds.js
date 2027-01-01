@@ -18,7 +18,8 @@ import {
 import { OWN, drawingButtons, drawingFor, drawingLabel, drawingSvg, isGeneral, markButtons, placeLabels, slotId, whenLoaded } from '../mouseart.js';
 import { plated } from '../plates.js';
 import { mouseInfo, stageActions, stageEditor } from './dpi.js';
-import { habitsMark, controllerSvg, esc, icon, infoTip, backFor, openedFrom, pageHeader, profileNav, withFrom, rememberDevice, takeoverCard, toast, toggle } from '../ui.js';
+import { habitsMark, esc, icon, infoTip, backFor, openedFrom, pageHeader, profileNav, withFrom, rememberDevice, takeoverCard, toast, toggle } from '../ui.js';
+import { controllerArt } from '../controllers.js';
 
 /** @typedef {import('../model.js').Profile} Profile */
 
@@ -435,6 +436,7 @@ function context(ctx) {
   const logitech = device === 'mouse' && !!mouse && mouse.source === 'logitech' && mouse.supportsButtons;
   return {
     p, device, buttons, list, input, logitech, mouse,
+    pad: device === 'controller' ? deviceInfo : undefined,
     takeover: ctx.store.settings.logitechDpiTakeover,
     deviceName: deviceInfo ? deviceInfo.name : device === 'controller' ? 'controllers' : device,
   };
@@ -681,11 +683,11 @@ export const keybindsView = {
         .join('');
       left = `
         <section class="card" aria-labelledby="pad-h">
-          <div class="card-head"><h2 id="pad-h">Controller buttons</h2><span class="muted small">Pick a button to change it</span></div>
+          <div class="card-head"><h2 id="pad-h">Controller buttons</h2><span class="muted small">Pick a button to change it, here or on the picture</span></div>
           <div class="notice">${ctx.info && ctx.info.os === 'linux'
             ? 'Controller buttons only work on Windows for now. Changes are saved in the profile.'
             : 'Works with Xbox controllers and others that work as one (XInput), any of them. What you pick here happens <b>as well as</b> what the button does in the game: the game still sees the button. Best for buttons a game doesn\'t use, or for the desktop.'}</div>
-          <div class="device-art" style="margin:8px 0">${controllerSvg({ width: 200 })}</div>
+          <div class="device-art pad-pick" style="margin:8px 0">${controllerArt(ctx.store.settings, context(ctx).pad, { width: 340, picked: input, pick: true })}</div>
           <div class="stack gap-8" role="radiogroup" aria-labelledby="pad-h">${rows}</div>
         </section>`;
     } else if (device === 'mouse' && mouseDrawing(ctx, mouse)) {

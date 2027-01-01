@@ -6,7 +6,8 @@ import {
   ROUTINIST_ID, TILE_COLORS, agoText, applyRoutinist, bindingsOf, desktopProfile, canCopyAction, clone, describeAction, forgetProfileInMacros, getBinding,
   dpiStagesText, inputName, profileArt, profileCounts, routinistKeys, setActive, shortName, shrinkPicture, uid, uniqueName,
 } from '../model.js';
-import { bar, habitsMark, HABITS_TIP, controllerSvg, esc, icon, infoTip, toast, toggle } from '../ui.js';
+import { bar, habitsMark, HABITS_TIP, esc, icon, infoTip, toast, toggle } from '../ui.js';
+import { controllerArt } from '../controllers.js';
 import { whenLoaded } from '../mouseart.js';
 import { deviceArt } from './devices.js';
 import { colorWheelHtml, hexToHsv, hsvToHex, mountColorWheel, showColor } from '../colorwheel.js';
@@ -338,7 +339,7 @@ export const profileView = {
             <span class="eyebrow">Controller</span>
             <h2 id="dev-h-${n}" style="font-weight:500" title="${esc(d.name)}">${esc(shortName(d.name))}</h2>
           </div>
-          <div class="device-art">${controllerSvg({ width: 220 })}</div>
+          <div class="device-art">${controllerArt(ctx.store.settings, d, { width: 230 })}</div>
           <div class="card">
             <h3 style="margin:0 0 8px 4px">Actions</h3>
             ${actionList(base, [

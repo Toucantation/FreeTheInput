@@ -5,16 +5,20 @@
 // top). Add mouse/keyboard/controller ends here, as steps 2 and 3.
 
 import { CONTROLLER_BUTTONS, DEFAULT_MOUSE_BUTTONS, deviceKey, isBasic, recognizedSummary } from '../model.js';
-import { bar, batteryBadge, controllerSvg, esc, icon } from '../ui.js';
+import { bar, batteryBadge, esc, icon } from '../ui.js';
 import { OWN, drawingButtons, drawingFor, drawingLabel, drawingSvg, isGeneral, markButtons, modelFor, pickKey, placeLabels, slotId, whenLoaded } from '../mouseart.js';
 import { layoutKeys } from '../keyboard-layout.js';
 import { deviceArt, deviceStatus, shortcuts } from './devices.js';
 import { isFound, promptOf, serviceState, sketchStatus, whyGeneral } from '../autodraw.js';
 import { canLayOut, plateOn, plated, platesOf } from '../plates.js';
+import { GENERAL, controllerArt, controllerChoices, controllerDrawing, controllerModel } from '../controllers.js';
 import { showLookupNotice, showPrompt } from '../sketchprompt.js';
 
 /** @typedef {import('../model.js').Device} Device */
 /** @typedef {import('../main.js').Ctx} Ctx */
+
+/** The controller whose drawings to choose from are shown, by device id. */
+let choosing = '';
 
 /**
  * The steps of adding a device, the one being done marked.
@@ -103,11 +107,21 @@ function pictureCard(ctx, d, back, setup) {
         </div>
       </section>`;
   }
+  const s = ctx.store.settings;
+  const { model, picked } = controllerModel(s, d);
+  const open = choosing === d.id;
   return `
     <section class="card" aria-labelledby="pic-h">
       <div class="card-head"><h2 id="pic-h">${title}</h2></div>
-      <div class="device-art device-art-big">${controllerSvg({ width: 260 })}</div>
-      <p class="muted small" style="margin:0">Controllers are shown with the Xbox layout: FreeTheInput reads them as Xbox controllers (XInput), as most games do.</p>
+      <div class="device-art device-art-big pad-art">${controllerArt(s, d, { width: 320 })}${model && model.back ? `<figure>${controllerDrawing(model.back, { width: 320 })}<figcaption class="muted small">The back</figcaption></figure>` : ''}</div>
+      <p class="muted small" style="margin:0">${model
+        ? `The drawing of the <b>${esc(model.name)}</b> controller${picked ? ', which you chose' : ''}.`
+        : picked ? 'The general picture, which you chose.' : "There's no drawing of this controller yet, so this is a general one."}${model && model.back ? " FreeTheInput can't tell the paddles apart: each one counts as the button it's set to in the Xbox Accessories app." : ''}</p>
+      <div class="bar-list">
+        ${bar({ action: 'pad-choose', value: d.id, icon: 'search', title: open ? 'Close the list' : 'Choose its drawing', sub: open ? 'Keep the picture as it is' : 'If this isn\'t your controller' })}
+        ${picked ? bar({ action: 'pad-forget', value: deviceKey(d), icon: 'refresh', title: 'Forget the choice', sub: 'Back to the picture FreeTheInput picks by itself' }) : ''}
+      </div>
+      ${open ? controllerChoices(s, d) : ''}
     </section>`;
 }
 
@@ -161,7 +175,7 @@ function buttonsCard(ctx, d, back, setup) {
     <section class="card" aria-labelledby="btn-h">
       <div class="card-head"><h2 id="btn-h">${title}</h2><span class="muted small">${CONTROLLER_BUTTONS.length} buttons</span></div>
       <div class="row wrap gap-8">${CONTROLLER_BUTTONS.map((b) => `<span class="chip">${esc(b.label)}</span>`).join('')}</div>
-      <p class="muted small" style="margin:0">Every Xbox-style controller has these. Each can do something as well as what it does in the game.</p>
+      <p class="muted small" style="margin:0">Every Xbox-style controller has these. Each can do something as well as what it does in the game. FreeTheInput reads controllers as most games do (XInput): a PlayStation or Switch controller needs Steam Input or DS4Windows to act as an Xbox one.</p>
     </section>`;
 }
 
@@ -283,6 +297,26 @@ export const deviceView = {
       const picks = { ...(ctx.store.settings.mouseModels || {}) };
       delete picks[el.dataset.value || ''];
       ctx.store.settings.mouseModels = picks;
+      await ctx.commit();
+    },
+    'pad-choose'(el, ctx) {
+      const id = el.dataset.value || '';
+      choosing = choosing === id ? '' : id;
+      ctx.rerender();
+    },
+    async 'pad-model'(el, ctx) {
+      const d = ctx.devices.find((x) => x.id === el.dataset.device);
+      if (!d) return;
+      const picks = { ...(ctx.store.settings.controllerModels || {}) };
+      picks[deviceKey(d)] = el.dataset.value || GENERAL;
+      ctx.store.settings.controllerModels = picks;
+      choosing = '';
+      await ctx.commit();
+    },
+    async 'pad-forget'(el, ctx) {
+      const picks = { ...(ctx.store.settings.controllerModels || {}) };
+      delete picks[el.dataset.value || ''];
+      ctx.store.settings.controllerModels = picks;
       await ctx.commit();
     },
     async 'device-hide'(el, ctx) {
