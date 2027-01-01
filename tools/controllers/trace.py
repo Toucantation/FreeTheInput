@@ -374,6 +374,41 @@ def steam(g):
         g.face(x, y, 26, s, s.lower())
 
 
+def steam_back(g):
+    # Where things are was measured on a diagram of its back 541 wide, its
+    # middle at 1035.5; the outline is the front's.
+    at = lambda x, y: (558.5 + (x - 1035.5) * 1.558, 45 + (y - 147) * 1.558)
+
+    def line(d, *rest):
+        out, nums = [], []
+        for w in d.split():
+            if w.isalpha():
+                out.append(w)
+            else:
+                nums.append(float(w))
+                if len(nums) == 2:
+                    out += [str(v) for v in at(*nums)]
+                    nums = []
+        g.path(" ".join(out), *rest)
+
+    line("M 838 183 C 850 163 880 153 905 153 C 916 153 920 158 920 166 L 919 176", ("rb", "lb"), True)
+    line("M 836 191 C 850 174 885 169 908 171 C 917 172 920 176 919 184 C 914 214 882 228 852 227 C 834 226 829 220 829 211 C 829 202 831 196 836 191 Z", ("rt", "lt"), True)
+    line("M 921 161 L 1035.5 161", None, True)
+    line("M 916 208 L 929 199 C 932 196 935 195 940 195 L 1035.5 195", None, True)
+    for x, y in ((965, 211), (829, 281), (808, 492)):
+        for side in (x, 2071 - x):
+            g.circle(*at(side, y), 9)
+    g.box(*at(1035.5, 161), 38, 8, None, None, "t")
+    g.box(*at(1035.5, 211), 98, 29)
+    for x in (1013, 1035.5, 1058):
+        g.circle(*at(x, 211), 6, None, "t")
+    line("M 894 331 C 908 331 916 343 914 358 C 911 373 898 387 890 389 C 880 388 874 374 875 358 C 876 342 882 331 894 331 Z", None, True, "b")
+    line("M 874 407 C 883 408 888 421 886 437 C 884 453 877 464 868 463 C 859 462 854 449 856 433 C 858 417 865 406 874 407 Z", None, True, "b")
+    for s, x, y in (("R4", 934, 362), ("L4", 1137, 362), ("R5", 906, 438), ("L5", 1165, 438)):
+        px, py = g.xy(*at(x, y))
+        g.add(f'<text x="{f(px)}" y="{f(py + 3)}" font-size="11">{s}</text>')
+
+
 DRAW = {
     "xbox-elite": ("elite", elite, {"turn": 0.7, "side": "right"}),
     "xbox-elite-back": ("eliteback", elite_back, {}),
@@ -382,6 +417,7 @@ DRAW = {
     "dualsense": ("dualsense", dualsense, {}),
     "switch-2-pro": ("switch2", switch2, {}),
     "steam-controller": ("steam", steam, {}),
+    "steam-controller-back": ("steam", steam_back, {}),
 }
 
 

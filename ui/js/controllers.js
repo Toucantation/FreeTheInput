@@ -15,11 +15,13 @@ import { controllerSvg, esc } from './ui.js';
 export const GENERAL = 'general';
 
 /**
- * Controllers with a drawing. `back`: its back, for ones with paddles.
- * @type {{id: string, name: string, usb: string[], match: RegExp, back?: string}[]}
+ * Controllers with a drawing. `back`: its back, for ones with
+ * buttons there, and `backNote`: what to know about those.
+ * @type {{id: string, name: string, usb: string[], match: RegExp, back?: string, backNote?: string}[]}
  */
 export const CONTROLLERS = [
-  { id: 'xbox-elite', name: 'Xbox Elite', usb: ['045e:02e3', '045e:0b00', '045e:0b05', '045e:0b22'], match: /\bxbox\b.*\belite\b/i, back: 'xbox-elite-back' },
+  { id: 'xbox-elite', name: 'Xbox Elite', usb: ['045e:02e3', '045e:0b00', '045e:0b05', '045e:0b22'], match: /\bxbox\b.*\belite\b/i, back: 'xbox-elite-back',
+    backNote: "FreeTheInput can't tell the paddles apart: each one counts as the button it's set to in the Xbox Accessories app." },
   // Many other makes' pads, and programs that make a pretend one, also say they're an Xbox 360 controller.
   { id: 'xbox-360', name: 'Xbox 360', usb: ['045e:028e', '045e:028f', '045e:0291', '045e:02a1', '045e:0719'], match: /\bxbox ?360\b/i },
   { id: 'dualshock-4', name: 'PlayStation 4 (DualShock 4)', usb: ['054c:05c4', '054c:09cc', '054c:0ba0'], match: /\bdual ?shock ?4\b|\bds4\b/i },
@@ -27,7 +29,8 @@ export const CONTROLLERS = [
   { id: 'dualsense', name: 'PlayStation 5 (DualSense)', usb: ['054c:0ce6', '054c:0df2'], match: /\bdual ?sense\b/i },
   { id: 'switch-2-pro', name: 'Switch 2 Pro', usb: ['057e:2069'], match: /\bswitch ?2 pro\b/i },
   // The 2026 one: by cable, Bluetooth and its puck. The first one (2015) has the same name but looks different, so only the puck's name counts.
-  { id: 'steam-controller', name: 'Steam Controller (2026)', usb: ['28de:1302', '28de:1303', '28de:1304'], match: /\bsteam controller puck\b/i },
+  { id: 'steam-controller', name: 'Steam Controller (2026)', usb: ['28de:1302', '28de:1303', '28de:1304'], match: /\bsteam controller puck\b/i, back: 'steam-controller-back',
+    backNote: "FreeTheInput can't read the grip buttons (L4, L5, R4 and R5): set those in Steam." },
 ];
 
 /**
