@@ -307,8 +307,10 @@ function render() {
  * @param {'action'|'change'|'input'} attr
  */
 function dispatch(ev, attr) {
-  const target = ev.target instanceof Element ? ev.target.closest(`[data-${attr}]`) : null;
-  if (!(target instanceof HTMLElement) || !viewRoot.contains(target)) return;
+  const found = ev.target instanceof Element ? ev.target.closest(`[data-${attr}]`) : null;
+  // Parts of a drawing (SVG) can be clicked too; handlers only read its dataset.
+  if (!(found instanceof HTMLElement || found instanceof SVGElement) || !viewRoot.contains(found)) return;
+  const target = /** @type {HTMLElement} */ (found);
   const name = target.dataset[attr];
   const handler = name && currentView.actions ? currentView.actions[name] : undefined;
   if (!handler) return;

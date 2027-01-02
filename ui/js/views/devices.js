@@ -2,7 +2,8 @@
 // Home screen: connected devices and the profile grid.
 
 import { ROUTINIST_ID, TILE_COLORS, desktopProfile, deviceKey, inOrder, newOrder, newProfile, profileArt, recognizedSummary, routinistKeys, shortName, uniqueName } from '../model.js';
-import { HABITS_TIP, habitsMark, batteryBadge, controllerSvg, esc, hoverTip, icon, keyboardSvg, mouseSvg, withFrom } from '../ui.js';
+import { HABITS_TIP, habitsMark, batteryBadge, esc, hoverTip, icon, keyboardSvg, mouseSvg, withFrom } from '../ui.js';
+import { controllerArt } from '../controllers.js';
 import { keyboardPreview, layoutKeys } from '../keyboard-layout.js';
 import { FALLBACK, drawingFor, drawingSvg, pickKey, whenLoaded } from '../mouseart.js';
 import { status as lookupStatus } from '../autodraw.js';
@@ -109,7 +110,7 @@ export const devicesView = {
      */
     const card = (d) => {
       const kind = d.kind === 'mouse' ? 'Mouse' : d.kind === 'keyboard' ? 'Keyboard' : 'Controller';
-      const art = d.kind === 'controller' ? controllerSvg({ width: 190 }) : deviceArt(ctx, d, active);
+      const art = d.kind === 'controller' ? controllerArt(ctx.store.settings, d, { width: 210 }) : deviceArt(ctx, d, active);
       return `
         <div data-card="${esc(d.id)}" class="card device-card ${d.kind === 'keyboard' ? 'wide' : ''}${hidden.has(deviceKey(d)) ? ' is-hidden' : ''}">
           <a class="device-open" href="#/device/${encodeURIComponent(d.id)}" aria-label="${esc(d.name)}: its picture, buttons and details">

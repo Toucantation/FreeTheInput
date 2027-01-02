@@ -116,6 +116,9 @@ pub struct AppSettings {
     /// recognize: a mouse's USB id ("046d:4087") to the model's name, which
     /// picks its drawing. Only used by the UI.
     pub mouse_models: std::collections::BTreeMap<String, String>,
+    /// Game controllers' drawings picked by hand: a controller's USB id to
+    /// the drawing's id ("xbox-elite"). Only used by the UI (controllers.js).
+    pub controller_models: std::collections::BTreeMap<String, String>,
     /// Drawings people made of their own mouse from a photo ("Make a
     /// drawing of your mouse"): the mouse's key (as in mouse_models) to the
     /// drawing's SVG. Only used by the UI.
@@ -327,6 +330,7 @@ impl Default for AppSettings {
             keyboard_layout: None,
             keyboard_layouts: std::collections::BTreeMap::new(),
             mouse_models: std::collections::BTreeMap::new(),
+            controller_models: std::collections::BTreeMap::new(),
             mouse_drawings: std::collections::BTreeMap::new(),
             found_drawings: std::collections::BTreeMap::new(),
             lookup_online: true,
@@ -428,6 +432,11 @@ impl AppSettings {
             .retain(|k, v| (1..=200).contains(&k.len()) && (1..=100).contains(&v.len()));
         while self.mouse_models.len() > MAX_MOUSE_MODELS {
             self.mouse_models.pop_last();
+        }
+        self.controller_models
+            .retain(|k, v| (1..=200).contains(&k.len()) && (1..=100).contains(&v.len()));
+        while self.controller_models.len() > MAX_MOUSE_MODELS {
+            self.controller_models.pop_last();
         }
         self.mouse_drawings
             .retain(|k, v| (1..=200).contains(&k.len()) && is_safe_drawing(v));
@@ -1240,6 +1249,19 @@ mod tests {
         // Settings saved before this was added.
         let old: AppSettings = serde_json::from_str("{}").unwrap();
         assert!(old.mouse_models.is_empty());
+    }
+
+    #[test]
+    fn picked_controller_drawings_are_kept_sensible() {
+        let mut s: AppSettings = serde_json::from_str(
+            r#"{"controllerModels":{"045e:02ea":"xbox-elite","x":"","":"dualsense"}}"#,
+        )
+        .unwrap();
+        s.normalize();
+        assert_eq!(s.controller_models.len(), 1);
+        assert_eq!(s.controller_models["045e:02ea"], "xbox-elite");
+        let old: AppSettings = serde_json::from_str("{}").unwrap();
+        assert!(old.controller_models.is_empty());
     }
 
     #[test]
