@@ -20,19 +20,27 @@ export const GENERAL = 'general';
  * @type {{id: string, name: string, usb: string[], match: RegExp, back?: string, backNote?: string}[]}
  */
 export const CONTROLLERS = [
+  { id: 'xbox-series', name: 'Xbox Series X|S', usb: ['045e:0b12', '045e:0b13'], match: /\bxbox series\b/i, back: 'xbox-series-back' },
   { id: 'xbox-elite', name: 'Xbox Elite', usb: ['045e:02e3', '045e:0b00', '045e:0b05', '045e:0b22'], match: /\bxbox\b.*\belite\b/i, back: 'xbox-elite-back',
     backNote: "FreeTheInput can't tell the paddles apart: each one counts as the button it's set to in the Xbox Accessories app." },
   // Windows calls most Xbox controllers since 2013 this, often all with one shared USB id (02ff).
   { id: 'xbox-one', name: 'Xbox One', usb: ['045e:02d1', '045e:02dd', '045e:02e0', '045e:02ea', '045e:02fd', '045e:02ff', '045e:0b20'], match: /\bxbox ?one\b/i, back: 'xbox-one-back' },
   // Many other makes' pads, and programs that make a pretend one, also say they're an Xbox 360 controller.
-  { id: 'xbox-360', name: 'Xbox 360', usb: ['045e:028e', '045e:028f', '045e:0291', '045e:02a1', '045e:0719'], match: /\bxbox ?360\b/i },
-  { id: 'dualshock-4', name: 'PlayStation 4 (DualShock 4)', usb: ['054c:05c4', '054c:09cc', '054c:0ba0'], match: /\bdual ?shock ?4\b|\bds4\b/i },
-  // The DualSense Edge has the same shape and layout.
-  { id: 'dualsense', name: 'PlayStation 5 (DualSense)', usb: ['054c:0ce6', '054c:0df2'], match: /\bdual ?sense\b/i },
-  { id: 'switch-2-pro', name: 'Switch 2 Pro', usb: ['057e:2069'], match: /\bswitch ?2 pro\b/i },
-  // The 2026 one: by cable, Bluetooth and its puck. The first one (2015) has the same name but looks different, so only the puck's name counts.
-  { id: 'steam-controller', name: 'Steam Controller (2026)', usb: ['28de:1302', '28de:1303', '28de:1304'], match: /\bsteam controller puck\b/i, back: 'steam-controller-back',
+  { id: 'xbox-360', name: 'Xbox 360', usb: ['045e:028e', '045e:028f', '045e:0291', '045e:02a1', '045e:0719'], match: /\bxbox ?360\b/i, back: 'xbox-360-back' },
+  { id: 'dualsense-edge', name: 'PlayStation 5 (DualSense Edge)', usb: ['054c:0df2'], match: /\bdual ?sense edge\b/i, back: 'dualsense-edge-back',
+    backNote: "FreeTheInput can't read the back buttons (LB and RB) or the two under the sticks." },
+  { id: 'dualsense', name: 'PlayStation 5 (DualSense)', usb: ['054c:0ce6'], match: /\bdual ?sense\b/i, back: 'dualsense-back' },
+  { id: 'dualshock-4', name: 'PlayStation 4 (DualShock 4)', usb: ['054c:05c4', '054c:09cc', '054c:0ba0'], match: /\bdual ?shock ?4\b|\bds4\b/i, back: 'dualshock-4-back' },
+  { id: 'switch-2-pro', name: 'Switch 2 Pro', usb: ['057e:2069'], match: /\bswitch ?2 pro\b/i, back: 'switch-2-pro-back',
+    backNote: "FreeTheInput can't read the back buttons (GL and GR)." },
+  // "Pro Controller" is the name it gives itself.
+  { id: 'switch-pro', name: 'Switch Pro', usb: ['057e:2009'], match: /\bswitch pro\b|^pro controller$/i, back: 'switch-pro-back' },
+  // By cable, Bluetooth and its puck.
+  { id: 'steam-controller', name: 'Steam Controller (2026)', usb: ['28de:1302', '28de:1303', '28de:1304'], match: /\bsteam controller (puck|\(?2026)/i, back: 'steam-controller-back',
     backNote: "FreeTheInput can't read the grip buttons (L4, L5, R4 and R5): set those in Steam." },
+  // Both are called "Steam Controller": the 2026 one is known by its USB ids, above.
+  { id: 'steam-controller-2015', name: 'Steam Controller (2015)', usb: ['28de:1102', '28de:1142'], match: /^(valve )?(wireless |wired )?steam controller( \(?2015\)?)?$/i, back: 'steam-controller-2015-back',
+    backNote: "FreeTheInput can't read the grip buttons (LG and RG): set those in Steam." },
 ];
 
 /**

@@ -241,6 +241,14 @@ class Drawing:
             self.add(f'<path class="b" d="M{"L".join(at(*p) for p in pts)}"/>', pad)
 
 
+def front_fits(g, axis, low, front_axis, front_low, k):
+    """For a back drawn on its front's outline: reads its photo's pixels, where
+    its middle and lowest point are at axis and low, as the front photo's."""
+    to = g.to
+    g.to = lambda x, y: to(front_axis + (x - axis) * k, front_low + (y - low) * k)
+    g.scale *= k
+
+
 def elite(g):
     g.path("M 272 104 C 330 74 395 54 440 55 C 475 57 495 69 514 70", ("lb", "rb"), True)
     g.path("M 514 70 L 684 70", None, True)
@@ -441,17 +449,204 @@ def steam_back(g):
         label(g, s, *at(x, y))
 
 
+def series(g):
+    g.path("M 216 150 C 248 130 292 115 350 112", ("lb", "rb"), True)
+    g.stick(281, 236, 46, 34, "ls")
+    g.stick(565, 346, 46, 34, "rs")
+    g.circle(373, 354, 57)
+    for pad, x, y, w, h in (("up", 373, 318, 40, 34), ("down", 373, 390, 40, 34), ("left", 337, 354, 34, 38), ("right", 409, 354, 34, 38)):
+        g.box(x, y, w, h, 4, pad, "b")
+    g.circle(468, 161, 28, None, "l")
+    g.circle(415, 234, 17, "back", "b")
+    g.circle(521, 234, 17, "start", "b")
+    g.box(468, 274, 41, 25)
+    for s, x, y in (("Y", 656, 187), ("X", 606, 236), ("B", 705, 238), ("A", 656, 286)):
+        g.face(x, y, 25, s, s.lower())
+
+
+def series_back(g):
+    g.path("M 228 120 C 234 104 252 88 280 82 C 312 80 344 84 356 92 C 361 102 354 130 340 148 C 324 168 300 181 270 184 C 246 186 230 181 225 168 C 220 150 222 134 228 120 Z", ("rt", "lt"), True)
+    g.path("M 217 146 C 214 176 224 195 262 193 C 318 190 352 152 364 94", None, True)
+    g.path("M 364 94 L 558 94", None, True)
+    g.path("M 433 52 L 433 94", None, True)
+    g.box(558, 72, 54, 12, None, None, "t")
+    g.path("M 388 96 L 390 330 C 390 342 396 346 406 346 L 558 346", None, True)
+    g.box(558, 404, 38, 7, None, None, "t")
+    g.path("M 273 194 C 276 262 272 312 258 362 C 235 442 206 580 188 674", None, True)
+    label(g, "RT", 241, 226)
+    label(g, "LT", 875, 226)
+
+
+def switch1(g):
+    g.path("M 190 104 C 250 68 334 48 428 41", ("lb", "rb"), True)
+    g.path("M 428 41 L 580 41", None, True)
+    g.path("M 137 241 C 200 330 268 420 334 510", None, True)
+    g.stick(304, 228, 77, 57, "ls")
+    g.stick(712, 364, 77, 57, "rs")
+    g.cross(425, 364, 73, 25)
+    g.circle(456, 150, 24, "back", "b")
+    g.circle(703, 150, 24, "start", "b")
+    g.path("M 445 150 L 467 150", "back", False, "s")
+    g.path("M 692 150 L 714 150 M 703 139 L 703 161", "start", False, "s")
+    g.box(509, 226, 40, 40, 6)
+    g.circle(509, 226, 12)
+    g.circle(651, 226, 27)
+    for s, x, y in (("X", 844, 158), ("Y", 766, 226), ("A", 922, 226), ("B", 844, 294)):
+        g.face(x, y, 37, s, s.lower())
+
+
+def switch1_back(g):
+    g.path("M 168 160 C 220 122 310 108 408 122", ("rb", "lb"), True)
+    g.path("M 163 180 C 205 152 300 136 388 140 L 350 236 C 290 242 216 240 186 216 C 171 202 163 192 163 180 Z", ("rt", "lt"), True)
+    g.path("M 440 86 C 408 130 372 180 350 236 L 617 236", None, True)
+    g.box(617, 112, 66, 15, None, None, "t")
+    g.circle(692, 110, 13)
+    g.path("M 104 350 C 142 372 202 386 250 406 C 308 430 338 480 342 574", None, True)
+    label(g, "ZR", 238, 282)
+    label(g, "ZL", 996, 282)
+
+
+def switch2_back(g):
+    front_fits(g, 726.5, 687, 496.5, 665, 0.949)
+    g.path("M 372 119 C 420 113 478 108 522 102 C 530 90 538 82 548 76", ("rt", "lt"), True)
+    g.path("M 522 102 C 600 96 660 95 726.5 95", None, True)
+    g.path("M 428 320 C 440 315 456 318 465 329 C 486 353 505 385 508 415 C 508 440 500 462 491 469 C 483 474 476 469 470 458 C 458 435 441 421 420 405 C 408 393 406 378 411 362 Z", None, True, "b")
+    g.circle(726.5, 470, 9)
+    for s, x, y in (("GR", 548, 392), ("GL", 905, 392), ("ZR", 440, 146), ("ZL", 1013, 146)):
+        label(g, s, x, y)
+
+
+def dualsense_back(g):
+    front_fits(g, 431, 619, 479.5, 669, 1.063)
+    g.path("M 137 124 C 168 110 210 107 240 114 L 241 150 C 238 171 222 180 190 180 C 155 180 140 168 133 146 Z", ("rt", "lt"), True)
+    g.path("M 241 130 C 310 113 370 109 431 109", None, True)
+    g.box(431, 119, 52, 8, None, None, "t")
+    g.circle(484, 353, 6)
+    g.path("M 54 566 C 76 553 110 560 122 580 C 129 594 132 604 136 614", None, True)
+    label(g, "R2", 190, 214)
+    label(g, "L2", 672, 214)
+
+
+def ds4_back(g):
+    g.path("M 207 64 C 250 74 346 76 389 62 L 382 122 C 375 165 340 187 295 187 C 250 187 218 165 212 128 Z", ("rt", "lt"), True)
+    g.path("M 500 56 C 500 70 512 76 530 76 L 730 76", None, True)
+    g.path("M 730 98 L 516 98 C 496 98 489 115 504 125 C 560 141 650 159 730 159", None, True, "l")
+    g.box(730, 198, 98, 40, 8)
+    g.box(730, 201, 62, 13, None, None, "t")
+    for x, y in ((389, 216), (1070, 216), (139, 805), (1321, 805)):
+        g.circle(x, y, 20)
+    g.circle(1017, 232, 9, None, "t")
+    g.box(730, 452, 626, 100, 14)
+    label(g, "R2", 295, 234)
+    label(g, "L2", 1165, 234)
+
+
+def x360_back(g):
+    front_fits(g, 571.5, 673, 415, 552, 0.9376)
+    g.path("M 284 136 C 320 114 362 106 404 108", ("rb", "lb"), True)
+    g.path("M 404 108 C 440 124 480 138 520 140 L 571.5 140", None, True)
+    g.path("M 332 114 C 346 110 364 111 377 116 L 372 150 C 369 161 360 165 346 164 C 332 163 324 160 323 150 Z", ("rt", "lt"), True)
+    g.path("M 571.5 152 L 492 152 C 478 152 470 160 470 172 L 470 470 C 470 492 478 501 492 501 L 571.5 501", None, True, "b")
+    g.path("M 471 474 L 571.5 474", None, True)
+    g.box(571.5, 169, 88, 11, None, None, "t")
+    for x, y, r in ((452, 181, 9), (247, 370, 16), (201, 628, 15)):
+        g.circle(x, y, r)
+        g.circle(1143 - x, y, r)
+    label(g, "RT", 345, 196)
+    label(g, "LT", 798, 196)
+
+
+def edge(g):
+    g.path("M 226 187 C 260 178 292 174 320 173", ("lb", "rb"), True)
+    g.path("M 345 174 C 390 163 450 159 500 159", None, True)
+    g.path("M 346 174 C 350 212 365 258 366 286 C 366 302 362 311 356 318", None, True, "l")
+    g.path("M 368 296 C 376 316 394 320 415 320 L 500 320", None, True)
+    g.path("M 356 320 C 338 330 322 348 308 376 C 286 428 244 510 212 630", None, True)
+    g.petals(273, 290, 60, 20, 33, 13)
+    g.stick(389, 388, 52, 35, "ls")
+    g.stick(611, 388, 52, 35, "rs")
+    g.box(332, 211, 19, 35, None, "back", "b")
+    g.box(668, 211, 19, 35, None, "start", "b")
+    g.circle(500, 386, 17)
+    g.box(500, 429, 38, 9)
+    for y, xs in ((336, (474, 487, 500, 513, 526)), (348, (480.5, 493.5, 506.5, 519.5))):
+        for x in xs:
+            g.circle(x, y, 3.2, None, "t")
+    g.path("M 356 471 C 374 464 396 464 415 471", None, True)
+    for s, pad, x, y in (("triangle", "y", 727, 235), ("square", "x", 674, 289), ("round", "b", 780, 289), ("cross", "a", 727, 343)):
+        g.face(x, y, 24, s, pad)
+
+
+def edge_back(g):
+    g.path("M 887 224 C 890 208 905 200 926 199 C 950 199 965 206 968 216 L 967 240 C 962 257 945 262 925 262 C 900 262 890 250 886 238 Z", ("rt", "lt"), True)
+    g.box(1000, 260, 18, 54)
+    g.box(1000, 252, 10, 18, None, None, "t")
+    g.box(1225, 260, 18, 54)
+    g.box(1225, 252, 10, 18, None, None, "t")
+    g.path("M 866 594 C 894 500 924 420 945 358 C 958 326 980 314 1012 313 L 1112.5 313", None, True)
+    g.path("M 976 358 C 966 396 962 424 961 460", None, True)
+    g.path("M 998 351 C 1003 346 1010 347 1017 355 C 1029 369 1037 388 1041 400 C 1041 409 1031 408 1023 399 C 1010 384 1000 368 998 351 Z", None, True, "b")
+    g.box(1112.5, 434, 32, 14)
+    g.circle(1112.5, 373, 3, None, "t")
+    for s, x, y in (("RB", 1008, 424), ("LB", 1217, 424), ("R2", 922, 284), ("L2", 1303, 284)):
+        label(g, s, x, y)
+
+
+def steam15(g):
+    g.path("M 205 124 C 232 106 262 98 310 95", ("lb", "rb"), True, "h")
+    g.path("M 222 112 C 300 101 400 103 481 103", None, True)
+    g.path("M 349 143 L 481 143", None, True)
+    g.path("M 158 232 C 150 320 176 470 250 601", None, True)
+    g.path("M 274 330 L 340 410 C 350 424 362 433 382 434 L 481 434", None, True)
+    g.circle(266, 228, 99, None, "b")
+    g.cross(266, 228, 80, 15)
+    g.circle(697, 228, 99, "rs", "b")
+    g.stick(391, 341, 63, 46, "ls")
+    g.circle(481, 210, 31, None, "l")
+    g.box(415, 221, 44, 25, None, "back", "b")
+    g.box(547, 221, 44, 25, None, "start", "b")
+    for s, x, y in (("Y", 575, 297), ("X", 531, 341), ("B", 619, 342), ("A", 575, 386)):
+        g.face(x, y, 21, s, s.lower())
+
+
+def steam15_back(g):
+    g.path("M 268 156 C 272 140 290 126 330 113 C 360 108 394 113 406 108 L 428 86", ("rb", "lb"), True)
+    g.path("M 283 140 C 320 128 380 128 404 141 C 411 160 405 185 390 200 C 360 217 315 217 297 200 C 284 185 281 160 283 140 Z", ("rt", "lt"), True)
+    g.path("M 404 150 L 452 113 C 460 109 468 108 476 108 L 581 108", None, True)
+    g.path("M 581 178 L 475 180 C 445 184 435 210 425 232 C 410 262 380 262 350 290 C 332 305 328 330 326 400 C 324 470 330 492 350 492 C 385 492 405 440 432 422 L 581 422", None, True, "b")
+    g.path("M 424 290 C 420 350 432 380 428 420", None, True)
+    g.box(581, 97, 64, 12, None, None, "t")
+    g.box(581, 437, 60, 8, None, None, "t")
+    for x, y in ((245, 297), (230, 516)):
+        g.circle(x, y, 10)
+        g.circle(1162 - x, y, 10)
+    for s, x, y in (("RG", 376, 370), ("LG", 786, 370), ("RT", 322, 246), ("LT", 840, 246)):
+        label(g, s, x, y)
+
+
 DRAW = {
-    "xbox-elite": ("elite", elite, {"turn": 0.7, "side": "right"}),
-    "xbox-elite-back": ("eliteback", elite_back, {}),
+    "xbox-series": ("series", series, {}),
+    "xbox-series-back": ("seriesback", series_back, {}),
     "xbox-one": ("one", one, {}),
     "xbox-one-back": ("oneback", one_back, {}),
+    "xbox-elite": ("elite", elite, {"turn": 0.7, "side": "right"}),
+    "xbox-elite-back": ("eliteback", elite_back, {}),
     "xbox-360": ("x360", x360, {"side": "left"}),
+    "xbox-360-back": ("x360", x360_back, {"side": "left"}),
     "dualshock-4": ("ds4", ds4, {}),
+    "dualshock-4-back": ("ds4back", ds4_back, {}),
     "dualsense": ("dualsense", dualsense, {}),
+    "dualsense-back": ("dualsense", dualsense_back, {}),
+    "dualsense-edge": ("edge", edge, {"side": "left", "axis": 500}),
+    "dualsense-edge-back": ("edgeback", edge_back, {"side": "right", "axis": 1112.5}),
+    "switch-pro": ("switch1", switch1, {}),
+    "switch-pro-back": ("switch1back", switch1_back, {}),
     "switch-2-pro": ("switch2", switch2, {}),
+    "switch-2-pro-back": ("switch2", switch2_back, {}),
     "steam-controller": ("steam", steam, {}),
     "steam-controller-back": ("steam", steam_back, {}),
+    "steam-controller-2015": ("steam15", steam15, {}),
+    "steam-controller-2015-back": ("steam15back", steam15_back, {}),
 }
 
 
